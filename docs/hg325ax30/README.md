@@ -433,6 +433,10 @@ run boot_tftp_write_fip
 
 If it hangs, power off: the next power-on boots `fip0` again.
 
+`tftpsrv $loadaddr` turns U-Boot into a TFTP server, for pushing a file from
+the PC (`curl -T file tftp://192.168.1.1/`). The board answers from a new
+port, so a firewall on the PC must accept UDP from `192.168.1.1`.
+
 ## Back to stock
 
 The stock volumes are removed by the first install, so the way back is the full
@@ -454,9 +458,13 @@ image runs from RAM, so a sysupgrade from it can rewrite `fit`.
   `hg325ax30-sysupgrade.itb`, to the first partition of a USB stick (MBR or
   GPT, FAT or exFAT). Plug it in and hold the WPS button while powering on,
   for about 5 seconds. U-Boot
-  writes the image to `fit` and removes the settings; the USB LED lights when
-  the stick is found and the red LED turns off when the write is done, or
+  writes the image to `fit` and removes the settings; the USB LED blinks while
+  it writes and stays on when it is done, with the red LED off. The red LED
   blinks when it failed. Power-cycle to boot it.
+- **No network, only the serial console:** `run boot_serial_write_fip1` or
+  `run boot_serial_write_fip` loads a FIP over XMODEM, for example with
+  `picocom -b 115200 --send-cmd "sx -vv" /dev/ttyUSB0` (Ctrl+A Ctrl+S at the
+  `C` prompt). The 768 KiB take about 75 s.
 - **From the U-Boot menu with a USB stick:** `bootmenu` also boots
   `hg325ax30-initramfs-recovery.itb` from the stick without writing it, writes
   `hg325ax30-sysupgrade.itb` to `fit`, and writes `hg325ax30-fip.bin` to `fip1`
@@ -492,6 +500,10 @@ cat /sys/devices/soc0/soc_id /sys/devices/soc0/revision        # chip and revisi
 ```
 
 `xpon-report` collects one file with identifiers masked for bug reports.
+
+After a kernel crash the log survives a reset (not a power cut) in 1 MiB of
+RAM at 0x10100000: it is in `/sys/fs/pstore` on the next boot, and
+`pstore display` prints it at the U-Boot prompt.
 
 ## Building
 
