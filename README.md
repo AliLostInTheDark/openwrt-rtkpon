@@ -1,108 +1,51 @@
-![OpenWrt logo](include/logo.png)
+# OpenWrt for Realtek xPON ONUs
 
-OpenWrt Project is a Linux operating system targeting embedded devices. Instead
-of trying to create a single, static firmware, OpenWrt provides a fully
-writable filesystem with package management. This frees you from the
-application selection and configuration provided by the vendor and allows you
-to customize the device through the use of packages to suit any application.
-For developers, OpenWrt is the framework to build an application without having
-to build a complete firmware around it; for users this means the ability for
-full customization, to use the device in ways never envisioned.
+OpenWrt with Linux 6.18 for GPON ONU and ONT devices built on Realtek PON SoCs.
+The GPON stack, a userspace OMCI daemon and its LuCI pages are shared by all
+devices; each SoC family has its own target.
 
-Sunshine!
+## Devices
 
-## Download
+| Device | SoC | Target | Status | Guide |
+| --- | --- | --- | --- | --- |
+| VSOL HG325AX30 | RTL9607DQ "Taurus", quad Cortex-A55 | `taurus/rtl9607dq` | Daily use: GPON router with Wi-Fi 6, 2.5 Gbit/s LAN, FXS, open boot chain | [docs/hg325ax30](docs/hg325ax30/README.md) |
+| VSOL V2802RH | RTL9601D, MIPS RLX (big-endian) | `realtek-luna/taroko` | Bridge ONU, vendor-derived drivers; a full rewrite is planned | [docs/v2802rh](docs/v2802rh/README.md) |
 
-Built firmware images are available for many architectures and come with a
-package selection to be used as WiFi home router. To quickly find a factory
-image usable to migrate from a vendor stock firmware to OpenWrt, try the
-*Firmware Selector*.
+Installing either replaces the stock firmware. Read the device guide, and take a
+full flash backup first.
 
-* [OpenWrt Firmware Selector](https://firmware-selector.openwrt.org/)
+## Building
 
-If your device is supported, please follow the **Info** link to see install
-instructions or consult the support resources listed below.
-
-##
-
-An advanced user may require additional or specific package. (Toolchain, SDK, ...) For everything else than simple firmware download, try the wiki download page:
-
-* [OpenWrt Wiki Download](https://openwrt.org/downloads)
-
-## Development
-
-To build your own firmware you need a GNU/Linux, BSD or macOS system (case
-sensitive filesystem required). Cygwin is unsupported because of the lack of a
-case sensitive file system.
-
-### Requirements
-
-You need the following tools to compile OpenWrt, the package names vary between
-distributions. A complete list with distribution specific packages is found in
-the [Build System Setup](https://openwrt.org/docs/guide-developer/build-system/install-buildsystem)
-documentation.
-
-```
-binutils bzip2 diff find flex gawk gcc-6+ getopt grep install libc-dev libz-dev
-make4.1+ perl python3.8+ rsync subversion unzip which
+```bash
+git clone -b vsol-rtkpon https://github.com/AliLostInTheDark/openwrt-rtkpon.git
+cd openwrt-rtkpon
+./scripts/feeds update -a && ./scripts/feeds install -a
+cp diffconfig/vsol-hg325ax30.diffconfig .config   # or docs/v2802rh/vsol-v2802rh.diffconfig
+make defconfig
+make -j$(nproc)
 ```
 
-### Quickstart
+Images are in `bin/targets/<target>/<subtarget>/`. The device guides list what
+else a build needs (stock firmware blobs, the FIP for the HG325AX30).
 
-1. Run `./scripts/feeds update -a` to obtain all the latest package definitions
-   defined in feeds.conf / feeds.conf.default
+The `luci` and `packages` feeds come from
+[AliLostInTheDark/luci](https://github.com/AliLostInTheDark/luci) and
+[AliLostInTheDark/packages](https://github.com/AliLostInTheDark/packages),
+branch `vsol-rtkpon`: upstream plus a few changes these devices use.
 
-2. Run `./scripts/feeds install -a` to install symlinks for all obtained
-   packages into package/feeds/
+## Layout
 
-3. Run `make menuconfig` to select your preferred configuration for the
-   toolchain, target system & firmware packages.
+| Path | What |
+| --- | --- |
+| `target/linux/taurus` | RTL9607DQ target: Cortina NI Ethernet and DSA, GPON MAC, hardware offload, SoC drivers |
+| `target/linux/realtek-luna`, `target/linux/gpon-common` | RTL9601D target and its shared GPON kernel core |
+| `package/utils/xpon` | OMCI daemon (`omcid`), `xpon-agent`, `luci-app-xpon`, diagnostics |
+| `package/telephony/uvoice`, `package/telephony/udsp` | Voice (FXS) stack |
+| `package/utils/cwmpd` | TR-069 client |
+| `package/boot/arm-trusted-firmware-taurus`, `package/boot/uboot-taurus` | HG325AX30 boot chain (TF-A BL2/BL31, U-Boot BL33) |
 
-4. Run `make` to build your firmware. This will download all sources, build the
-   cross-compile toolchain and then cross-compile the GNU/Linux kernel & all chosen
-   applications for your target system.
+## Credits and license
 
-### Related Repositories
-
-The main repository uses multiple sub-repositories to manage packages of
-different categories. All packages are installed via the OpenWrt package
-manager called `opkg`. If you're looking to develop the web interface or port
-packages to OpenWrt, please find the fitting repository below.
-
-* [LuCI Web Interface](https://github.com/openwrt/luci): Modern and modular
-  interface to control the device via a web browser.
-
-* [OpenWrt Packages](https://github.com/openwrt/packages): Community repository
-  of ported packages.
-
-* [OpenWrt Routing](https://github.com/openwrt/routing): Packages specifically
-  focused on (mesh) routing.
-
-* [OpenWrt Video](https://github.com/openwrt/video): Packages specifically
-  focused on display servers and clients (Xorg and Wayland).
-
-## Support Information
-
-For a list of supported devices see the [OpenWrt Hardware Database](https://openwrt.org/supported_devices)
-
-### Documentation
-
-* [Quick Start Guide](https://openwrt.org/docs/guide-quick-start/start)
-* [User Guide](https://openwrt.org/docs/guide-user/start)
-* [Developer Documentation](https://openwrt.org/docs/guide-developer/start)
-* [Technical Reference](https://openwrt.org/docs/techref/start)
-
-### Support Community
-
-* [Forum](https://forum.openwrt.org): For usage, projects, discussions and hardware advise.
-* [Support Chat](https://webchat.oftc.net/#openwrt): Channel `#openwrt` on **oftc.net**.
-
-### Developer Community
-
-* [Bug Reports](https://bugs.openwrt.org): Report bugs in OpenWrt
-* [Dev Mailing List](https://lists.openwrt.org/mailman/listinfo/openwrt-devel): Send patches
-* [Dev Chat](https://webchat.oftc.net/#openwrt-devel): Channel `#openwrt-devel` on **oftc.net**.
-
-## License
-
-OpenWrt is licensed under GPL-2.0
+Based on OpenWrt, Linux and LuCI. The device guides credit the work each port
+builds on; original authorship and file-level license notices are retained.
+OpenWrt is licensed under GPL-2.0; component licenses remain applicable.
