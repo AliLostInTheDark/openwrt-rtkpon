@@ -9,8 +9,6 @@
  *  - a label and status = "okay" on each &portN with a jack; a port with an
  *    external PHY also gets phy-mode and a phy-handle to a node below &mdio
  *    (phy-mode "2500base-x" = an RTL8221B behind the 2.5G SerDes)
- *  - &ni: "mac-flash-offsets" = flash offsets (in the first spi-nand device)
- *    of the factory MAC address copies; without it the MAC is random
  */
 
 / {
