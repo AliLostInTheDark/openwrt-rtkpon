@@ -1,0 +1,28 @@
+--- a/drivers/pinctrl/Kconfig
++++ b/drivers/pinctrl/Kconfig
+@@ -282,6 +282,15 @@
+ 	  See the help of PINCTRL_SX150X for details.
+ 
+ 
++config PINCTRL_RTL9607DQ
++	bool "Realtek RTL9607DQ GPIO muxing"
++	depends on PINCTRL && ARCH_CORTINA
++	select REGMAP
++	select SYSCON
++	help
++	  Support routing the pins that are requested as GPIOs to the GPIO
++	  block of the Realtek RTL9607DQ (Taurus) SoC.
++
+ config PINCTRL_SANDBOX
+ 	bool "Sandbox pinctrl driver"
+ 	depends on SANDBOX
+--- a/drivers/pinctrl/Makefile
++++ b/drivers/pinctrl/Makefile
+@@ -29,6 +29,7 @@
+ obj-$(CONFIG_PINCTRL_QCOM)		+= qcom/
+ obj-$(CONFIG_PINCTRL_QE)		+= pinctrl-qe-io.o
+ obj-$(CONFIG_$(PHASE_)PINCTRL_ROCKCHIP)	+= rockchip/
++obj-$(CONFIG_PINCTRL_RTL9607DQ)		+= pinctrl-rtl9607dq.o
+ obj-$(CONFIG_PINCTRL_SANDBOX)		+= pinctrl-sandbox.o
+ obj-$(CONFIG_PINCTRL_SCMI)		+= pinctrl-scmi.o
+ obj-$(CONFIG_PINCTRL_SINGLE)		+= pinctrl-single.o
