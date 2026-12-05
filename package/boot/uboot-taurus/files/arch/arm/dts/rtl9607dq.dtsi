@@ -6,11 +6,11 @@
  * A board file includes this and adds:
  *  - model and compatible, memory, the console alias and stdout-path
  *  - the SPI-NAND chip and its partitions below &qspi
- *  - &ni: "ports" = <MDIO-address NI-port> pairs (MDIO addresses 1 to 4 are
- *    the internal GbE PHYs), the optional "realtek,rtl8221b-ports" = NI ports
- *    whose PHY is an RTL8221B behind the 2.5G SerDes, and
- *    "mac-flash-offsets" = flash offsets (in the first spi-nand device) of
- *    the factory MAC address copies; without it the MAC is random
+ *  - a label and status = "okay" on each &portN with a jack; a port with an
+ *    external PHY also gets phy-mode and a phy-handle to a node below &mdio
+ *    (phy-mode "2500base-x" = an RTL8221B behind the 2.5G SerDes)
+ *  - &ni: "mac-flash-offsets" = flash offsets (in the first spi-nand device)
+ *    of the factory MAC address copies; without it the MAC is random
  */
 
 / {
@@ -56,5 +56,64 @@
 		      <0x0 0xf4600000 0x1000>,
 		      <0x0 0xf4320000 0x400>,
 		      <0x0 0xf433a000 0x2000>;
+
+		mdio: mdio {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			gphy0: ethernet-phy@1 {
+				reg = <1>;
+			};
+
+			gphy1: ethernet-phy@2 {
+				reg = <2>;
+			};
+
+			gphy2: ethernet-phy@3 {
+				reg = <3>;
+			};
+
+			gphy3: ethernet-phy@4 {
+				reg = <4>;
+			};
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			port0: port@0 {
+				reg = <0>;
+				phy-mode = "internal";
+				phy-handle = <&gphy0>;
+				status = "disabled";
+			};
+
+			port1: port@1 {
+				reg = <1>;
+				phy-mode = "internal";
+				phy-handle = <&gphy1>;
+				status = "disabled";
+			};
+
+			port2: port@2 {
+				reg = <2>;
+				phy-mode = "internal";
+				phy-handle = <&gphy2>;
+				status = "disabled";
+			};
+
+			port3: port@3 {
+				reg = <3>;
+				phy-mode = "internal";
+				phy-handle = <&gphy3>;
+				status = "disabled";
+			};
+
+			port4: port@4 {
+				reg = <4>;
+				status = "disabled";
+			};
+		};
 	};
 };
