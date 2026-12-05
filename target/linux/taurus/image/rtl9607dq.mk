@@ -1,5 +1,5 @@
-define Build/append-fip0
-	cat $(STAGING_DIR_IMAGE)/$(DEVICE_NAME)-fip0.bin >> $@
+define Build/append-fip
+	cat $(STAGING_DIR_IMAGE)/$(DEVICE_NAME)-fip.bin >> $@
 endef
 
 define Device/vsol_hg325ax30
@@ -10,8 +10,8 @@ define Device/vsol_hg325ax30
   DEVICE_PACKAGES := dxs-firmware xpon-agent kmod-rtw89-8852ce kmod-rtw89-8192xbe \
 	rtw89-vsol-hg325ax30 rtl8192xb-firmware wpad-basic-mbedtls \
 	kmod-usb3 kmod-usb-dwc3 kmod-usb-ledtrig-usbport
-  ARTIFACTS := fip0.bin
-  ARTIFACT/fip0.bin := append-fip0
+  ARTIFACTS := fip.bin
+  ARTIFACT/fip.bin := append-fip
   IMAGES := sysupgrade.bin
   IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 endef
