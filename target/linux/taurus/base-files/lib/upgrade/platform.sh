@@ -1,12 +1,13 @@
 REQUIRE_IMAGE_METADATA=1
 
-RAMFS_COPY_BIN='fw_printenv fw_setenv'
+RAMFS_COPY_BIN='fitblk fw_printenv fw_setenv'
 RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
 
 # The stock firmware is gone for good: the first upgrade removes all of its
 # volumes, which gives rootfs_data their space, and adds the two volumes (one
-# LEB each) that hold the environment of U-Boot. nand_do_upgrade writes the
-# kernel to "kernel".
+# LEB each) that hold the environment of U-Boot. fit_do_upgrade releases the
+# running rootfs (/dev/fit0) and writes the sysupgrade.itb (kernel, DT and
+# rootfs) to "fit"; "recovery" is kept.
 vsol_hg325ax30_volumes() {
 	local ubidev="$1" vol
 
@@ -72,7 +73,7 @@ platform_do_upgrade() {
 			return 1
 		}
 		vsol_hg325ax30_arm_bootcount
-		nand_do_upgrade "$1"
+		fit_do_upgrade "$1"
 		;;
 	*)
 		default_do_upgrade "$1"

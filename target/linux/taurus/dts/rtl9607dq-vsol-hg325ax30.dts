@@ -78,11 +78,9 @@
 
 	chosen {
 		stdout-path = "serial0:115200n8";
-		/*
-		 * The vendor U-Boot passes the stock root=31:8 (gluebi); the
-		 * rootfs is the "rootfs" UBI volume, found by the ubiblock code.
-		 */
-		bootargs-override = "earlycon console=ttyS0,115200 ubi.mtd=ubi_device,0,0,0,1 ubi.fm_autoconvert=1";
+		/* ubi.mtd attaches with fastmap; a DT ("linux,ubi") attach cannot */
+		bootargs-override = "earlycon console=ttyS0,115200 ubi.mtd=ubi_device,0,0,0,1 ubi.fm_autoconvert=1 root=/dev/fit0 rootwait";
+		rootdisk = <&ubi_rootdisk>;
 	};
 
 	memory@0 {
@@ -135,12 +133,6 @@
 			function = LED_FUNCTION_LAN;
 			function-enumerator = <1>;
 			gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
-		};
-
-		led-4 {
-			color = <LED_COLOR_ID_GREEN>;
-			function = LED_FUNCTION_WPS;
-			gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
 		};
 
 		led-6 {
@@ -429,6 +421,12 @@
 			partition@340000 {
 				label = "ubi_device";
 				reg = <0x340000 0x7c00000>;
+
+				volumes {
+					ubi_rootdisk: ubi-volume-fit {
+						volname = "fit";
+					};
+				};
 			};
 		};
 	};

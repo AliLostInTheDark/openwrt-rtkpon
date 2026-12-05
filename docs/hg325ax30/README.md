@@ -124,7 +124,8 @@ plug-in.
 At power-on the mask ROM (BL1) starts our BL2 from the active FIP, `fip0`. BL2
 trains the DDR3 and loads BL31 and BL33 (U-Boot, stored gzip-compressed and
 unpacked by TF-A's own zlib) from `fip0`; U-Boot boots the
-OpenWrt FIT from the `kernel` UBI volume. The FIP's certificate chain is
+OpenWrt FIT from the `fit` UBI volume, where the kernel's `fitblk` driver finds
+the rootfs as `/dev/fit0`. The FIP's certificate chain is
 checked, but the SoC has no root key burnt in, so a chain signed with your own
 keys is accepted. Both FIP slots, `fip0` and `fip1`, hold our FIP. BL2 counts
 every boot in a register that survives a reset (in U-Boot's bootcount format)
@@ -215,7 +216,7 @@ device.
 | `fip0`, `fip1` (0x40000, 0x100000, 768 KiB each, 718 KiB in the GPT) | The two FIP slots: BL2, BL31 and the gzipped U-Boot, about 300 KiB free |
 | `boot_rest` (0x1c0000, 256 KiB) | Rest of the boot area |
 | `static_conf` (0x300000, 256 KiB) | Factory data: MACs, GPON serial, optics calibration, a copy of stock `ubi_Config` |
-| `ubi_device` | UBI: `kernel` (OpenWrt FIT), `rootfs` (EROFS), `rootfs_data` (UBIFS overlay), `ubootenv` and `ubootenv2` (our U-Boot's environment) |
+| `ubi_device` | UBI: `fit` (the sysupgrade.itb: kernel, DT and EROFS rootfs), `recovery` (an initramfs FIT), `rootfs_data` (UBIFS overlay), `ubootenv` and `ubootenv2` (our U-Boot's environment) |
 
 All four boot partitions are read-only in Linux. U-Boot writes `fip0` and
 `fip1` with its `boot_tftp_write_fip` and `boot_tftp_write_fip1` scripts.
@@ -227,9 +228,11 @@ All four boot partitions are read-only in Linux. U-Boot writes `fip0` and
 - A USB serial adapter (3.3 V) on the console, 115200 8N1.
 - A PC with a TFTP server on `192.168.1.100/24`, connected to **lan3**. The vendor
   U-Boot only uses lan3 for TFTP; our U-Boot uses any LAN port.
-- The initramfs image and the sysupgrade image from a build (see [Building](#building)):
-  `openwrt-taurus-rtl9607dq-vsol_hg325ax30-initramfs-kernel.bin` and
-  `openwrt-taurus-rtl9607dq-vsol_hg325ax30-squashfs-sysupgrade.bin`.
+- The recovery (initramfs) image and the sysupgrade image from a build (see
+  [Building](#building)), on the TFTP server as `hg325ax30-initramfs-recovery.itb`
+  and `hg325ax30-sysupgrade.itb`:
+  `openwrt-taurus-rtl9607dq-vsol_hg325ax30-initramfs-recovery.itb` and
+  `openwrt-taurus-rtl9607dq-vsol_hg325ax30-erofs-sysupgrade.itb`.
 - For the open bootloaders, the FIP built from your own unit's BL2
   (see [Building the FIP](#building-the-fip)).
 - Fibre unplugged until the install is done.
@@ -255,7 +258,7 @@ Nothing is written to flash in this step; a power cycle returns to stock.
 3. Load and boot the image. The load address `0x5000000` is required.
 
 ```text
-tftp 5000000 hg325ax30-initramfs.bin
+tftp 5000000 hg325ax30-initramfs-recovery.itb
 ```
 
 ```text
@@ -295,7 +298,7 @@ At the prompt of our U-Boot, boot the initramfs (`tftp` is ambiguous here, use
 `tftpboot`):
 
 ```text
-tftpboot 5000000 hg325ax30-initramfs.bin
+tftpboot 5000000 hg325ax30-initramfs-recovery.itb
 ```
 
 ```text
@@ -305,16 +308,26 @@ bootm 5000000
 From the RAM image, fetch the sysupgrade file, check its checksum and flash it:
 
 ```bash
-cd /tmp && tftp -g -r hg325ax30-sysupgrade.bin 192.168.1.100
-sha256sum hg325ax30-sysupgrade.bin
-sysupgrade -n -v /tmp/hg325ax30-sysupgrade.bin
+cd /tmp && tftp -g -r hg325ax30-sysupgrade.itb 192.168.1.100
+sha256sum hg325ax30-sysupgrade.itb
+sysupgrade -n -v /tmp/hg325ax30-sysupgrade.itb
 ```
 
 The first flash removes the stock volumes (`ubi_Config`, `ubi_DTB0`,
 `ubi_DTB1`, `ubi_k0`, `ubi_k1`, `ubi_r0`, `ubi_r1`, `ubi_framework1/2`,
-`ubi_apps`), creates `ubootenv` and `ubootenv2`, and writes `kernel`, `rootfs`
-and `rootfs_data`. The PON LOS LED blinks while the image is written. Do not cut
-power.
+`ubi_apps`, `provisioning`), creates `ubootenv` and `ubootenv2`, and writes the
+image to the `fit` volume. The PON LOS LED blinks while the image is written. Do
+not cut power.
+
+When the board reboots, stop U-Boot at its countdown and write the recovery
+image to the `recovery` volume. U-Boot boots it when the `fit` volume is broken:
+
+```text
+setenv noboot 1; setenv replacevol 1; run boot_tftp_recovery; reset
+```
+
+`bootmenu` offers the same as "Load recovery system via TFTP then write to
+NAND".
 
 ### 6. First boot
 
@@ -369,15 +382,34 @@ LuCI or `uci`.
 ## Updates
 
 ```bash
-sysupgrade -v /tmp/hg325ax30-sysupgrade.bin
+sysupgrade -v /tmp/hg325ax30-sysupgrade.itb
 ```
 
-Settings are kept. LuCI's Flash Images page does the same.
+Settings are kept and the `recovery` volume is not touched. LuCI's Flash Images
+page does the same.
 
 sysupgrade sets `upgrade_available` in the U-Boot environment, and U-Boot counts
 the boots of the new image until OpenWrt clears it after a good boot. After three
-failed boots in a row it stays at its prompt with the network up. Other boots
-only read the environment.
+failed boots in a row it boots the recovery image. Other boots only read the
+environment.
+
+Installs from before the `fit` layout (with `kernel` and `rootfs` volumes)
+cannot be upgraded with sysupgrade, which refuses the new image (compat version
+2.0). Update both FIP slots as below, then at the U-Boot prompt load the new
+default environment, remove the old volumes and install the two images. Settings
+are not kept:
+
+```text
+env default -a; saveenv; reset
+```
+
+```text
+ubi part ubi_device; ubi remove kernel; ubi remove rootfs; ubi remove rootfs_data
+```
+
+```text
+setenv noboot 1; setenv replacevol 1; run boot_tftp_recovery; run boot_tftp_production; reset
+```
 
 The bootloaders are updated from the U-Boot prompt. Put the new FIP on the TFTP
 server as `hg325ax30-fip.bin`; the scripts check its size (0xc0000) and magic,
@@ -410,14 +442,20 @@ the vendor bootloaders come back only with that backup.
 
 ## Recovery
 
+The boot order of U-Boot follows the OpenWrt One: the `fit` volume, then the
+`recovery` volume, then `hg325ax30-initramfs-recovery.itb` from the TFTP server
+at `192.168.1.100` on any LAN port, retried until it is found. The recovery
+image runs from RAM, so a sysupgrade from it can rewrite `fit`.
+
 - **No serial console:** hold the reset button while powering on, for about
-  5 seconds: U-Boot reads it after its 3 s countdown. It then loads
-  `hg325ax30-initramfs.bin` from the TFTP server at `192.168.1.100` and boots
-  it; without the file it boots from flash.
-- **New image fails to boot:** after three tries U-Boot stops at its prompt.
-  Load the initramfs over TFTP on any LAN port and flash a working image:
-  `tftpboot ${loadaddr} hg325ax30-initramfs.bin` then `bootm ${loadaddr}`.
-  `setenv bootcount 0; saveenv; reset` retries the normal boot.
+  5 seconds: U-Boot reads it after its 3 s countdown and boots the recovery
+  volume, or the recovery image from TFTP when the volume is broken.
+- **New image fails to boot:** after three tries U-Boot boots the recovery
+  volume. Flash a working sysupgrade.itb from there.
+- **`fit` volume broken, for example after a power cut during a sysupgrade:**
+  U-Boot finds no valid image and boots recovery by itself.
+- **Both volumes broken:** U-Boot loads the recovery image over TFTP until the
+  server answers, and the red LED blinks while it waits.
 - **New bootloaders hang after BL2:** BL2's watchdog resets the board after
   10 s and the next boot loads BL31 and U-Boot from the other slot. Write the
   broken slot again from that U-Boot.
