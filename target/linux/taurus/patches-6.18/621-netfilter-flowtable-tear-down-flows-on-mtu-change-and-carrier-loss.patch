@@ -1,0 +1,66 @@
+From: crysister <37686966+crysister@users.noreply.github.com>
+Date: Tue, 24 Nov 2026 15:27:20 +0800
+Subject: [PATCH] netfilter: flowtable: tear down flows on mtu change and carrier loss
+
+A flow is torn down only when its input device goes down. It keeps
+forwarding when its output device goes down, when the mtu of a device on
+its path changes, or when the carrier is lost, and an offloaded flow keeps
+a hardware entry the software path would no longer use.
+
+Also tear a route flow down when it transmits through the device, through
+the dst for neigh and xfrm flows and through the output ifindex for direct
+flows, and run the cleanup on NETDEV_CHANGEMTU and on a NETDEV_CHANGE that
+lost the carrier.
+
+Link: https://github.com/crysister/rtl9617c-immortalwrt/commit/2433df0
+[taken from target/linux/rtl9617c/patches-6.18/652]
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+Index: linux-6.18.60/net/netfilter/nf_flow_table_core.c
+===================================================================
+--- linux-6.18.60.orig/net/netfilter/nf_flow_table_core.c
++++ linux-6.18.60/net/netfilter/nf_flow_table_core.c
+@@ -767,6 +767,21 @@ int nf_flow_table_init(struct nf_flowtable *flowtable)
+ }
+ EXPORT_SYMBOL_GPL(nf_flow_table_init);
+ 
++static bool nf_flow_tuple_uses_dev(const struct flow_offload_tuple *tuple,
++				   const struct net_device *dev)
++{
++	switch (tuple->xmit_type) {
++	case FLOW_OFFLOAD_XMIT_NEIGH:
++	case FLOW_OFFLOAD_XMIT_XFRM:
++		return tuple->dst_cache->dev == dev;
++	case FLOW_OFFLOAD_XMIT_DIRECT:
++		return tuple->out.ifidx == dev->ifindex ||
++		       tuple->out.hw_ifidx == dev->ifindex;
++	default:
++		return false;
++	}
++}
++
+ static void nf_flow_table_do_cleanup(struct nf_flowtable *flow_table,
+ 				     struct flow_offload *flow, void *data)
+ {
+@@ -779,7 +794,10 @@ static void nf_flow_table_do_cleanup(struct nf_flowtable *flow_table,
+ 
+ 	if (net_eq(nf_ct_net(flow->ct), dev_net(dev)) &&
+ 	    (flow->tuplehash[0].tuple.iifidx == dev->ifindex ||
+-	     flow->tuplehash[1].tuple.iifidx == dev->ifindex))
++	     flow->tuplehash[1].tuple.iifidx == dev->ifindex ||
++	     (flow->type == NF_FLOW_OFFLOAD_ROUTE &&
++	      (nf_flow_tuple_uses_dev(&flow->tuplehash[0].tuple, dev) ||
++	       nf_flow_tuple_uses_dev(&flow->tuplehash[1].tuple, dev)))))
+ 		flow_offload_teardown(flow);
+ }
+ 
+@@ -868,7 +886,8 @@ static int nf_flow_table_netdev_event(struct notifier_block *this,
+ {
+ 	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
+ 
+-	if (event != NETDEV_DOWN)
++	if (event != NETDEV_DOWN && event != NETDEV_CHANGEMTU &&
++	    (event != NETDEV_CHANGE || netif_carrier_ok(dev)))
+ 		return NOTIFY_DONE;
+ 
+ 	nf_flow_table_cleanup(dev);
