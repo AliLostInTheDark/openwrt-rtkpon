@@ -1,0 +1,7 @@
+These are public development signing keys for the RTL9607DQ TF-A FIP.
+They keep the certificate chain stable between builds; they do not provide
+authenticity against an attacker. The SoC has no root key hash burnt in, so any
+consistent chain boots. Never provision their root key hash into the OTP.
+
+To sign with your own keys, point TFA_KEY_DIR at a private directory that has
+the same file names.
