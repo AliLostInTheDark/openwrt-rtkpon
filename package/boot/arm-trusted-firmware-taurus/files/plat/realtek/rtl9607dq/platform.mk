@@ -17,7 +17,7 @@ PLAT_BL_COMMON_SOURCES	:=	${XLAT_TABLES_LIB_SRCS}				\
 # BL33 is stored gzip-compressed in the FIP
 include lib/zlib/zlib.mk
 
-# NAND and FIP image loading, shared by BL2 and BL31
+# NAND and FIP image loading
 TAURUS_IO_SOURCES	:=	${LIBFDT_SRCS}					\
 				plat/realtek/rtl9607dq/taurus_bl33.c		\
 				common/image_decompress.c			\
@@ -41,12 +41,13 @@ TAURUS_DDR_SOURCES	:=	$(addprefix plat/realtek/rtl9607dq/ddr/,	\
 BL2_SOURCES		+=	lib/cpus/aarch64/cortex_a55.S			\
 				${TAURUS_IO_SOURCES}				\
 				${TAURUS_DDR_SOURCES}				\
-				plat/realtek/rtl9607dq/taurus_bl2_setup.c	\
-				plat/realtek/rtl9607dq/taurus_rescue.S
+				plat/realtek/rtl9607dq/taurus_bl2_setup.c
 
 BL31_SOURCES		+=	lib/cpus/aarch64/cortex_a55.S			\
 				drivers/arm/cci/cci.c				\
-				${TAURUS_IO_SOURCES}				\
+				common/desc_image_load.c			\
+				drivers/delay_timer/delay_timer.c		\
+				plat/realtek/rtl9607dq/taurus_timer.c		\
 				plat/common/plat_psci_common.c			\
 				plat/common/plat_gicv3.c			\
 				${GICV3_SOURCES}				\
@@ -66,10 +67,6 @@ MULTI_CONSOLE_API	:=	1
 
 # DDR training and size detection access DRAM at low addresses (0, 0x100)
 TF_CFLAGS		+=	-fno-delete-null-pointer-checks --param=min-pagesize=0
-
-# 1: BL2 always hands over to the stock BL2 in fip1 (bring-up of BL2 itself)
-TAURUS_BL2_SHIM		?=	0
-$(eval $(call add_define,TAURUS_BL2_SHIM))
 
 
 

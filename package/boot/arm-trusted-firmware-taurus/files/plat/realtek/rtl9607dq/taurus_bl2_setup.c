@@ -2,17 +2,15 @@
 /*
  * Copyright (C) 2026 Ifran Ali <khanu.i.i.k.2000@gmail.com>
  *
- * BL2 for the RTL9607DQ. BL1 (mask ROM) loads it into SRAM and enters it at
- * S-EL1. The boot protocol is the stock BL2's, so the vendor fallback keeps
- * working:
- *  - cold boot: set the warm marker, arm the 23 s watchdog, boot fip0;
- *    BL33 clears both once it is up;
- *  - marker still set (the previous boot hung): hand over to the stock BL2
- *    in fip1, which clears the marker and boots the vendor chain.
+ * BL2 for the RTL9607DQ. BL1 (mask ROM) loads it into SRAM from the Active
+ * FIP slot (fip0), or from the Standby one (fip1) when that fails, and enters
+ * it at S-EL1. Every boot counts itself in GLOBAL_SCRATCH and arms a 10 s
+ * watchdog; BL33 clears both once it is up. A count left over from a boot
+ * that hung before that makes BL2 load BL31 and BL33 from the other slot,
+ * and the slots alternate while the hangs go on.
  */
 
 #include <assert.h>
-#include <string.h>
 
 #include <arch_helpers.h>
 #include <common/bl_common.h>
@@ -20,7 +18,6 @@
 #include <common/desc_image_load.h>
 #include <drivers/console.h>
 #include <drivers/delay_timer.h>
-#include <drivers/nand.h>
 #include <lib/mmio.h>
 #include <lib/xlat_tables/xlat_tables_v2.h>
 #include <plat/common/platform.h>
@@ -30,7 +27,9 @@
 #include "ddr/taurus_ddr.h"
 #include "taurus_private.h"
 
-#define WARM_MARKER		0x7761726dU	/* "warm" */
+/* U-Boot's SYS_BOOTCOUNT_SINGLEWORD layout: magic in the top half, count below */
+#define BOOTCOUNT_MAGIC		0xb0010000U
+#define BOOTCOUNT_MASK		0xffffU
 
 #define PER_WDT_CTRL		(TAURUS_WDT_BASE + 0x00)
 #define  WDT_WDTEN		BIT_32(0)
@@ -52,15 +51,10 @@
 /* GLOBAL_DDR_RESET_MODE */
 #define DDR_WARM_RST_MODE	BIT_32(0)
 
-#define RESCUE_MAX_PAGES	((BL2_LIMIT - BL2_BASE) / TAURUS_NAND_PAGE_SIZE)
-
-/* BL1 leaves BL2's memory layout (meminfo, 0x28 bytes) at x1 */
-#define BL1_MEMINFO_SIZE	0x28U
-
-
 static console_t taurus_console;
+static bool boot_standby;
 
-/* 125 MHz / 125000 / 1000 = 1 Hz ticks, 23 s */
+/* 125 MHz / 125000 / 1000 = 1 Hz ticks; a healthy boot reaches U-Boot in under 3 s */
 static void wdt_setup(void)
 {
 	mmio_clrbits_32(PER_WDT_LOADE, BIT_32(1) | BIT_32(0));
@@ -73,7 +67,7 @@ static void wdt_setup(void)
 
 static void wdt_start(void)
 {
-	mmio_write_32(PER_WDT_LD, 23);
+	mmio_write_32(PER_WDT_LD, 10);
 	mmio_setbits_32(PER_WDT_LOADE, BIT_32(1) | BIT_32(0));
 	mmio_setbits_32(PER_WDT_CTRL, WDT_RSTEN | WDT_WDTEN);
 }
@@ -94,81 +88,40 @@ static void hold_secondaries(void)
 	}
 }
 
-static void __dead2 rescue(u_register_t a0, u_register_t a1, u_register_t a2,
-			   u_register_t a3)
+/* BL1 ran with its D-cache on: write its line back before reading SRAM */
+static bool bl1_booted_standby(void)
 {
-
-	static uint32_t pages[RESCUE_MAX_PAGES];
-	size_t stub = (size_t)(taurus_rescue_stub_end - (const char *)taurus_rescue_stub);
-	uintptr_t list = TAURUS_RESCUE_BASE + round_up(stub, 8);
-	unsigned int n;
-	size_t skip, size;
-
-	if (taurus_io_setup(true) != 0 ||
-	    taurus_io_stock_bl2_pages(pages, RESCUE_MAX_PAGES, &n, &skip, &size) != 0) {
-		ERROR("BL2: stock BL2 not found in fip1\n");
-		panic();
-	}
-	assert(list + (n + 1U) * sizeof(pages[0]) <= TAURUS_RESCUE_BASE + TAURUS_RESCUE_SIZE);
-	NOTICE("BL2: starting the standby BL2 (fip1)\n");
-	console_flush();
-
-	/*
-	 * BL1 would put the stock BL2's meminfo right after its image: total =
-	 * BL1's BL2 region, free = the rest of it. Built from BL1's copy for us.
-	 */
-	if (a1 >= (uintptr_t)__BL2_END__ && a1 + BL1_MEMINFO_SIZE <= TAURUS_BL1_BL2_END) {
-		uint64_t mi[BL1_MEMINFO_SIZE / 8U];
-		uintptr_t at = round_up(BL2_BASE + size, 8U);
-
-		memcpy(mi, (const void *)a1, sizeof(mi));
-		mi[2] = at;
-		mi[3] = TAURUS_BL1_BL2_END - at;
-		/* the stub puts it in place after loading the image, see taurus_rescue.S */
-		mmio_write_64(TAURUS_RESCUE_MEMINFO, at);
-		memcpy((void *)(TAURUS_RESCUE_MEMINFO + 8U), mi, sizeof(mi));
-	} else {
-		mmio_write_64(TAURUS_RESCUE_MEMINFO, 0);
-	}
-	/*
-	 * BL1 copied this image with its D-cache on, so lines over the stock
-	 * BL2's range still hold our bytes. The stub writes with caches off;
-	 * once the stock BL2 enables its caches it would read those stale
-	 * lines. Drop them without writing back: with caches off our own data
-	 * is in SRAM, and everything in this range is replaced anyway.
-	 */
-	inv_dcache_range(BL2_BASE, TAURUS_RESCUE_BASE + TAURUS_RESCUE_SIZE - BL2_BASE);
-	memcpy((void *)TAURUS_RESCUE_BASE, (const void *)taurus_rescue_stub, stub);
-	mmio_write_32(list, get_nand_device()->page_size);
-	memcpy((void *)(list + sizeof(pages[0])), pages, n * sizeof(pages[0]));
-	dsbsy();
-	__asm__ volatile("ic iallu" ::: "memory");
-	isb();
-	((void (*)(uint64_t, uint64_t, uint64_t, uint64_t, const uint32_t *, uint64_t,
-		   uint64_t, uint64_t))
-		TAURUS_RESCUE_BASE)(a0, a1, a2, a3, (const uint32_t *)list, n, skip, size);
-	__builtin_unreachable();
+	flush_dcache_range(TAURUS_BL1_BOOT_PARTITION, sizeof(uint8_t));
+	return mmio_read_8(TAURUS_BL1_BOOT_PARTITION) == 0U;
 }
 
 void bl2_early_platform_setup2(u_register_t arg0, u_register_t arg1,
 			       u_register_t arg2, u_register_t arg3)
 {
+	uint32_t bootcount;
 
 	console_taurus_register(TAURUS_UART0_BASE, TAURUS_UART0_CLK_IN_HZ,
 				TAURUS_UART0_BAUDRATE, &taurus_console);
 	taurus_timer_init();
 
-	if (TAURUS_BL2_SHIM != 0 ||
-	    mmio_read_32(TAURUS_GLB_SCRATCH) == WARM_MARKER)
-		rescue(arg0, arg1, arg2, arg3);
+	bootcount = mmio_read_32(TAURUS_GLB_SCRATCH);
+	if ((bootcount & ~BOOTCOUNT_MASK) != BOOTCOUNT_MAGIC)
+		bootcount = BOOTCOUNT_MAGIC;
+	boot_standby = bl1_booted_standby();
+	if ((bootcount & BOOTCOUNT_MASK) != 0U)
+		NOTICE("BL2: %u boot(s) did not reach BL33\n", bootcount & BOOTCOUNT_MASK);
+	if ((bootcount & 1U) != 0U)
+		boot_standby = !boot_standby;
+	if (boot_standby)
+		NOTICE("BL2: loading BL31 and BL33 from the standby FIP (fip1)\n");
 
 	hold_secondaries();
 	wdt_setup();
-	mmio_write_32(TAURUS_GLB_SCRATCH, WARM_MARKER);
+	mmio_write_32(TAURUS_GLB_SCRATCH, BOOTCOUNT_MAGIC |
+		      ((bootcount + 1U) & BOOTCOUNT_MASK));
 	mmio_setbits_32(TAURUS_GLB_GLOBAL_CONFIG, WD_RESET_SUBSYS_ENABLE |
 			WD_RESET_ALL_BLOCKS | WD_RESET_REMAP | WD_RESET_EXT_RESET);
 	wdt_start();
-	mmio_write_32(PLAT_TAURUS_FIP_FLAG_ADDR, 1);	/* Active (fip0) */
 
 	if ((mmio_read_32(TAURUS_GLB_DDR_RESET_MODE) & DDR_WARM_RST_MODE) == 0U &&
 	    taurus_ddr_init() != 0)
@@ -189,8 +142,6 @@ void bl2_plat_arch_setup(void)
 		{0}
 	};
 	const mmap_region_t plat_regions[] = {
-		MAP_REGION_FLAT(TAURUS_SRAM_HANDOFF_BASE, TAURUS_SRAM_HANDOFF_SIZE,
-				MT_DEVICE | MT_RW | MT_SECURE),
 		MAP_REGION_FLAT(PLAT_TAURUS_PERIPH_BASE, PLAT_TAURUS_PERIPH_SIZE,
 				MT_DEVICE | MT_RW | MT_SECURE),
 		MAP_REGION_FLAT(BL31_BASE, BL31_LIMIT - BL31_BASE,
@@ -207,7 +158,7 @@ void bl2_plat_arch_setup(void)
 
 void bl2_platform_setup(void)
 {
-	if (taurus_io_setup(false) != 0)
+	if (taurus_io_setup(boot_standby) != 0)
 		panic();
 }
 
