@@ -20,8 +20,9 @@
 DECLARE_GLOBAL_DATA_PTR;
 
 /*
- * BL2 sets this word to the "warm" value and arms a 23 s watchdog before it
- * starts BL33. If BL33 never clears both, the reset boots the standby FIP.
+ * BL2 counts each boot here and arms a 10 s watchdog before it starts BL33.
+ * If BL33 never clears both, the reset loads BL31 and BL33 from the other
+ * FIP slot.
  */
 #define GLOBAL_SCRATCH		0xf432019c
 
