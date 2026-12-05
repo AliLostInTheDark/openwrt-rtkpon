@@ -1,0 +1,132 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] wifi: rtw89: apply the TX power set through mac80211
+
+rtw89 ignores the TX power a user sets with "iw dev <dev> set txpower"
+or the txpower option of an access point: it never handles
+BSS_CHANGED_TXPOWER, and hw->conf.power_level stays 0 because mac80211
+updates it only for drivers that emulate channel contexts. The power
+tables are written from the vendor limits alone, whatever the setting.
+
+Keep, per band, the lowest bss_conf->txpower of the links with a channel
+context, recompute it on BSS_CHANGED_TXPOWER and when a link leaves its
+channel context, and rewrite the TX power tables when it changes. Apply
+it as one more constraint next to the 6 GHz TPE one, so that both the
+TX power limit and the RU limit honor it.
+
+Tested on an RTL8192XB access point with "iw dev <dev> set txpower": the
+limit cells read back through debugfs txpwr_table are the lower of the
+setting and the vendor limit (OFDM 12, 18, 19, 19 and 2TX MCS 12, 15, 15,
+15 at 12, 18, 25 and 30 dBm), and the beacon RSSI seen by another station
+rises with the setting.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -5883,6 +5883,8 @@ struct rtw89_regulatory_info {
+ 	enum rtw89_reg_6ghz_power reg_6ghz_power;
+ 	struct rtw89_reg_6ghz_tpe reg_6ghz_tpe;
+ 	bool txpwr_uk_follow_etsi;
++	/* dBm set through mac80211, lowest of the links on each band */
++	s8 user_txpwr[RTW89_BAND_NUM];
+ 
+ 	DECLARE_BITMAP(block_unii4, RTW89_REGD_MAX_COUNTRY_NUM);
+ 	DECLARE_BITMAP(block_6ghz, RTW89_REGD_MAX_COUNTRY_NUM);
+@@ -8242,6 +8244,7 @@ void rtw89_core_scan_complete(struct rtw89_dev *rtwdev,
+ 			      struct rtw89_vif_link *rtwvif_link, bool hw_scan);
+ int rtw89_reg_6ghz_recalc(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+ 			  bool active);
++void rtw89_reg_user_txpwr_recalc(struct rtw89_dev *rtwdev);
+ void rtw89_core_update_p2p_ps(struct rtw89_dev *rtwdev,
+ 			      struct rtw89_vif_link *rtwvif_link,
+ 			      struct ieee80211_bss_conf *bss_conf);
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -795,6 +795,9 @@ static void rtw89_ops_link_info_changed(struct ieee80211_hw *hw,
+ 
+ 	if (changed & BSS_CHANGED_TPE)
+ 		rtw89_reg_6ghz_recalc(rtwdev, rtwvif_link, true);
++
++	if (changed & BSS_CHANGED_TXPOWER)
++		rtw89_reg_user_txpwr_recalc(rtwdev);
+ }
+ 
+ static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
+@@ -1409,6 +1412,7 @@ static void rtw89_ops_unassign_vif_chanctx(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	rtw89_chanctx_ops_unassign_vif(rtwdev, rtwvif_link, ctx);
++	rtw89_reg_user_txpwr_recalc(rtwdev);
+ }
+ 
+ static
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -2529,6 +2529,8 @@ static s8 rtw89_phy_get_tpe_constraint(struct rtw89_dev *rtwdev, u8 band)
+ 	if (band == RTW89_BAND_6G && tpe->valid)
+ 		cstr = rtw89_phy_txpwr_dbm_without_tolerance(tpe->constraint);
+ 
++	cstr = min(cstr, regulatory->user_txpwr[band]);
++
+ 	return rtw89_phy_txpwr_dbm_to_mac(rtwdev, cstr);
+ }
+ 
+--- a/drivers/net/wireless/realtek/rtw89/regd.c
++++ b/drivers/net/wireless/realtek/rtw89/regd.c
+@@ -722,6 +722,7 @@ int rtw89_regd_setup(struct rtw89_dev *rtwdev)
+ 	}
+ 
+ 	regulatory->reg_6ghz_power = RTW89_REG_6GHZ_POWER_DFLT;
++	memset(regulatory->user_txpwr, S8_MAX, sizeof(regulatory->user_txpwr));
+ 
+ 	rtw89_regd_setup_reg_rules(rtwdev);
+ 
+@@ -1183,6 +1184,48 @@ static int rtw89_reg_6ghz_power_recalc(struct rtw89_dev *rtwdev,
+ 	return 0;
+ }
+ 
++void rtw89_reg_user_txpwr_recalc(struct rtw89_dev *rtwdev)
++{
++	struct rtw89_regulatory_info *regulatory = &rtwdev->regulatory;
++	struct ieee80211_bss_conf *bss_conf;
++	struct rtw89_vif_link *rtwvif_link;
++	s8 user_txpwr[RTW89_BAND_NUM];
++	const struct rtw89_chan *chan;
++	struct rtw89_vif *rtwvif;
++	unsigned int link_id;
++	int txpower;
++	u8 band;
++
++	lockdep_assert_wiphy(rtwdev->hw->wiphy);
++
++	memset(user_txpwr, S8_MAX, sizeof(user_txpwr));
++
++	rcu_read_lock();
++	rtw89_for_each_rtwvif(rtwdev, rtwvif) {
++		rtw89_vif_for_each_link(rtwvif, rtwvif_link, link_id) {
++			if (!rtwvif_link->chanctx_assigned)
++				continue;
++
++			bss_conf = rtw89_vif_rcu_dereference_link(rtwvif_link, false);
++			txpower = bss_conf->txpower;
++			if (txpower == INT_MIN)
++				continue;
++
++			chan = rtw89_chan_get(rtwdev, rtwvif_link->chanctx_idx);
++			band = chan->band_type;
++			txpower = clamp_t(int, txpower, S8_MIN, S8_MAX);
++			user_txpwr[band] = min_t(s8, user_txpwr[band], txpower);
++		}
++	}
++	rcu_read_unlock();
++
++	if (!memcmp(regulatory->user_txpwr, user_txpwr, sizeof(user_txpwr)))
++		return;
++
++	memcpy(regulatory->user_txpwr, user_txpwr, sizeof(user_txpwr));
++	rtw89_core_set_chip_txpwr(rtwdev);
++}
++
+ int rtw89_reg_6ghz_recalc(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+ 			  bool active)
+ {

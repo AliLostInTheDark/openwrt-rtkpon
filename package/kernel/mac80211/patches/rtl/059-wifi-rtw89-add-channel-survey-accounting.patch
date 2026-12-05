@@ -1,0 +1,526 @@
+From 973470b9d3eb09ef12d8d57f362149fcf8bf8833 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 7 Dec 2026 23:39:19 +0530
+Subject: [PATCH] wifi: rtw89: add channel survey accounting for ACS
+
+Track per-channel busy, RX, and TX time via CCX IFS-CLM during both
+software scans and firmware scan offload (RTW89_SCAN_ENTER_CH_NOTIFY /
+RTW89_SCAN_LEAVE_CH_NOTIFY), as well as periodic environment monitoring
+on active chanctx or legacy channels. Report all supported channels and
+SURVEY_INFO_IN_USE through rtw89_ops_get_survey() so hostapd ACS and iw
+survey dump work on chanctx-enabled chips such as RTL8852C and RTL8192XB.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c     |   6 +-
+ drivers/net/wireless/realtek/rtw89/core.h     |  12 ++
+ drivers/net/wireless/realtek/rtw89/mac.c      |   4 +
+ drivers/net/wireless/realtek/rtw89/mac80211.c |  76 ++++++--
+ drivers/net/wireless/realtek/rtw89/phy.c      | 199 +++++++++++++++++-
+ drivers/net/wireless/realtek/rtw89/phy.h      |   6 +
+ 6 files changed, 279 insertions(+), 24 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index cc3c102..a9d7c54 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -7107,6 +7107,8 @@ void rtw89_core_scan_complete(struct rtw89_dev *rtwdev,
+ 				    "scan send null-0 failed: %d\n", ret);
+ 	}
+ 
++	rtw89_phy_survey_collect(rtwdev, true);
++
+ 	rtwdev->scanning = false;
+ 	rtw89_for_each_active_bb(rtwdev, bb)
+ 		bb->dig.bypass_dig = true;
+@@ -7855,9 +7857,6 @@ struct rtw89_dev *rtw89_alloc_ieee80211_hw(struct device *device,
+ 		ops->cancel_remain_on_channel = NULL;
+ 	}
+ 
+-	if (!chip->support_noise)
+-		ops->get_survey = NULL;
+-
+ 	driver_data_size = sizeof(struct rtw89_dev) + bus_data_size;
+ 	hw = ieee80211_alloc_hw(driver_data_size, ops);
+ 	if (!hw)
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index e002880..5f93f35 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -5983,6 +5983,15 @@ struct rtw89_nhm_report {
+ 	u8 noise;
+ };
+ 
++struct rtw89_chan_survey {
++	u64 time_ms;
++	u64 time_busy_ms;
++	u64 time_rx_ms;
++	u64 time_tx_ms;
++	s8 noise;
++	bool filled;
++};
++
+ #define RTW89_FAHM_TH_NUM 11
+ #define RTW89_FAHM_RPT_NUM 12
+ #define RTW89_IFS_CLM_NUM 4
+@@ -6024,6 +6033,9 @@ struct rtw89_env_monitor_info {
+ 	u8 nhm_th[RTW89_NHM_RPT_NUM];
+ 	struct rtw89_nhm_report *nhm_his[RTW89_BAND_NUM];
+ 	struct list_head nhm_rpt_list;
++	struct rtw89_chan_survey *survey[RTW89_BAND_NUM];
++	const struct ieee80211_channel *survey_chan;
++	bool survey_active;
+ 	u8 edcca_clm_ratio;
+ };
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 103978a..c1f0906 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -5345,8 +5345,12 @@ rtw89_mac_c2h_scanofld_rsp(struct rtw89_dev *rtwdev, struct sk_buff *skb)
+ 		} else {
+ 			rtw89_phy_nhm_get_result(rtwdev, band, chan);
+ 		}
++		if (!rtwdev->chip->support_noise)
++			rtw89_phy_survey_collect(rtwdev, true);
+ 		return;
+ 	case RTW89_SCAN_END_SCAN_NOTIFY:
++		if (!rtwdev->chip->support_noise)
++			rtw89_phy_survey_collect(rtwdev, true);
+ 		if (rtwdev->scan_info.abort)
+ 			return;
+ 
+@@ -5376,6 +5380,8 @@ rtw89_mac_c2h_scanofld_rsp(struct rtw89_dev *rtwdev, struct sk_buff *skb)
+ 						 &new);
+ 			rtw89_phy_nhm_trigger(rtwdev);
+ 		}
++		if (!rtwdev->chip->support_noise)
++			rtw89_phy_survey_trigger_chan(rtwdev, band, chan, 15);
+ 		break;
+ 	default:
+ 		return;
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 10d1ce5..92f46bc 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -59,6 +59,8 @@ static int rtw89_ops_start(struct ieee80211_hw *hw)
+ 	struct rtw89_dev *rtwdev = hw->priv;
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
++
++	rtw89_phy_survey_reset(rtwdev);
+ 
+ 	return rtw89_core_start(rtwdev);
+ }
+@@ -88,9 +90,14 @@ static int rtw89_ops_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
+ 		rtw89_leave_ips(rtwdev);
+ 
+ 	if (changed & IEEE80211_CONF_CHANGE_CHANNEL) {
++		if (rtwdev->scanning)
++			rtw89_phy_survey_collect(rtwdev, false);
+ 		rtw89_config_entity_chandef(rtwdev, RTW89_CHANCTX_0,
+ 					    &hw->conf.chandef);
+ 		rtw89_set_channel(rtwdev);
++		if (rtwdev->scanning)
++			rtw89_phy_survey_trigger(rtwdev, hw->conf.chandef.chan,
++						 25);
+ 	}
+ 
+ 	if ((changed & IEEE80211_CONF_CHANGE_IDLE) &&
+@@ -1990,33 +1997,73 @@ static int rtw89_ops_get_survey(struct ieee80211_hw *hw, int idx,
+ {
+ 	struct ieee80211_conf *conf = &hw->conf;
+ 	struct rtw89_dev *rtwdev = hw->priv;
++	struct ieee80211_supported_band *sband = NULL;
+ 	struct rtw89_bb_ctx *bb;
++	enum rtw89_band hw_band;
++	enum nl80211_band band;
++	int ch_idx = idx;
+ 
+-	if (idx == 0) {
+-		survey->channel = conf->chandef.chan;
+-		survey->filled = SURVEY_INFO_NOISE_DBM;
+-		survey->noise = RTW89_NOISE_DEFAULT;
++	lockdep_assert_wiphy(hw->wiphy);
++
++	for (band = 0; band < NUM_NL80211_BANDS; band++) {
++		if (!hw->wiphy->bands[band])
++			continue;
+ 
+-		return 0;
++		if (ch_idx < hw->wiphy->bands[band]->n_channels) {
++			sband = hw->wiphy->bands[band];
++			break;
++		}
++		ch_idx -= hw->wiphy->bands[band]->n_channels;
+ 	}
+ 
+-	rtw89_for_each_active_bb(rtwdev, bb) {
++	if (!sband)
++		return -ENOENT;
++
++	memset(survey, 0, sizeof(*survey));
++	survey->channel = &sband->channels[ch_idx];
++	hw_band = rtw89_nl80211_to_hw_band(band);
++
++	rtw89_for_each_capab_bb(rtwdev, bb) {
+ 		struct rtw89_env_monitor_info *env = &bb->env_monitor;
+-		struct rtw89_nhm_report *rpt;
+ 
+-		rpt = list_first_entry_or_null(&env->nhm_rpt_list, typeof(*rpt), list);
+-		if (!rpt)
+-			continue;
++		if (env->survey[hw_band] && env->survey[hw_band][ch_idx].filled) {
++			const struct rtw89_chan_survey *cs = &env->survey[hw_band][ch_idx];
++
++			survey->filled = SURVEY_INFO_TIME |
++					 SURVEY_INFO_TIME_BUSY |
++					 SURVEY_INFO_TIME_RX |
++					 SURVEY_INFO_TIME_TX |
++					 SURVEY_INFO_NOISE_DBM;
++			survey->time = cs->time_ms;
++			survey->time_busy = cs->time_busy_ms;
++			survey->time_rx = cs->time_rx_ms;
++			survey->time_tx = cs->time_tx_ms;
++			survey->noise = cs->noise;
++			break;
++		}
+ 
+-		survey->filled = SURVEY_INFO_NOISE_DBM;
+-		survey->noise = rpt->noise - MAX_RSSI;
+-		survey->channel = rpt->channel;
+-		list_del_init(&rpt->list);
++		if (rtwdev->chip->support_noise && env->nhm_his[hw_band]) {
++			struct rtw89_nhm_report *rpt = &env->nhm_his[hw_band][ch_idx];
+ 
+-		return 0;
++			if (rpt->channel) {
++				survey->filled = SURVEY_INFO_NOISE_DBM;
++				survey->noise = rpt->noise - MAX_RSSI;
++				break;
++			}
++		}
+ 	}
+ 
+-	return -EINVAL;
++	if (rtw89_phy_survey_chan_in_use(rtwdev, survey->channel) ||
++	    (survey->channel == conf->chandef.chan &&
++	     !(conf->flags & IEEE80211_CONF_IDLE))) {
++		survey->filled |= SURVEY_INFO_IN_USE;
++		if (!(survey->filled & SURVEY_INFO_NOISE_DBM)) {
++			survey->filled |= SURVEY_INFO_NOISE_DBM;
++			survey->noise = RTW89_NOISE_DEFAULT;
++		}
++	}
++
++	return 0;
+ }
+ 
+ static void rtw89_ops_rfkill_poll(struct ieee80211_hw *hw)
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 8d10f53..2b7b1f0 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -7027,15 +7027,244 @@ static int rtw89_phy_ifs_clm_set(struct rtw89_dev *rtwdev,
+ 	return 0;
+ }
+ 
++static const struct ieee80211_channel *
++rtw89_phy_find_nl_chan(struct rtw89_dev *rtwdev, enum rtw89_band hw_band,
++		       u16 ch_hw_value)
++{
++	struct ieee80211_supported_band *sband;
++	enum nl80211_band band;
++	u8 i;
++
++	band = rtw89_hw_to_nl80211_band(hw_band);
++	sband = rtwdev->hw->wiphy->bands[band];
++	if (!sband)
++		return NULL;
++
++	for (i = 0; i < sband->n_channels; i++) {
++		if (sband->channels[i].hw_value == ch_hw_value)
++			return &sband->channels[i];
++	}
++
++	return NULL;
++}
++
++static const struct ieee80211_channel *
++rtw89_phy_survey_active_chan(struct rtw89_dev *rtwdev)
++{
++	struct rtw89_hal *hal = &rtwdev->hal;
++	const struct cfg80211_chan_def *chandef;
++	int idx;
++
++	for_each_set_bit(idx, hal->entity_map, NUM_OF_RTW89_CHANCTX) {
++		const struct rtw89_chanctx_cfg *cfg = hal->chanctx[idx].cfg;
++
++		if (cfg && !cfg->ref_count)
++			continue;
++
++		chandef = rtw89_chandef_get(rtwdev, idx);
++		if (chandef && chandef->chan)
++			return chandef->chan;
++	}
++
++	if (!(rtwdev->hw->conf.flags & IEEE80211_CONF_IDLE))
++		return rtwdev->hw->conf.chandef.chan;
++
++	return NULL;
++}
++
++bool rtw89_phy_survey_chan_in_use(struct rtw89_dev *rtwdev,
++				  const struct ieee80211_channel *chan)
++{
++	struct rtw89_hal *hal = &rtwdev->hal;
++	const struct cfg80211_chan_def *chandef;
++	int idx;
++
++	if (!chan)
++		return false;
++
++	for_each_set_bit(idx, hal->entity_map, NUM_OF_RTW89_CHANCTX) {
++		const struct rtw89_chanctx_cfg *cfg = hal->chanctx[idx].cfg;
++
++		if (cfg && !cfg->ref_count)
++			continue;
++
++		chandef = rtw89_chandef_get(rtwdev, idx);
++		if (chandef && chandef->chan &&
++		    (chandef->chan == chan ||
++		     chandef->chan->center_freq == chan->center_freq))
++			return true;
++	}
++
++	return false;
++}
++
++static struct rtw89_chan_survey *
++rtw89_phy_survey_find(struct rtw89_dev *rtwdev, struct rtw89_bb_ctx *bb,
++		      const struct ieee80211_channel *chan)
++{
++	struct rtw89_env_monitor_info *env = &bb->env_monitor;
++	struct ieee80211_supported_band *sband;
++	enum rtw89_band hw_band;
++	u8 i;
++
++	if (!chan)
++		return NULL;
++
++	sband = rtwdev->hw->wiphy->bands[chan->band];
++	if (!sband)
++		return NULL;
++
++	hw_band = rtw89_nl80211_to_hw_band(chan->band);
++	if (!env->survey[hw_band])
++		return NULL;
++
++	for (i = 0; i < sband->n_channels; i++) {
++		if (&sband->channels[i] == chan ||
++		    sband->channels[i].center_freq == chan->center_freq)
++			return &env->survey[hw_band][i];
++	}
++
++	return NULL;
++}
++
++static void rtw89_phy_survey_record(struct rtw89_dev *rtwdev,
++				    struct rtw89_bb_ctx *bb,
++				    const struct ieee80211_channel *chan)
++{
++	struct rtw89_env_monitor_info *env = &bb->env_monitor;
++	struct rtw89_chan_survey *survey;
++	u64 time_ms, busy_ms, rx_ms, tx_ms;
++	u32 unit_us, total_ticks, rx_ticks, tx_ticks, busy_ticks;
++
++	survey = rtw89_phy_survey_find(rtwdev, bb, chan);
++	if (!survey || !env->ccx_period)
++		return;
++
++	unit_us = 4 << env->ccx_unit_idx;
++	total_ticks = env->ccx_period;
++	tx_ticks = env->ifs_clm_tx;
++	rx_ticks = (u32)env->ifs_clm_cckcca_excl_fa +
++		   env->ifs_clm_ofdmcca_excl_fa +
++		   env->ifs_clm_cckfa +
++		   env->ifs_clm_ofdmfa;
++	busy_ticks = min_t(u32, total_ticks,
++			   tx_ticks + rx_ticks + env->ifs_clm_edcca_excl_cca);
++
++	time_ms = DIV_ROUND_CLOSEST_ULL((u64)total_ticks * unit_us, 1000);
++	if (!time_ms)
++		return;
++
++	busy_ms = min_t(u64, time_ms,
++			DIV_ROUND_CLOSEST_ULL((u64)busy_ticks * unit_us, 1000));
++	rx_ms = min_t(u64, time_ms,
++		      DIV_ROUND_CLOSEST_ULL((u64)rx_ticks * unit_us, 1000));
++	tx_ms = min_t(u64, time_ms,
++		      DIV_ROUND_CLOSEST_ULL((u64)tx_ticks * unit_us, 1000));
++
++	survey->time_ms += time_ms;
++	survey->time_busy_ms += busy_ms;
++	survey->time_rx_ms += rx_ms;
++	survey->time_tx_ms += tx_ms;
++	survey->noise = RTW89_NOISE_DEFAULT;
++	survey->filled = true;
++}
++
++void rtw89_phy_survey_reset(struct rtw89_dev *rtwdev)
++{
++	struct ieee80211_supported_band *sband;
++	struct rtw89_bb_ctx *bb;
++	enum rtw89_band hw_band;
++	enum nl80211_band band;
++
++	rtw89_for_each_capab_bb(rtwdev, bb) {
++		struct rtw89_env_monitor_info *env = &bb->env_monitor;
++
++		env->survey_active = false;
++		env->survey_chan = NULL;
++		for (band = 0; band < NUM_NL80211_BANDS; band++) {
++			sband = rtwdev->hw->wiphy->bands[band];
++			if (!sband)
++				continue;
++
++			hw_band = rtw89_nl80211_to_hw_band(band);
++			if (!env->survey[hw_band])
++				continue;
++
++			memset(env->survey[hw_band], 0,
++			       sband->n_channels * sizeof(*env->survey[hw_band]));
++		}
++	}
++}
++
++void rtw89_phy_survey_trigger(struct rtw89_dev *rtwdev,
++			      const struct ieee80211_channel *chan,
++			      u16 mntr_time_ms)
++{
++	const struct rtw89_phy_gen_def *phy = rtwdev->chip->phy_def;
++	struct rtw89_bb_ctx *bb;
++
++	if (!chan || !phy->ccx || !test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
++		return;
++
++	rtw89_for_each_active_bb(rtwdev, bb) {
++		struct rtw89_env_monitor_info *env = &bb->env_monitor;
++		struct rtw89_ccx_para_info para = {};
++
++		rtw89_phy_ccx_racing_release(rtwdev, bb);
++		para.mntr_time = mntr_time_ms;
++		para.rac_lv = RTW89_RAC_LV_2;
++		para.ifs_clm_app = RTW89_IFS_CLM_BACKGROUND;
++
++		if (rtw89_phy_ifs_clm_set(rtwdev, bb, &para) == 0) {
++			rtw89_phy_ccx_trigger(rtwdev, bb, RTW89_PHY_ENV_MON_IFS_CLM);
++			env->survey_chan = chan;
++			env->survey_active = true;
++		}
++	}
++}
++
++void rtw89_phy_survey_trigger_chan(struct rtw89_dev *rtwdev,
++				   enum rtw89_band hw_band, u16 ch_hw_value,
++				   u16 mntr_time_ms)
++{
++	const struct ieee80211_channel *chan;
++
++	chan = rtw89_phy_find_nl_chan(rtwdev, hw_band, ch_hw_value);
++	rtw89_phy_survey_trigger(rtwdev, chan, mntr_time_ms);
++}
++
++void rtw89_phy_survey_collect(struct rtw89_dev *rtwdev, bool release)
++{
++	const struct rtw89_phy_gen_def *phy = rtwdev->chip->phy_def;
++	struct rtw89_bb_ctx *bb;
++
++	if (!phy->ccx || !test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
++		return;
++
++	rtw89_for_each_active_bb(rtwdev, bb) {
++		struct rtw89_env_monitor_info *env = &bb->env_monitor;
++
++		if (env->survey_active && env->survey_chan &&
++		    rtw89_phy_ifs_clm_get_result(rtwdev, bb))
++			rtw89_phy_survey_record(rtwdev, bb, env->survey_chan);
++
++		env->survey_active = false;
++		env->survey_chan = NULL;
++		if (release)
++			rtw89_phy_ccx_racing_release(rtwdev, bb);
++	}
++}
++
+ static void __rtw89_phy_env_monitor_track(struct rtw89_dev *rtwdev,
+ 					  struct rtw89_bb_ctx *bb)
+ {
+ 	struct rtw89_env_monitor_info *env = &bb->env_monitor;
++	const struct ieee80211_channel *chan;
+ 	struct rtw89_ccx_para_info para = {};
+ 	u8 chk_result = RTW89_PHY_ENV_MON_CCX_FAIL;
+ 
+ 	env->ccx_watchdog_result = RTW89_PHY_ENV_MON_CCX_FAIL;
+-	if (env->ccx_manual_ctrl) {
++	if (env->ccx_manual_ctrl || rtwdev->scanning) {
+ 		rtw89_debug(rtwdev, RTW89_DBG_PHY_TRACK,
+ 			    "CCX in manual ctrl\n");
+ 		return;
+@@ -7045,8 +7274,12 @@ static void __rtw89_phy_env_monitor_track(struct rtw89_dev *rtwdev,
+ 		    "BB-%d env_monitor track\n", bb->phy_idx);
+ 
+ 	/* only ifs_clm for now */
+-	if (rtw89_phy_ifs_clm_get_result(rtwdev, bb))
++	if (rtw89_phy_ifs_clm_get_result(rtwdev, bb)) {
+ 		env->ccx_watchdog_result |= RTW89_PHY_ENV_MON_IFS_CLM;
++		chan = rtw89_phy_survey_active_chan(rtwdev);
++		if (chan)
++			rtw89_phy_survey_record(rtwdev, bb, chan);
++	}
+ 
+ 	if (rtw89_phy_edcca_clm_get_result(rtwdev, bb))
+ 		env->ccx_watchdog_result |= RTW89_PHY_ENV_MON_EDCCA_CLM;
+@@ -8286,15 +8519,19 @@ static void __rtw89_phy_dm_init_data(struct rtw89_dev *rtwdev, struct rtw89_bb_c
+ 	enum nl80211_band band;
+ 	u8 idx;
+ 
+-	if (!chip->support_noise)
+-		return;
+-
+ 	for (band = 0; band < NUM_NL80211_BANDS; band++) {
+ 		sband = rtwdev->hw->wiphy->bands[band];
+ 		if (!sband)
+ 			continue;
+ 
+ 		hw_band = rtw89_nl80211_to_hw_band(band);
++		env->survey[hw_band] =
++			devm_kcalloc(rtwdev->dev, sband->n_channels,
++				     sizeof(*env->survey[0]), GFP_KERNEL);
++
++		if (!chip->support_noise)
++			continue;
++
+ 		env->nhm_his[hw_band] =
+ 			devm_kcalloc(rtwdev->dev, sband->n_channels,
+ 				     sizeof(*env->nhm_his[0]), GFP_KERNEL);
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.h b/drivers/net/wireless/realtek/rtw89/phy.h
+index 8799829..429e312 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.h
++++ b/drivers/net/wireless/realtek/rtw89/phy.h
+@@ -1252,5 +1252,15 @@ void rtw89_phy_nhm_setting_init(struct rtw89_dev *rtwdev);
+ void rtw89_phy_nhm_get_result(struct rtw89_dev *rtwdev, enum rtw89_band hw_band,
+ 			      u16 ch_hw_value);
+ void rtw89_phy_nhm_trigger(struct rtw89_dev *rtwdev);
++bool rtw89_phy_survey_chan_in_use(struct rtw89_dev *rtwdev,
++				  const struct ieee80211_channel *chan);
++void rtw89_phy_survey_reset(struct rtw89_dev *rtwdev);
++void rtw89_phy_survey_trigger(struct rtw89_dev *rtwdev,
++			      const struct ieee80211_channel *chan,
++			      u16 mntr_time_ms);
++void rtw89_phy_survey_trigger_chan(struct rtw89_dev *rtwdev,
++				   enum rtw89_band hw_band, u16 ch_hw_value,
++				   u16 mntr_time_ms);
++void rtw89_phy_survey_collect(struct rtw89_dev *rtwdev, bool release);
+ 
+ #endif
