@@ -43,7 +43,7 @@
 			 * (fip0) and standby (fip1) FIP slots are writable.
 			 */
 			partition@0 {
-				label = "bl1";
+				label = "partition-table";
 				reg = <0x0 0x40000>;
 				read-only;
 			};
