@@ -43,25 +43,14 @@
 #define PLAT_TAURUS_BL33_STAGE_BASE	(PLAT_TAURUS_BL33_BASE + PLAT_TAURUS_BL33_MAX_SIZE)
 #define PLAT_TAURUS_BL33_STAGE_SIZE	ULL(0x00200000)
 
-/* On-chip SRAM (BL2 resident + handoff flags) */
-#define PLAT_TAURUS_SRAM_BASE		ULL(0x80000000)
-#define PLAT_TAURUS_SRAM_SIZE		ULL(0x00050000)
-#define PLAT_TAURUS_FIP_FLAG_ADDR	ULL(0x800474e8)
-
 /*
  * BL1 loads BL2 at 0x80004000 and gives it 0x80004000-0x80035000 (its meminfo
- * at x1); 0x80000000-0x80003fff stays BL1's. The stock BL2 runs there too
- * (image to 0x80024678, footprint to 0x8002e000), so the rescue stub sits
- * above that. The top SRAM page keeps the BL1/BL2 handoff data (FIP flag).
+ * at x1); 0x80000000-0x80003fff and 0x80035000 up stay BL1's.
  */
 #define BL2_BASE			ULL(0x80004000)
 #define BL2_LIMIT			ULL(0x80030000)
-#define TAURUS_BL1_BL2_END		ULL(0x80035000)
-#define TAURUS_RESCUE_BASE		ULL(0x80030000)
-#define TAURUS_RESCUE_SIZE		ULL(0x2000)
-#define TAURUS_RESCUE_MEMINFO		(TAURUS_RESCUE_BASE + 0x1f00)	/* dst, 5 words */
-#define TAURUS_SRAM_HANDOFF_BASE	ULL(0x80047000)
-#define TAURUS_SRAM_HANDOFF_SIZE	ULL(0x1000)
+/* BL1's data: the GPT slot it booted, 1 = Active (fip0), 0 = Standby (fip1) */
+#define TAURUS_BL1_BOOT_PARTITION	ULL(0x80035238)
 
 /* Peripheral MMIO windows */
 #define PLAT_TAURUS_PERIPH_BASE		ULL(0xf4000000)
@@ -96,7 +85,6 @@
 
 /* CAPSRAM_TZCONTROL.SEGSECURE: one bit per 16 KiB SRAM segment, 1 = secure */
 #define TAURUS_CAPSRAM_TZCONTROL	ULL(0xf4322000)
-#define TAURUS_SRAM_SECURE_SEGS		BIT_32(17)	/* 0x80044000-0x80048000 */
 
 #define TAURUS_QSPI_BASE		ULL(0xf4324000)
 #define TAURUS_WDT_BASE			ULL(0xf432901c)

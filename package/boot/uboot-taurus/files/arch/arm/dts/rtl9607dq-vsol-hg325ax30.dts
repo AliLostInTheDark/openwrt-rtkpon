@@ -39,9 +39,8 @@
 			#size-cells = <1>;
 
 			/*
-			 * The boot partition, split along its GPT: only the
-			 * active FIP (fip0) is writable, so an upgrade can
-			 * never touch the standby copy BL2 falls back to.
+			 * The boot partition, split along its GPT: the active
+			 * (fip0) and standby (fip1) FIP slots are writable.
 			 */
 			partition@0 {
 				label = "bl1";
@@ -57,7 +56,6 @@
 			partition@100000 {
 				label = "fip1";
 				reg = <0x100000 0xc0000>;
-				read-only;
 			};
 
 			partition@1c0000 {
