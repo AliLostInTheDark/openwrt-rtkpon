@@ -410,6 +410,10 @@ the vendor bootloaders come back only with that backup.
 
 ## Recovery
 
+- **No serial console:** hold the reset button while powering on, for about
+  5 seconds: U-Boot reads it after its 3 s countdown. It then loads
+  `hg325ax30-initramfs.bin` from the TFTP server at `192.168.1.100` and boots
+  it; without the file it boots from flash.
 - **New image fails to boot:** after three tries U-Boot stops at its prompt.
   Load the initramfs over TFTP on any LAN port and flash a working image:
   `tftpboot ${loadaddr} hg325ax30-initramfs.bin` then `bootm ${loadaddr}`.

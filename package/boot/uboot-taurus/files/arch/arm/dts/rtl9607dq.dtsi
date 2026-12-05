@@ -32,6 +32,22 @@
 		status = "okay";
 	};
 
+	gpio0: gpio@f43292c0 {
+		compatible = "cortina,ca77xx-gpio";
+		reg = <0x0 0xf43292c0 0x24>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <16>;
+	};
+
+	gpio3: gpio@f432932c {
+		compatible = "cortina,ca77xx-gpio";
+		reg = <0x0 0xf432932c 0x24>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		ngpios = <25>;
+	};
+
 	watchdog@f432901c {
 		compatible = "cortina,ca-wdt";
 		reg = <0x0 0xf432901c 0x30>,
