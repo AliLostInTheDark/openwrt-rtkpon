@@ -9,7 +9,10 @@
  *  - a label and status = "okay" on each &portN with a jack; a port with an
  *    external PHY also gets phy-mode and a phy-handle to a node below &mdio
  *    (phy-mode "2500base-x" = an RTL8221B behind the 2.5G SerDes)
+ *  - a vbus-supply and status = "okay" on &usb_phy and &usb for USB
  */
+
+#include <dt-bindings/reset/realtek,rtl9607dq-glb.h>
 
 / {
 	#address-cells = <2>;
@@ -37,6 +40,7 @@
 		reg = <0x0 0xf43292c0 0x24>;
 		gpio-controller;
 		#gpio-cells = <2>;
+		gpio-ranges = <&pinctrl 0 0 16>;
 		ngpios = <16>;
 	};
 
@@ -45,6 +49,7 @@
 		reg = <0x0 0xf432932c 0x24>;
 		gpio-controller;
 		#gpio-cells = <2>;
+		gpio-ranges = <&pinctrl 0 96 25>;
 		ngpios = <25>;
 	};
 
@@ -52,6 +57,38 @@
 		compatible = "cortina,ca-wdt";
 		reg = <0x0 0xf432901c 0x30>,
 		      <0x0 0xf43200c0 0x4>;
+	};
+
+	glb: syscon@f4320000 {
+		compatible = "realtek,rtl9607dq-glb", "syscon";
+		reg = <0x0 0xf4320000 0x400>;
+		#reset-cells = <1>;
+
+		pinctrl: pinctrl {
+			compatible = "realtek,rtl9607dq-pinctrl";
+		};
+	};
+
+	usb_phy: usb-phy@f432b000 {
+		compatible = "realtek,rtl9607dq-usb-phy";
+		reg = <0x0 0xf432b000 0x60>,
+		      <0x0 0xf4337000 0x1000>;
+		reg-names = "usbcfg", "serdes";
+		realtek,glb = <&glb>;
+		resets = <&glb RTL9607DQ_RST_USB>,
+			 <&glb RTL9607DQ_RST_USB2_PORT1>;
+		reset-names = "usb", "usb2-port1";
+		#phy-cells = <1>;
+		status = "disabled";
+	};
+
+	usb: usb@f0200000 {
+		compatible = "snps,dwc3";
+		reg = <0x0 0xf0200000 0x80000>;
+		phys = <&usb_phy 0>, <&usb_phy 1>;
+		phy-names = "usb2-phy", "usb3-phy";
+		dr_mode = "host";
+		status = "disabled";
 	};
 
 	qspi: spi@f4324000 {

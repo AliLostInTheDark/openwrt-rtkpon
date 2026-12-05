@@ -1,0 +1,35 @@
+--- a/drivers/gpio/cortina_gpio.c
++++ b/drivers/gpio/cortina_gpio.c
+@@ -9,6 +9,7 @@
+ #include <log.h>
+ #include <asm/io.h>
+ #include <asm/gpio.h>
++#include <dm/pinctrl.h>
+ #include <linux/bitops.h>
+ #include <linux/compat.h>
+ #include <linux/compiler.h>
+@@ -29,6 +30,16 @@
+ };
+ 
+ #ifdef CONFIG_DM_GPIO
++static int ca_gpio_request(struct udevice *dev, unsigned int offset,
++			   const char *label)
++{
++	/* without gpio-ranges the pins keep the mux the boot loader set */
++	if (!dev_read_prop(dev, "gpio-ranges", NULL))
++		return 0;
++
++	return pinctrl_gpio_request(dev, offset, label);
++}
++
+ static int ca_gpio_direction_input(struct udevice *dev, unsigned int offset)
+ {
+ 	struct cortina_gpio_bank *priv = dev_get_priv(dev);
+@@ -81,6 +92,7 @@
+ }
+ 
+ static const struct dm_gpio_ops gpio_cortina_ops = {
++	.request = ca_gpio_request,
+ 	.direction_input = ca_gpio_direction_input,
+ 	.direction_output = ca_gpio_direction_output,
+ 	.get_value = ca_gpio_get_value,

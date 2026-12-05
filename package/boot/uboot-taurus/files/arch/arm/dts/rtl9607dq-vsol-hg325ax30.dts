@@ -48,12 +48,27 @@
 	leds {
 		compatible = "gpio-leds";
 
+		led-6 {
+			color = <LED_COLOR_ID_GREEN>;
+			function = LED_FUNCTION_USB;
+			gpios = <&gpio0 7 GPIO_ACTIVE_HIGH>;
+		};
+
 		led-8 {
 			color = <LED_COLOR_ID_RED>;
 			function = LED_FUNCTION_STATUS;
 			gpios = <&gpio0 10 GPIO_ACTIVE_LOW>;
 			default-state = "on";
 		};
+	};
+
+	reg_usb_vbus: regulator-usb-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb_vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpios = <&gpio3 4 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
 	};
 };
 
@@ -135,5 +150,14 @@
 	label = "lan4";
 	phy-mode = "2500base-x";
 	phy-handle = <&rtl8221b>;
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+};
+
+&usb_phy {
+	vbus-supply = <&reg_usb_vbus>;
 	status = "okay";
 };

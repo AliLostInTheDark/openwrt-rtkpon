@@ -1,0 +1,26 @@
+--- a/drivers/reset/Kconfig
++++ b/drivers/reset/Kconfig
+@@ -229,6 +229,13 @@
+ 	help
+ 	  Support generic syscon mapped register reset devices.
+ 
++config RESET_RTL9607DQ
++	bool "Reset controller driver for the Realtek RTL9607DQ"
++	depends on DM_RESET && ARCH_CORTINA
++	help
++	  Support for the reset lines of the GLB block of the Realtek
++	  RTL9607DQ (Taurus) SoC.
++
+ config RESET_RASPBERRYPI
+ 	bool "Raspberry Pi 4 Firmware Reset Controller Driver"
+ 	depends on DM_RESET && ARCH_BCM283X
+--- a/drivers/reset/Makefile
++++ b/drivers/reset/Makefile
+@@ -30,6 +30,7 @@
+ obj-$(CONFIG_RESET_IMX7) += reset-imx7.o
+ obj-$(CONFIG_RESET_SIFIVE) += reset-sifive.o
+ obj-$(CONFIG_RESET_SYSCON) += reset-syscon.o
++obj-$(CONFIG_RESET_RTL9607DQ) += reset-rtl9607dq.o
+ obj-$(CONFIG_RESET_RASPBERRYPI) += reset-raspberrypi.o
+ obj-$(CONFIG_RESET_SCMI) += reset-scmi.o
+ obj-$(CONFIG_RESET_ZYNQMP) += reset-zynqmp.o
