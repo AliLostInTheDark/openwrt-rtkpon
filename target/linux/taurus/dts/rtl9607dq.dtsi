@@ -50,16 +50,10 @@
 			no-map;
 		};
 
-		/* 1 MiB reserved for ramoops/pstore crash logs */
-		ramoops@10000000 {
-			compatible = "ramoops";
-			reg = <0x0 0x10000000 0x0 0x100000>;
-			no-map;
-			record-size = <0x20000>;
-			console-size = <0x40000>;
-			pmsg-size = <0x10000>;
-			ecc-size = <16>;
-		};
+		/*
+		 * U-Boot adds the ramoops node, 1 MiB at 0x10100000 (CMD_PSTORE).
+		 * BL2 stamps its DRAM size probe on 0x10000000 at every boot.
+		 */
 	};
 
 	psci {
