@@ -79,12 +79,34 @@
 };
 
 &ni {
-	/*
-	 * <MDIO address, NI port>: lan1 to lan3, the unused fourth GbE PHY,
-	 * and the RTL8221B of lan4 behind the SerDes
-	 */
-	ports = <1 0>, <2 1>, <3 2>, <4 3>, <7 4>;
-	realtek,rtl8221b-ports = <4>;
 	/* the two copies of the MAC address in static_conf (0x300000, 0x320000) */
 	mac-flash-offsets = <0x300008 0x320008>;
+};
+
+&mdio {
+	rtl8221b: ethernet-phy@7 {
+		reg = <7>;
+	};
+};
+
+&port0 {
+	label = "lan1";
+	status = "okay";
+};
+
+&port1 {
+	label = "lan2";
+	status = "okay";
+};
+
+&port2 {
+	label = "lan3";
+	status = "okay";
+};
+
+&port4 {
+	label = "lan4";
+	phy-mode = "2500base-x";
+	phy-handle = <&rtl8221b>;
+	status = "okay";
 };

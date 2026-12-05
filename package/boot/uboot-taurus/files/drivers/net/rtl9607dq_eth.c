@@ -149,8 +149,9 @@
 #define LINK_SCAN_MS		5000
 
 struct ni_port {
-	int phy_addr;
-	int port;
+	u32 phy_addr;
+	u32 port;
+	const char *label;
 	bool ext;	/* RTL8221B behind the 2.5G SerDes */
 	struct phy_device *phydev;
 };
@@ -489,7 +490,7 @@ static int ni_start(struct udevice *dev)
 	phy_startup(port->phydev);
 	if (port->ext)
 		rtl8221b_read_speed(priv, port);
-	printf("%s: lan port %d, %dMbps %s duplex\n", dev->name, port->port,
+	printf("%s: %s, %dMbps %s duplex\n", dev->name, port->label,
 	       port->phydev->speed,
 	       port->phydev->duplex == DUPLEX_HALF ? "half" : "full");
 
@@ -687,7 +688,7 @@ static int ni_connect_ports(struct udevice *dev)
 		port->phydev = phy_connect(priv->bus, port->phy_addr, dev,
 					   PHY_INTERFACE_MODE_GMII);
 		if (!port->phydev) {
-			printf("%s: no PHY at address %d\n", dev->name,
+			printf("%s: no PHY at address %u\n", dev->name,
 			       port->phy_addr);
 			return -ENODEV;
 		}
@@ -745,7 +746,7 @@ static int ni_probe(struct udevice *dev)
 static int ni_of_to_plat(struct udevice *dev)
 {
 	struct ni_priv *priv = dev_get_priv(dev);
-	int i, len;
+	ofnode node;
 
 	priv->ni = dev_remap_addr_index(dev, 0);
 	priv->mdio = dev_remap_addr_index(dev, 1);
@@ -757,39 +758,36 @@ static int ni_of_to_plat(struct udevice *dev)
 	    !priv->glb || !priv->pcs)
 		return -EINVAL;
 
-	/* <phy-address ni-port> pairs */
-	if (!dev_read_prop(dev, "ports", &len))
-		return -EINVAL;
-	priv->num_ports = min(len / 8, MAX_PORTS);
+	dev_for_each_subnode(node, dev) {
+		ofnode port_node;
 
-	for (i = 0; i < priv->num_ports; i++) {
-		u32 phy, port;
+		if (!ofnode_name_eq(node, "ports"))
+			continue;
 
-		if (dev_read_u32_index(dev, "ports", i * 2, &phy) ||
-		    dev_read_u32_index(dev, "ports", i * 2 + 1, &port))
-			return -EINVAL;
-		priv->ports[i].phy_addr = phy;
-		priv->ports[i].port = port;
-		priv->ports[i].ext = false;
-	}
+		ofnode_for_each_subnode(port_node, node) {
+			struct ni_port *port = &priv->ports[priv->num_ports];
+			const char *mode;
+			ofnode phy;
 
-	/* NI ports whose PHY is an RTL8221B behind the 2.5G SerDes */
-	len = 0;
-	if (dev_read_prop(dev, "realtek,rtl8221b-ports", &len)) {
-		for (i = 0; i < len / 4; i++) {
-			u32 port;
-			int j;
+			if (!ofnode_is_enabled(port_node))
+				continue;
+			if (priv->num_ports == MAX_PORTS)
+				return -E2BIG;
 
-			if (dev_read_u32_index(dev, "realtek,rtl8221b-ports",
-					       i, &port))
+			phy = ofnode_parse_phandle(port_node, "phy-handle", 0);
+			if (ofnode_read_u32(port_node, "reg", &port->port) ||
+			    ofnode_read_u32(phy, "reg", &port->phy_addr))
 				return -EINVAL;
-			for (j = 0; j < priv->num_ports; j++)
-				if (priv->ports[j].port == port)
-					priv->ports[j].ext = true;
+			port->label = ofnode_read_string(port_node, "label") ?:
+				      ofnode_get_name(port_node);
+			mode = ofnode_read_string(port_node, "phy-mode");
+			/* an RTL8221B behind the 2.5G SerDes */
+			port->ext = mode && !strcmp(mode, "2500base-x");
+			priv->num_ports++;
 		}
 	}
 
-	return 0;
+	return priv->num_ports ? 0 : -EINVAL;
 }
 
 static const struct eth_ops ni_ops = {
