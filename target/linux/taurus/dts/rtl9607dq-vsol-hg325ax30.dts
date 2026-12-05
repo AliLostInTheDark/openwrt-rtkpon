@@ -381,8 +381,26 @@
 			#size-cells = <1>;
 
 			partition@0 {
-				label = "boot";
-				reg = <0x0 0x200000>;
+				label = "bl1";
+				reg = <0x0 0x40000>;
+				read-only;
+			};
+
+			partition@40000 {
+				label = "fip0";
+				reg = <0x40000 0xc0000>;
+				read-only;
+			};
+
+			partition@100000 {
+				label = "fip1";
+				reg = <0x100000 0xc0000>;
+				read-only;
+			};
+
+			partition@1c0000 {
+				label = "boot_rest";
+				reg = <0x1c0000 0x40000>;
 				read-only;
 			};
 
