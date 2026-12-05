@@ -218,7 +218,7 @@ device.
 | `ubi_device` | UBI: `kernel` (OpenWrt FIT), `rootfs` (EROFS), `rootfs_data` (UBIFS overlay), `ubootenv` and `ubootenv2` (our U-Boot's environment) |
 
 All four boot partitions are read-only in Linux. U-Boot writes `fip0` and
-`fip1` with its `upgrade_uboot` and `upgrade_uboot_fip1` scripts.
+`fip1` with its `boot_tftp_write_fip` and `boot_tftp_write_fip1` scripts.
 
 ## Installation
 
@@ -273,7 +273,7 @@ volumes, `ubi_k0` too, which is all the vendor U-Boot can boot. Write our FIP
 to `fip0` first. Stop the vendor U-Boot with **Ctrl+A**:
 
 ```text
-tftpboot 0x05000000 hg325ax30-fip0.bin
+tftpboot 0x05000000 hg325ax30-fip.bin
 nand erase 0x40000 0xc0000
 nand write 0x05000000 0x40000 ${filesize}
 reset
@@ -286,7 +286,7 @@ falls back to it and you can write `fip0` again. Once our U-Boot is up, copy
 the same FIP to `fip1` so that both slots hold it:
 
 ```text
-run upgrade_uboot_fip1
+run boot_tftp_write_fip1
 ```
 
 ### 5. Install to flash
@@ -380,13 +380,13 @@ failed boots in a row it stays at its prompt with the network up. Other boots
 only read the environment.
 
 The bootloaders are updated from the U-Boot prompt. Put the new FIP on the TFTP
-server as `hg325ax30-fip0.bin`; the scripts check its size (0xc0000) and magic,
+server as `hg325ax30-fip.bin`; the scripts check its size (0xc0000) and magic,
 write one slot and read it back. Update `fip1` first and boot it once (a
 one-shot boot of the standby slot), so that `fip0` keeps a working copy until
 the new one has booted:
 
 ```text
-run upgrade_uboot_fip1
+run boot_tftp_write_fip1
 ```
 
 ```text
@@ -396,7 +396,7 @@ mw.l 0xf4320198 0x0a62736f; reset
 If it comes up, write `fip0` too:
 
 ```text
-run upgrade_uboot
+run boot_tftp_write_fip
 ```
 
 If it hangs, power off: the next power-on boots `fip0` again.
@@ -471,7 +471,7 @@ linked at the address BL31 starts it from and goes into the FIP gzipped
 `lib/zlib`. The same FIP goes into both slots.
 
 The FIP is built with the images and lands in `bin/targets/` as
-`openwrt-taurus-rtl9607dq-vsol_hg325ax30-fip0.bin`, already padded to
+`openwrt-taurus-rtl9607dq-vsol_hg325ax30-fip.bin`, already padded to
 the 768 KiB slot. To build only the bootloaders:
 
 ```bash
@@ -482,7 +482,7 @@ The certificates are signed with the public development keys in
 `package/boot/arm-trusted-firmware-taurus/files/keys`; set `TFA_KEY_DIR` to a
 directory with the same file names to use your own.
 
-`upgrade_uboot` wants the file at the full slot size, 0xc0000 bytes.
+`boot_tftp_write_fip` wants the file at the full slot size, 0xc0000 bytes.
 
 ## Credits and license
 
