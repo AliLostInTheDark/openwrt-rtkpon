@@ -15,7 +15,6 @@
 #include <log.h>
 #include <malloc.h>
 #include <miiphy.h>
-#include <mtd.h>
 #include <net.h>
 #include <phy.h>
 #include <time.h>
@@ -25,7 +24,6 @@
 #include <linux/delay.h>
 #include <linux/iopoll.h>
 #include <u-boot/crc.h>
-#include <linux/mtd/mtd.h>
 
 /* NI window */
 #define NI_HV_INIT_DONE		0xa004
@@ -641,42 +639,6 @@ static int ni_send(struct udevice *dev, void *packet, int length)
 	return 0;
 }
 
-/* The factory MAC sits in the raw static_conf area, with a second copy */
-static bool ni_read_flash_mac(struct udevice *dev, u8 *mac)
-{
-	struct mtd_info *mtd;
-	u32 offset[2];
-	size_t retlen;
-	int i;
-
-	if (dev_read_u32_array(dev, "mac-flash-offsets", offset, 2))
-		return false;
-
-	mtd_probe_devices();
-	mtd = get_mtd_device_nm("spi-nand0");
-	if (IS_ERR_OR_NULL(mtd))
-		return false;
-
-	for (i = 0; i < 2; i++) {
-		if (!mtd_read(mtd, offset[i], ARP_HLEN, &retlen, mac) &&
-		    is_valid_ethaddr(mac))
-			break;
-	}
-	put_mtd_device(mtd);
-
-	return i < 2;
-}
-
-static int ni_read_rom_hwaddr(struct udevice *dev)
-{
-	struct eth_pdata *pdata = dev_get_plat(dev);
-
-	if (!ni_read_flash_mac(dev, pdata->enetaddr))
-		net_random_ethaddr(pdata->enetaddr);
-
-	return 0;
-}
-
 static int ni_connect_ports(struct udevice *dev)
 {
 	struct ni_priv *priv = dev_get_priv(dev);
@@ -795,7 +757,6 @@ static const struct eth_ops ni_ops = {
 	.send		= ni_send,
 	.recv		= ni_recv,
 	.stop		= ni_stop,
-	.read_rom_hwaddr = ni_read_rom_hwaddr,
 };
 
 static const struct udevice_id ni_ids[] = {
