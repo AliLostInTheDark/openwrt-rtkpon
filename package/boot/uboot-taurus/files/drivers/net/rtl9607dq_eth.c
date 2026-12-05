@@ -670,6 +670,22 @@ static int ni_connect_ports(struct udevice *dev)
 	return 0;
 }
 
+/* also runs when eth_post_probe() finds no MAC address yet */
+static int ni_remove(struct udevice *dev)
+{
+	struct ni_priv *priv = dev_get_priv(dev);
+	int i;
+
+	for (i = 0; i < priv->num_ports; i++) {
+		free(priv->ports[i].phydev);
+		priv->ports[i].phydev = NULL;
+	}
+	mdio_unregister(priv->bus);
+	mdio_free(priv->bus);
+
+	return 0;
+}
+
 static int ni_probe(struct udevice *dev)
 {
 	struct ni_priv *priv = dev_get_priv(dev);
@@ -686,8 +702,10 @@ static int ni_probe(struct udevice *dev)
 	snprintf(priv->bus->name, sizeof(priv->bus->name), "%s", dev->name);
 
 	ret = mdio_register(priv->bus);
-	if (ret)
+	if (ret) {
+		mdio_free(priv->bus);
 		return ret;
+	}
 
 	/* MDC of the external MDIO master */
 	val = readl(priv->mdio + MDIO_CFG) & ~MDIO_CFG_PRESCALE;
@@ -702,7 +720,11 @@ static int ni_probe(struct udevice *dev)
 	ni_wr(priv, NI_HV_INTF_RST, 0);
 
 	/* the PHYs negotiate while the boot delay runs */
-	return ni_connect_ports(dev);
+	ret = ni_connect_ports(dev);
+	if (ret)
+		ni_remove(dev);
+
+	return ret;
 }
 
 static int ni_of_to_plat(struct udevice *dev)
@@ -770,6 +792,7 @@ U_BOOT_DRIVER(rtl9607dq_eth) = {
 	.of_match	= ni_ids,
 	.of_to_plat	= ni_of_to_plat,
 	.probe		= ni_probe,
+	.remove		= ni_remove,
 	.ops		= &ni_ops,
 	.priv_auto	= sizeof(struct ni_priv),
 	.plat_auto	= sizeof(struct eth_pdata),
