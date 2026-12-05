@@ -1,13 +1,15 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ustream-ssl
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL=$(PROJECT_GIT)/project/ustream-ssl.git
 PKG_SOURCE_DATE:=2026-12-16
 PKG_SOURCE_VERSION:=56be6cb483d6dc241a46a01b477e45af062123dd
 PKG_MIRROR_HASH:=7d9f3fa300f5f9148bd6ef99e05b4ef8da1a7c14d574e80540083d0f8ea2ea4a
+# Header consumers build the default variant even when no TLS package is selected.
+PKG_BUILD_DEPENDS:=!(PACKAGE_libustream-openssl||PACKAGE_libustream-wolfssl):mbedtls
 CMAKE_INSTALL:=1
 
 PKG_LICENSE:=ISC
