@@ -78,11 +78,6 @@
 	};
 };
 
-&ni {
-	/* the two copies of the MAC address in static_conf (0x300000, 0x320000) */
-	mac-flash-offsets = <0x300008 0x320008>;
-};
-
 &mdio {
 	rtl8221b: ethernet-phy@7 {
 		reg = <7>;
