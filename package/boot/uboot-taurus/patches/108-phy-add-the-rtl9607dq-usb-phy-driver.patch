@@ -1,0 +1,29 @@
+--- a/drivers/phy/Kconfig
++++ b/drivers/phy/Kconfig
+@@ -269,6 +269,16 @@
+ 	help
+ 	  Enable USB DRD PHY support for Exynos SoC series.
+ 
++config PHY_RTL9607DQ_USB
++	bool "Realtek RTL9607DQ USB 2.0/3.0 PHY driver"
++	depends on PHY && DM_RESET
++	depends on ARCH_CORTINA
++	select REGMAP
++	select SYSCON
++	help
++	  Support the USB 2.0 and USB 3.0 PHYs of the DWC3 host of the
++	  Realtek RTL9607DQ (Taurus) SoC.
++
+ config PHY_MTK_TPHY
+ 	bool "MediaTek T-PHY Driver"
+ 	depends on PHY
+--- a/drivers/phy/Makefile
++++ b/drivers/phy/Makefile
+@@ -36,6 +36,7 @@
+ obj-$(CONFIG_MT76X8_USB_PHY) += mt76x8-usb-phy.o
+ obj-$(CONFIG_PHY_DA8XX_USB) += phy-da8xx-usb.o
+ obj-$(CONFIG_PHY_EXYNOS_USBDRD) += phy-exynos-usbdrd.o
++obj-$(CONFIG_PHY_RTL9607DQ_USB) += phy-rtl9607dq-usb.o
+ obj-$(CONFIG_PHY_MTK_TPHY) += phy-mtk-tphy.o
+ obj-$(CONFIG_PHY_MTK_UFS) += phy-mtk-ufs.o
+ obj-$(CONFIG_PHY_MTK_XSPHY) += phy-mtk-xsphy.o
