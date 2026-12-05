@@ -211,7 +211,7 @@ device.
 
 | Area | Purpose |
 | --- | --- |
-| `bl1` (0x0, 256 KiB) | GPT and BL1 data |
+| `partition-table` (0x0, 256 KiB) | The primary GPT, which the mask ROM (BL1) reads to find the two FIP slots |
 | `fip0`, `fip1` (0x40000, 0x100000, 768 KiB each, 718 KiB in the GPT) | The two FIP slots: BL2, BL31 and the gzipped U-Boot, about 300 KiB free |
 | `boot_rest` (0x1c0000, 256 KiB) | Rest of the boot area |
 | `static_conf` (0x300000, 256 KiB) | Factory data: MACs, GPON serial, optics calibration, a copy of stock `ubi_Config` |
