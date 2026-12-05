@@ -60,7 +60,7 @@ your ISP credentials and factory calibration: keep it private.
 | LuCI, `sysupgrade`, statistics | Status pages for the PON and voice, collectd graphs |
 | Install to flash and `sysupgrade` | One OpenWrt image; the stock volumes are removed and their space goes to `rootfs_data` |
 | TF-A v2.14 BL2 and BL31, U-Boot 2026.10 | DDR3 training in BL2, all four cores, `reboot`, TFTP on lan1 to lan4, boot counter after a sysupgrade |
-| Bootloader fallback | A boot that does not finish starts the vendor bootloaders in `fip1` |
+| Bootloader fallback | Two FIP slots with the same OpenWrt bootloaders; a boot that hangs before U-Boot is retried from the other slot |
 | Fast boot | About 20 s from power-on to the LAN ports, with the 3 s boot delay |
 | SoC drivers | Hardware RNG, CPU frequency scaling, OTP, I2C, pin control, interrupt controllers, crypto engine |
 
@@ -126,10 +126,12 @@ trains the DDR3 and loads BL31 and BL33 (U-Boot, stored gzip-compressed and
 unpacked by TF-A's own zlib) from `fip0`; U-Boot boots the
 OpenWrt FIT from the `kernel` UBI volume. The FIP's certificate chain is
 checked, but the SoC has no root key burnt in, so a chain signed with your own
-keys is accepted. BL2 arms a 23 s watchdog that U-Boot stops, and marks every
-boot: when the previous boot did not finish, BL2 starts the vendor BL2 from the
-standby FIP, `fip1`, which boots the vendor BL31 and U-Boot. BL31 also reads
-the non-secure part of the OTP for Linux.
+keys is accepted. Both FIP slots, `fip0` and `fip1`, hold our FIP. BL2 counts
+every boot in a register that survives a reset (in U-Boot's bootcount format)
+and arms a 10 s watchdog; U-Boot clears both. When the count shows that the
+previous boot hung before U-Boot, BL2 loads BL31 and U-Boot from the other
+slot, and the slots alternate while the hangs go on. BL31 also reads the
+non-secure part of the OTP for Linux.
 
 ## Stock firmware compared
 
@@ -204,18 +206,19 @@ Numbers come from iperf3 and ISP speedtests on one unit and depend on the line.
 
 ## Flash layout
 
-The SPI NAND holds a boot partition, a small raw factory partition and one UBI
+The SPI NAND holds the boot area, a small raw factory partition and one UBI
 device.
 
 | Area | Purpose |
 | --- | --- |
-| `boot` (0x0, 2 MiB) | GPT, BL1 data, `fip0` (0x40000, 768 KiB, 718 KiB in the GPT: BL2, our BL31 and the gzipped U-Boot, about 300 KiB free) and `fip1` (0x100000: the vendor FIP, never written) |
+| `bl1` (0x0, 256 KiB) | GPT and BL1 data |
+| `fip0`, `fip1` (0x40000, 0x100000, 768 KiB each, 718 KiB in the GPT) | The two FIP slots: BL2, BL31 and the gzipped U-Boot, about 300 KiB free |
+| `boot_rest` (0x1c0000, 256 KiB) | Rest of the boot area |
 | `static_conf` (0x300000, 256 KiB) | Factory data: MACs, GPON serial, optics calibration, a copy of stock `ubi_Config` |
 | `ubi_device` | UBI: `kernel` (OpenWrt FIT), `rootfs` (EROFS), `rootfs_data` (UBIFS overlay), `ubootenv` and `ubootenv2` (our U-Boot's environment) |
 
-Linux shows `boot` as one partition; U-Boot splits it so that only `fip0` can be
-written. The vendor U-Boot in `fip1` boots only `ubi_k0`, which OpenWrt does not
-use: it is the way back to a prompt, not to OpenWrt.
+All four boot partitions are read-only in Linux. U-Boot writes `fip0` and
+`fip1` with its `upgrade_uboot` and `upgrade_uboot_fip1` scripts.
 
 ## Installation
 
@@ -277,9 +280,14 @@ reset
 ```
 
 The board now prints `BL2: v2.14.0`, `BL31: v2.14.0` and `U-Boot 2026.10 ...
-hg325ax30`, finds no OpenWrt yet and stops at its prompt. `fip1` is not
-touched: if the new FIP does not come up, the next power-on boots the vendor
-bootloaders from `fip1` and you can write `fip0` again.
+hg325ax30`, finds no OpenWrt yet and stops at its prompt. `fip1` still holds
+the vendor FIP at this point: if the new FIP does not come up, the mask ROM
+falls back to it and you can write `fip0` again. Once our U-Boot is up, copy
+the same FIP to `fip1` so that both slots hold it:
+
+```text
+run upgrade_uboot_fip1
+```
 
 ### 5. Install to flash
 
@@ -372,21 +380,33 @@ failed boots in a row it stays at its prompt with the network up. Other boots
 only read the environment.
 
 The bootloaders are updated from the U-Boot prompt. Put the new FIP on the TFTP
-server as `hg325ax30-fip0.bin`; the script checks its size (0xc0000) and magic,
-writes only `fip0` and reads it back:
+server as `hg325ax30-fip0.bin`; the scripts check its size (0xc0000) and magic,
+write one slot and read it back. Update `fip1` first and boot it once (a
+one-shot boot of the standby slot), so that `fip0` keeps a working copy until
+the new one has booted:
+
+```text
+run upgrade_uboot_fip1
+```
+
+```text
+mw.l 0xf4320198 0x0a62736f; reset
+```
+
+If it comes up, write `fip0` too:
 
 ```text
 run upgrade_uboot
-reset
 ```
+
+If it hangs, power off: the next power-on boots `fip0` again.
 
 ## Back to stock
 
 The stock volumes are removed by the first install, so the way back is the full
 flash backup: write the programmer dump back with SNANDer, or restore the MTD
-copies from an initramfs. `fip1` and the vendor environment are never written,
-so the vendor bootloaders are still on the board, but they have no stock image
-left to boot.
+copies from an initramfs. Both FIP slots hold OpenWrt after the install, so
+the vendor bootloaders come back only with that backup.
 
 ## Recovery
 
@@ -394,10 +414,11 @@ left to boot.
   Load the initramfs over TFTP on any LAN port and flash a working image:
   `tftpboot ${loadaddr} hg325ax30-initramfs.bin` then `bootm ${loadaddr}`.
   `setenv bootcount 0; saveenv; reset` retries the normal boot.
-- **Our bootloaders do not start:** BL2's watchdog resets the board after 23 s
-  and the next boot starts the vendor bootloaders from `fip1`. Stop that U-Boot
-  with Ctrl+A and write `fip0` again as in
-  [Install the open bootloaders](#4-install-the-open-bootloaders).
+- **New bootloaders hang after BL2:** BL2's watchdog resets the board after
+  10 s and the next boot loads BL31 and U-Boot from the other slot. Write the
+  broken slot again from that U-Boot.
+- **BL2 itself is broken in `fip0`:** only an SPI programmer helps. Avoid it by
+  updating `fip1` first and test-booting it once, as in [Updates](#updates).
 - **Lost factory data:** restore `static_conf` from your backup.
 - **Wi-Fi or LAN stuck at boot:** power off fully (not a warm reboot) and wait
   5 seconds.
@@ -446,9 +467,8 @@ the `arm-trusted-firmware-taurus` package; BL2 trains the DDR3 itself and is
 installed padded to the size the mask ROM expects. U-Boot comes from the
 `u-boot-vsol_hg325ax30_bl33` package (select it under Boot Loaders), which is
 linked at the address BL31 starts it from and goes into the FIP gzipped
-(552 KiB -> 235 KiB); BL2, or BL31 behind the vendor BL2, unpacks it with
-TF-A's `image_decompress` and `lib/zlib`. `fip1` keeps the vendor FIP: when a
-boot does not finish, BL2 starts the vendor BL2 from it.
+(552 KiB -> 235 KiB); BL2 unpacks it with TF-A's `image_decompress` and
+`lib/zlib`. The same FIP goes into both slots.
 
 The FIP is built with the images and lands in `bin/targets/` as
 `openwrt-taurus-rtl9607dq-vsol_hg325ax30-fip0.bin`, already padded to
