@@ -1,0 +1,141 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/*
+ * Copyright (C) 2026 Ifran Ali <khanu.i.i.k.2000@gmail.com>
+ */
+
+#ifndef PLATFORM_DEF_H
+#define PLATFORM_DEF_H
+
+#include <arch.h>
+#include <common/tbbr/tbbr_img_def.h>
+#include <lib/utils_def.h>
+#include <plat/common/common_def.h>
+
+#define PLATFORM_LINKER_FORMAT		"elf64-littleaarch64"
+#define PLATFORM_LINKER_ARCH		aarch64
+
+#define PLATFORM_STACK_SIZE		0x1000
+
+#define PLATFORM_MAX_CPUS_PER_CLUSTER	4
+#define PLATFORM_CLUSTER_COUNT		1
+#define PLATFORM_CORE_COUNT		(PLATFORM_CLUSTER_COUNT * \
+					 PLATFORM_MAX_CPUS_PER_CLUSTER)
+
+#define PLAT_PRIMARY_CPU		0x0
+
+#define PLAT_MAX_PWR_LVL		MPIDR_AFFLVL2
+#define PLAT_NUM_PWR_DOMAINS		(PLATFORM_CLUSTER_COUNT + \
+					 PLATFORM_CORE_COUNT + \
+					 PLATFORM_CORE_COUNT)
+#define PLAT_MAX_RET_STATE		1
+#define PLAT_MAX_OFF_STATE		2
+
+/* 256 KiB secure DRAM window reserved by BL2 and Linux (tz@ffc0000) */
+#define BL31_BASE			ULL(0x0ffc0000)
+#define BL31_LIMIT			ULL(0x10000000)
+
+/* Non-secure DRAM and BL33 (U-Boot) load address */
+#define PLAT_TAURUS_DRAM_BASE		ULL(0x00000000)
+#define PLAT_TAURUS_DRAM_SIZE		ULL(0x20000000)
+#define PLAT_TAURUS_BL33_BASE		ULL(0x04000000)
+#define PLAT_TAURUS_BL33_MAX_SIZE	ULL(0x00100000)
+/* Staging and work area for a compressed BL33, right behind it */
+#define PLAT_TAURUS_BL33_STAGE_BASE	(PLAT_TAURUS_BL33_BASE + PLAT_TAURUS_BL33_MAX_SIZE)
+#define PLAT_TAURUS_BL33_STAGE_SIZE	ULL(0x00200000)
+
+/* On-chip SRAM (BL2 resident + handoff flags) */
+#define PLAT_TAURUS_SRAM_BASE		ULL(0x80000000)
+#define PLAT_TAURUS_SRAM_SIZE		ULL(0x00050000)
+#define PLAT_TAURUS_FIP_FLAG_ADDR	ULL(0x800474e8)
+
+/*
+ * BL1 loads BL2 at 0x80004000 and gives it 0x80004000-0x80035000 (its meminfo
+ * at x1); 0x80000000-0x80003fff stays BL1's. The stock BL2 runs there too
+ * (image to 0x80024678, footprint to 0x8002e000), so the rescue stub sits
+ * above that. The top SRAM page keeps the BL1/BL2 handoff data (FIP flag).
+ */
+#define BL2_BASE			ULL(0x80004000)
+#define BL2_LIMIT			ULL(0x80030000)
+#define TAURUS_BL1_BL2_END		ULL(0x80035000)
+#define TAURUS_RESCUE_BASE		ULL(0x80030000)
+#define TAURUS_RESCUE_SIZE		ULL(0x2000)
+#define TAURUS_RESCUE_MEMINFO		(TAURUS_RESCUE_BASE + 0x1f00)	/* dst, 5 words */
+#define TAURUS_SRAM_HANDOFF_BASE	ULL(0x80047000)
+#define TAURUS_SRAM_HANDOFF_SIZE	ULL(0x1000)
+
+/* Peripheral MMIO windows */
+#define PLAT_TAURUS_PERIPH_BASE		ULL(0xf4000000)
+#define PLAT_TAURUS_PERIPH_SIZE		ULL(0x03000000)
+
+#define TAURUS_DDR_DRR_REG		ULL(0xf4310010)
+#define TAURUS_DDR_SEC_BASE_0		ULL(0xf4312200)
+#define TAURUS_DDR_SEC_END_0		ULL(0xf4312204)
+#define TAURUS_GLB_BASE			ULL(0xf4320000)
+#define TAURUS_GLB_ARM_RESET		(TAURUS_GLB_BASE + 0x0a8)
+#define TAURUS_GLB_GLOBAL_CONFIG	(TAURUS_GLB_BASE + 0x0c0)
+#define TAURUS_GLB_ARM_CONFIG_B		(TAURUS_GLB_BASE + 0x140)
+#define TAURUS_GLB_ARM_CONFIG_D0	(TAURUS_GLB_BASE + 0x14c)
+#define TAURUS_RVBAR_ROM		0x3fffc000U	/* 0xffff0000 >> 2 */
+#define TAURUS_GLB_SCRATCH		(TAURUS_GLB_BASE + 0x19c)
+#define TAURUS_GLB_SECURITY_OVERRIDE	(TAURUS_GLB_BASE + 0x218)
+#define TAURUS_GLB_TMS_REG_A		(TAURUS_GLB_BASE + 0x264)
+#define TAURUS_GLB_TMS_REG_B		(TAURUS_GLB_BASE + 0x268)
+#define TAURUS_GLB_TMS_REG_C		(TAURUS_GLB_BASE + 0x26c)
+#define TAURUS_GLB_TMS_TEMP_DATA	(TAURUS_GLB_BASE + 0x270)
+#define TAURUS_GLB_DDR_RESET_MODE	(TAURUS_GLB_BASE + 0x398)
+#define TAURUS_GLB_CHIP_REV_KEY		(TAURUS_GLB_BASE + 0xff0)
+#define TAURUS_GLB_CHIP_REV		(TAURUS_GLB_BASE + 0xff4)
+
+/* OTP controller; the bytes the non-secure world may read */
+#define TAURUS_OTP_BASE			ULL(0xf550b000)
+#define TAURUS_OTP_WINDOW_BASE		0x300U
+#define TAURUS_OTP_WINDOW_SIZE		0x100U
+
+#define TAURUS_CCI_BASE			ULL(0xf6000000)
+#define TAURUS_CCI_CLUSTER_SLAVE	2
+
+/* CAPSRAM_TZCONTROL.SEGSECURE: one bit per 16 KiB SRAM segment, 1 = secure */
+#define TAURUS_CAPSRAM_TZCONTROL	ULL(0xf4322000)
+#define TAURUS_SRAM_SECURE_SEGS		BIT_32(17)	/* 0x80044000-0x80048000 */
+
+#define TAURUS_QSPI_BASE		ULL(0xf4324000)
+#define TAURUS_WDT_BASE			ULL(0xf432901c)
+#define TAURUS_UART0_BASE		ULL(0xf43291b0)
+#define TAURUS_UART0_CLK_IN_HZ		125000000
+#define TAURUS_UART0_BAUDRATE		115200
+
+/* GICv3 (40-bit AXI space) */
+#define TAURUS_GIC_BASE			ULL(0x4f8000000)
+#define TAURUS_GIC_SIZE			ULL(0x000200000)
+#define TAURUS_GICD_BASE		ULL(0x4f8000000)
+#define TAURUS_GICR_BASE		ULL(0x4f8040000)
+
+/* FIP slots in SPI-NAND */
+#define TAURUS_FIP0_OFFSET		0x040000U
+#define TAURUS_FIP1_OFFSET		0x100000U
+#define TAURUS_FIP_SIZE			0xc0000U
+/*
+ * The NAND geometry comes from the flash's ONFI parameter page, as BL1 reads
+ * it; these are the fitted FM25S01A's, for a flash without one.
+ */
+#define TAURUS_NAND_PAGE_SIZE		2048U
+#define TAURUS_NAND_BLOCK_SIZE		(64U * TAURUS_NAND_PAGE_SIZE)
+#define TAURUS_NAND_SIZE		(128ULL << 20)
+#define PLATFORM_MTD_MAX_PAGE_SIZE	4096U
+
+/* I/O: the NAND (io_mtd) and the FIP on it */
+#define MAX_IO_DEVICES			2
+#define MAX_IO_HANDLES			4
+#define MAX_IO_MTD_DEVICES		1
+
+/* MMU / xlat tables */
+#define PLAT_PHY_ADDR_SPACE_SIZE	(ULL(1) << 36)
+#define PLAT_VIRT_ADDR_SPACE_SIZE	(ULL(1) << 36)
+#define MAX_XLAT_TABLES			8
+#define MAX_MMAP_REGIONS		10
+#define CACHE_WRITEBACK_SHIFT		6
+#define CACHE_WRITEBACK_GRANULE		(1 << CACHE_WRITEBACK_SHIFT)
+
+#define SYS_COUNTER_FREQ_IN_TICKS	25000000
+
+#endif /* PLATFORM_DEF_H */
