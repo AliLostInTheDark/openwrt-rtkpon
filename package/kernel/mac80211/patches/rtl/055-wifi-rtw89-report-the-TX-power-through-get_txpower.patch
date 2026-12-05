@@ -1,0 +1,68 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] wifi: rtw89: report the TX power through get_txpower
+
+Without a get_txpower op, mac80211 reports the TX power the user or the
+regulatory domain set, even when the by-rate table or the TX power limit
+of the chip is lower. "iw dev" then shows, for example, 30 dBm on a
+2.4 GHz AP whose highest rate power is 25 dBm.
+
+Implement get_txpower and report the highest power the chip uses on the
+link's channel: the lower of the by-rate value and the limit (which
+includes SAR, TPE and the user setting) for the lowest CCK and OFDM
+rates, the ones with the highest by-rate power.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -914,6 +914,42 @@
+ 	return 0;
+ }
+ 
++static int rtw89_ops_get_txpower(struct ieee80211_hw *hw,
++				 struct ieee80211_vif *vif,
++				 unsigned int link_id, int *dbm)
++{
++	struct rtw89_dev *rtwdev = hw->priv;
++	struct rtw89_vif *rtwvif = vif_to_rtwvif(vif);
++	struct rtw89_rate_desc desc = { .nss = RTW89_NSS_1 };
++	struct rtw89_vif_link *rtwvif_link;
++	const struct rtw89_chan *chan;
++	s8 byr, lmt, pwr = S8_MIN;
++
++	lockdep_assert_wiphy(hw->wiphy);
++
++	rtwvif_link = rtwvif->links[link_id];
++	if (!rtwvif_link || !rtwvif_link->chanctx_assigned)
++		return -ENODATA;
++
++	chan = rtw89_chan_get(rtwdev, rtwvif_link->chanctx_idx);
++
++	/* the lowest CCK and OFDM rates get the highest by-rate power */
++	for (desc.rs = RTW89_RS_CCK; desc.rs <= RTW89_RS_OFDM; desc.rs++) {
++		if (desc.rs == RTW89_RS_CCK && chan->band_type != RTW89_BAND_2G)
++			continue;
++
++		byr = rtw89_phy_read_txpwr_byrate(rtwdev, chan->band_type, 0, &desc);
++		lmt = rtw89_phy_read_txpwr_limit(rtwdev, chan->band_type,
++						 RTW89_CHANNEL_WIDTH_20, RTW89_1TX,
++						 desc.rs, RTW89_NONBF, chan->channel);
++		pwr = max(pwr, min(byr, lmt));
++	}
++
++	*dbm = pwr >> rtwdev->chip->txpwr_factor_mac;
++
++	return 0;
++}
++
+ static int __rtw89_ops_sta_state(struct ieee80211_hw *hw,
+ 				 struct ieee80211_vif *vif,
+ 				 struct ieee80211_sta *sta,
+@@ -2005,6 +2041,7 @@
+ 	.stop_ap		= rtw89_ops_stop_ap,
+ 	.set_tim		= rtw89_ops_set_tim,
+ 	.conf_tx		= rtw89_ops_conf_tx,
++	.get_txpower		= rtw89_ops_get_txpower,
+ 	.sta_state		= rtw89_ops_sta_state,
+ 	.set_key		= rtw89_ops_set_key,
+ 	.ampdu_action		= rtw89_ops_ampdu_action,
