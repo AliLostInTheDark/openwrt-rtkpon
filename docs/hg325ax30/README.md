@@ -451,12 +451,16 @@ image runs from RAM, so a sysupgrade from it can rewrite `fit`.
   5 seconds: U-Boot reads it after its 3 s countdown and boots the recovery
   volume, or the recovery image from TFTP when the volume is broken.
 - **No serial console and no TFTP server:** copy the sysupgrade.itb, named
-  `hg325ax30-sysupgrade.itb`, to the first partition of a USB stick with an
-  MBR partition table and FAT32 (U-Boot reads neither GPT nor exFAT). Plug it
-  in and hold the WPS button while powering on, for about 5 seconds. U-Boot
+  `hg325ax30-sysupgrade.itb`, to the first partition of a USB stick (MBR or
+  GPT, FAT or exFAT). Plug it in and hold the WPS button while powering on,
+  for about 5 seconds. U-Boot
   writes the image to `fit` and removes the settings; the USB LED lights when
   the stick is found and the red LED turns off when the write is done, or
   blinks when it failed. Power-cycle to boot it.
+- **From the U-Boot menu with a USB stick:** `bootmenu` also boots
+  `hg325ax30-initramfs-recovery.itb` from the stick without writing it, writes
+  `hg325ax30-sysupgrade.itb` to `fit`, and writes `hg325ax30-fip.bin` to `fip1`
+  or `fip0`.
 - **New image fails to boot:** after three tries U-Boot boots the recovery
   volume. Flash a working sysupgrade.itb from there.
 - **`fit` volume broken, for example after a power cut during a sysupgrade:**
