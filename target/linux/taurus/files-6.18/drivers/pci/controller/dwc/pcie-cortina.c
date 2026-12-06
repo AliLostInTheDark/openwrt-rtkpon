@@ -130,17 +130,28 @@ struct cortina_serdes_cfg {
 	u32 val;
 };
 
+/* SerDes PHY writes before link training, the same for S0 and S1 */
+static const struct cortina_serdes_cfg rtl9607dq_serdes_cfg[] = {
+	{ 0x004, 0xa855 }, { 0x008, 0x60c6 }, { 0x018, 0x001f }, { 0x020, 0x3591 },
+	{ 0x028, 0xf670 }, { 0x02c, 0xa90d }, { 0x034, 0xf71a }, { 0x038, 0x1000 },
+	{ 0x074, 0xda1f }, { 0x078, 0xe0e2 }, { 0x080, 0xd477 }, { 0x088, 0x0023 },
+	{ 0x08c, 0x0b66 }, { 0x090, 0x4f30 }, { 0x0a0, 0xf802 }, { 0x0c0, 0x0055 },
+	{ 0x0c8, 0xf0f3 }, { 0x024, 0x520c }, { 0x104, 0xa84a }, { 0x108, 0x60c6 },
+	{ 0x118, 0x001f }, { 0x120, 0x3591 }, { 0x128, 0xf670 }, { 0x12c, 0xa90d },
+	{ 0x134, 0xf71a }, { 0x138, 0x1000 }, { 0x174, 0xda1f }, { 0x178, 0xe0e2 },
+	{ 0x180, 0xd479 }, { 0x184, 0x55aa }, { 0x188, 0x0023 }, { 0x18c, 0x0b66 },
+	{ 0x190, 0x4f0c }, { 0x1a0, 0xf802 }, { 0x1bc, 0x3900 }, { 0x1c0, 0x004a },
+	{ 0x1c8, 0xf0f3 }, { 0x124, 0x520c },
+};
+
 struct cortina_pcie {
 	struct dw_pcie pci;
 	const struct cortina_pcie_port *port;
 	void __iomem *glue;
 	void __iomem *serdes;
-	resource_size_t serdes_size;
 	struct regmap *glb;
 	struct gpio_desc *perst;
 	struct irq_domain *intx_domain;
-	struct cortina_serdes_cfg *cfg;
-	int cfg_cnt;
 	phys_addr_t dbi_start;
 	phys_addr_t dbi_end;
 	phys_addr_t iatu_start;
@@ -167,9 +178,9 @@ static void cortina_pcie_serdes_init(struct cortina_pcie *cp)
 {
 	int i;
 
-	for (i = 0; i < cp->cfg_cnt; i++)
-		if (cp->cfg[i].off < cp->serdes_size)
-			writel(cp->cfg[i].val, cp->serdes + cp->cfg[i].off);
+	for (i = 0; i < ARRAY_SIZE(rtl9607dq_serdes_cfg); i++)
+		writel(rtl9607dq_serdes_cfg[i].val,
+		       cp->serdes + rtl9607dq_serdes_cfg[i].off);
 }
 
 static void cortina_pcie_phy_power_on(struct cortina_pcie *cp)
@@ -540,7 +551,7 @@ static int cortina_pcie_parse_dt(struct platform_device *pdev,
 	struct device_node *np = dev->of_node;
 	struct dw_pcie *pci = &cp->pci;
 	struct resource *res;
-	int domain, n;
+	int domain;
 
 	cp->glue = devm_platform_ioremap_resource_byname(pdev, "glbl_regs");
 	if (IS_ERR(cp->glue))
@@ -566,7 +577,6 @@ static int cortina_pcie_parse_dt(struct platform_device *pdev,
 	cp->serdes = devm_ioremap_resource(dev, res);
 	if (IS_ERR(cp->serdes))
 		return PTR_ERR(cp->serdes);
-	cp->serdes_size = resource_size(res);
 
 	cp->glb = syscon_regmap_lookup_by_phandle(np, "realtek,glb");
 	if (IS_ERR(cp->glb))
@@ -579,18 +589,6 @@ static int cortina_pcie_parse_dt(struct platform_device *pdev,
 
 	if (pci->num_lanes < 1 || pci->num_lanes > CA_PCIE_MAX_LANES)
 		pci->num_lanes = 1;
-
-	n = of_property_count_elems_of_size(np, "realtek,serdes-cfg",
-					    sizeof(*cp->cfg));
-	if (n < 1)
-		return dev_err_probe(dev, -EINVAL, "missing realtek,serdes-cfg\n");
-
-	cp->cfg = devm_kcalloc(dev, n, sizeof(*cp->cfg), GFP_KERNEL);
-	if (!cp->cfg)
-		return -ENOMEM;
-	cp->cfg_cnt = n;
-
-	of_property_read_u32_array(np, "realtek,serdes-cfg", (u32 *)cp->cfg, n * 2);
 
 	cp->perst = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(cp->perst))
