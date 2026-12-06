@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/*
+ * Realtek RTL9607DQ ("Taurus") SoC, the part shared by every board.
+ */
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
@@ -17,17 +20,6 @@
 		#size-cells = <2>;
 		ranges;
 
-		/* voice DSP firmware and its IPC window */
-		voip@2000000 {
-			reg = <0x0 0x02000000 0x0 0x300000>;
-			no-map;
-		};
-
-		voip-ipc@2300000 {
-			reg = <0x0 0x02300000 0x0 0x100000>;
-			no-map;
-		};
-
 		/* network engine DMA pools */
 		ne_noncache: ne-noncache@9000000 {
 			reg = <0x0 0x09000000 0x0 0x1a50000>;
@@ -40,11 +32,6 @@
 		};
 
 		/* TF-A */
-		tz-smc@eeff000 {
-			reg = <0x0 0x0eeff000 0x0 0x1000>;
-			no-map;
-		};
-
 		tz@ffc0000 {
 			reg = <0x0 0x0ffc0000 0x0 0x40000>;
 			no-map;
@@ -167,11 +154,9 @@
 		/*
 		 * 333, 500 and 1000 MHz share the 1000 MHz CPLL of the speed strap and
 		 * differ only in the Cortex divider (3, 2, 1), so a change never relocks
-		 * the CPLL, which has no lock status bit. Realtek's RTL9617C clock
-		 * driver picks its rates the same way (400/600/1200 MHz on its
-		 * 1200 MHz CPLL). 1100 and 1200 MHz relock the CPLL above the
-		 * strap, so they are boost only. The CPU rail is fixed at 1.0 V
-		 * (vdd_cpu in the board DTS).
+		 * the CPLL, which has no lock status bit. 1100 and 1200 MHz relock the
+		 * CPLL above the strap, so they are boost only. The CPU rail is fixed
+		 * at 1.0 V (vdd_cpu in the board DTS).
 		 */
 		opp-333333333 {
 			opp-hz = /bits/ 64 <333333333>;
@@ -206,8 +191,6 @@
 		};
 	};
 
-
-
 	pmu {
 		compatible = "arm,cortex-a55-pmu";
 		interrupts = <GIC_PPI 7 IRQ_TYPE_LEVEL_HIGH>;
@@ -229,7 +212,7 @@
 		clock-frequency = <25000000>;
 	};
 
-	/* APB peripheral clock (stock g3_apb_pclk) */
+	/* APB peripheral clock */
 	pclk: clock-125000000 {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -329,17 +312,6 @@
 					<0 0 0 2 &pcie1_intc 1>,
 					<0 0 0 3 &pcie1_intc 2>,
 					<0 0 0 4 &pcie1_intc 3>;
-			realtek,serdes-cfg = <
-				0x004 0xa855  0x008 0x60c6  0x018 0x001f  0x020 0x3591
-				0x028 0xf670  0x02c 0xa90d  0x034 0xf71a  0x038 0x1000
-				0x074 0xda1f  0x078 0xe0e2  0x080 0xd477  0x088 0x0023
-				0x08c 0x0b66  0x090 0x4f30  0x0a0 0xf802  0x0c0 0x0055
-				0x0c8 0xf0f3  0x024 0x520c  0x104 0xa84a  0x108 0x60c6
-				0x118 0x001f  0x120 0x3591  0x128 0xf670  0x12c 0xa90d
-				0x134 0xf71a  0x138 0x1000  0x174 0xda1f  0x178 0xe0e2
-				0x180 0xd479  0x184 0x55aa  0x188 0x0023  0x18c 0x0b66
-				0x190 0x4f0c  0x1a0 0xf802  0x1bc 0x3900  0x1c0 0x004a
-				0x1c8 0xf0f3  0x124 0x520c>;
 			status = "disabled";
 
 			pcie1_intc: interrupt-controller {
@@ -377,17 +349,6 @@
 					<0 0 0 2 &pcie0_intc 1>,
 					<0 0 0 3 &pcie0_intc 2>,
 					<0 0 0 4 &pcie0_intc 3>;
-			realtek,serdes-cfg = <
-				0x004 0xa855  0x008 0x60c6  0x018 0x001f  0x020 0x3591
-				0x028 0xf670  0x02c 0xa90d  0x034 0xf71a  0x038 0x1000
-				0x074 0xda1f  0x078 0xe0e2  0x080 0xd477  0x088 0x0023
-				0x08c 0x0b66  0x090 0x4f30  0x0a0 0xf802  0x0c0 0x0055
-				0x0c8 0xf0f3  0x024 0x520c  0x104 0xa84a  0x108 0x60c6
-				0x118 0x001f  0x120 0x3591  0x128 0xf670  0x12c 0xa90d
-				0x134 0xf71a  0x138 0x1000  0x174 0xda1f  0x178 0xe0e2
-				0x180 0xd479  0x184 0x55aa  0x188 0x0023  0x18c 0x0b66
-				0x190 0x4f0c  0x1a0 0xf802  0x1bc 0x3900  0x1c0 0x004a
-				0x1c8 0xf0f3  0x124 0x520c>;
 			status = "disabled";
 
 			pcie0_intc: interrupt-controller {
