@@ -49,16 +49,6 @@ properties:
     $ref: /schemas/types.yaml#/definitions/phandle
     description: The GLB syscon holding the PCIe block and SerDes resets.
 
-  realtek,serdes-cfg:
-    $ref: /schemas/types.yaml#/definitions/uint32-matrix
-    description:
-      SerDes PHY register writes applied before link training, as
-      <offset value> pairs relative to the serdes_phy registers.
-    items:
-      items:
-        - description: register offset
-        - description: value
-
   num-lanes:
     const: 1
 
@@ -95,7 +85,6 @@ required:
   - reg-names
   - interrupts
   - realtek,glb
-  - realtek,serdes-cfg
   - reset-gpios
   - interrupt-controller
 
@@ -134,7 +123,6 @@ examples:
                             <0 0 0 2 &pcie0_intc 1>,
                             <0 0 0 3 &pcie0_intc 2>,
                             <0 0 0 4 &pcie0_intc 3>;
-            realtek,serdes-cfg = <0x004 0xa855>, <0x008 0x60c6>;
             reset-gpios = <&gpio3 5 GPIO_ACTIVE_LOW>;
 
             pcie0_intc: interrupt-controller {
