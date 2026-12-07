@@ -1,16 +1,26 @@
+From be79923e73da96fa50c39aa9caf446ede19007d2 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 7 Dec 2026 13:07:14 +0530
 Subject: [PATCH] devices: add Realtek RTL8192XBE and RTL8852CE
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ devices.txt | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/devices.txt b/devices.txt
+index a1f01cb..74e0095 100644
 --- a/devices.txt
 +++ b/devices.txt
-@@ -201,6 +201,8 @@
+@@ -203,6 +203,8 @@
  0x02d0 0xa9a6 0x0000 0x0000    0      0  "Cypress"  "CYW43455"
  0x02d0 0x4345 0x0000 0x0000    0      0  "Cypress"  "CYW43455"
  0x1ae9 0x0310 0x1ae9 0x0000    0      0  "Wilocity" "Wil6210"
-+0x10ec 0x0192 0x0000 0x0000    0      0  "Realtek" "RTL8192XBE"
-+0x10ec 0xc852 0x0000 0x0000    0      0  "Realtek" "RTL8852CE"
++0x10ec 0x0192 0xffff 0xffff    0      0  "Realtek" "RTL8192XBE"
++0x10ec 0xc852 0xffff 0xffff    0      0  "Realtek" "RTL8852CE"
  
  # USB devices
  # 0x0000 | 0x0000 | vendor id | product id | ...
+-- 
+2.43.0
+
