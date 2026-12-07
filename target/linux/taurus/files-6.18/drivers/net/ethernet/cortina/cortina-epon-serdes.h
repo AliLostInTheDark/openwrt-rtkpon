@@ -10,15 +10,9 @@
 #ifndef _CORTINA_EPON_SERDES_H_
 #define _CORTINA_EPON_SERDES_H_
 
-#include <linux/types.h>
+#include "cortina-xpon.h"
 
-struct cortina_epon_serdes_row {
-	u16 off;
-	u32 val;
-	u16 delay_us;
-};
-
-static const struct cortina_epon_serdes_row ce_serdes_epon_1g[] = {
+static const struct cortina_pon_serdes_row ce_serdes_epon_1g[] = {
 	{ 0xa0d0, 0x00004802, 0 },
 	{ 0xa0cc, 0xc0000420, 0 },
 	{ 0xa0d0, 0x00000000, 0 },
