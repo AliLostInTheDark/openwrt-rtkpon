@@ -51,6 +51,7 @@ typedef uint32_t u32;
 #define PLM_US_PASSWORD			0x02	/* US Password response (to Request_Password) */
 #define PLM_US_SERIAL_NUMBER		0x01
 #define PLM_US_ACKNOWLEDGE		0x09	/* US Acknowledge message type */
+#define PLM_US_REI			0x08	/* US Remote_Error_Indication (G.984.3 9.2.4.8) */
 #define PLM_US_NO_MESSAGE		0x04
 #define PLM_US_QUEUE_SN			0x6	/* US_PLOAM_IND[10:8] auto-SN queue */
 #define PLM_US_QUEUE_URG		0x1	/* US_PLOAM_IND[10:8] urgent queue (ACKs) */
@@ -109,6 +110,8 @@ enum gpon_ploam_ev {
 	GPON_PLOAM_EV_SN_REPROVISIONED,	/* - */
 	GPON_PLOAM_EV_O5_WATCHDOG,	/* a = ticks held at O5 with no WAN RX */
 	GPON_PLOAM_EV_LOS_RERANGE,	/* a = consecutive LOS ticks */
+	GPON_PLOAM_EV_BER_INTERVAL,	/* a = interval in 125 us frames */
+	GPON_PLOAM_EV_REI,		/* a = BIP-8 error count, b = 4-bit seq */
 };
 
 /*
@@ -187,6 +190,7 @@ struct gpon_ploam_ops {
 	void (*omci_report_oper_up)(void *sh);
 
 	/* Diagnostics; NULL is always allowed */
+	u32  (*get_bip_errors)(void *sh);	/* monotonic DS BIP-8 error count; NULL allowed */
 	void (*trace)(void *sh, enum gpon_ploam_ev ev, u32 a, u32 b);
 };
 
@@ -286,6 +290,14 @@ struct gpon_ploam {
 	u32 rerange_cnt;
 	u32 last_outage_ms;
 
+	/* BER interval & Remote_Error_Indication (G.984.3 9.2.3.19 / 9.2.4.8) */
+	u32 ber_interval_frames;	/* 0 = REI reporting disarmed */
+	u32 ber_interval_ticks;		/* interval converted to 10 ms poll ticks */
+	u32 ber_last_tick;		/* tick of last REI emission or arming */
+	u32 ber_last_bip;		/* baseline BIP-8 counter at ber_last_tick */
+	u8  rei_seq;			/* 4-bit rolling REI sequence number */
+	u32 rei_tx;			/* US REI messages emitted */
+
 	/* statistics */
 	u32 sn_tx;			/* Serial_Number_ONU messages emitted */
 	u32 ds_rx;			/* DS PLOAMs dispatched (DS-lock liveness) */
@@ -362,6 +374,7 @@ int gpon_ploam_poll_watchdog(struct gpon_ploam *o, bool wan_rx_zero, u32 now_ms)
 int gpon_ploam_poll_los(struct gpon_ploam *o, bool optic_los, bool sds_dark, u32 now_ms);
 int gpon_ploam_poll_sn_reoffer(struct gpon_ploam *o, u32 now_ms);
 int gpon_ploam_poll_keepalive(struct gpon_ploam *o, u32 now_ms);
+int gpon_ploam_poll_rei(struct gpon_ploam *o, u32 now_ms);
 
 /* G.984.3 O-state name, for logs. */
 const char *gpon_ploam_state_name(enum gpon_ostate st);
