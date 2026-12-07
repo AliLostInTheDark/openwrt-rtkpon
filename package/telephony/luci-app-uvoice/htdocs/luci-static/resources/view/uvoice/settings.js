@@ -140,7 +140,7 @@ return view.extend({
 		o.datatype = 'range(0,15)';
 
 		o = s.option(form.Value, 'led', _('Phone LED'),
-			_('LED under <code>/sys/class/leds</code> that shows the phone port: on when ready, slow blink off hook or in a call, fast blink while ringing, off when the service or the registration is down. E.g. <code>green:tel</code>; empty leaves the LED alone.'));
+			_('LED under <code>/sys/class/leds</code> that shows the phone port: on when registered and idle, slow blink while registering or without carrier, fast blink when ringing, off hook or in a call, off when the service is disabled or has no account. E.g. <code>green:tel</code>; empty leaves the LED alone.'));
 
 		o = s.option(form.Value, 'gpio_reset', _('Reset GPIO'),
 			_('Name of the exported GPIO under <code>/sys/class/gpio</code> that resets the chip. Default: <code>slic_reset</code>.'));

@@ -27,6 +27,8 @@ void dxs_event(struct dxs *d, const uint32_t *msg)
 	/* a clock or frame sync failure stops every line of the device */
 	if (DXS_HDR_MOD_GET(msg[0]) == DXS_MOD_SYS &&
 	    DXS_HDR_ECMD_GET(msg[0]) == DXS_ECMD_SYS_INTERR) {
+		if (DXS_HDR_LEN(msg[0]) < 4)
+			return;
 		dxs_log(d, UDSP_SLIC_LOG_ERR, "internal error %u",
 			DXS_INTERR_CODE(msg[1]));
 		if (DXS_INTERR_CODE(msg[1]) == DXS_INTERR_CLK_FAIL ||

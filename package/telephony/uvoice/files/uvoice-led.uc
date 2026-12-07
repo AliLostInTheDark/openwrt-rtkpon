@@ -19,6 +19,8 @@ const POLL_MS = 250;
 const DEVICE_POLLS = 20;
 const blink = { registering: [ 500, 500 ], busy: [ 100, 100 ] };
 
+if (!ARGV[0])
+	exit(1);
 const sysfs = `/sys/class/leds/${ARGV[0]}`;
 let shown, device, device_age = DEVICE_POLLS;
 
@@ -44,7 +46,7 @@ function show(pattern) {
  */
 function voice_link_up(bus) {
 	if (++device_age >= DEVICE_POLLS) {
-		const iface = cursor().get('voip', 'base', 'local_interface');
+		const iface = cursor().get('voip', 'base', 'local_interface') || 'wan';
 		const st = iface && bus ? bus.call(`network.interface.${iface}`, 'status') : null;
 
 		device = st?.l3_device ?? st?.device;
@@ -95,12 +97,19 @@ function pattern(st, link_up) {
 	return 'on';
 }
 
-const bus = connect();
+let bus = connect();
 
 uloop.init();
 
 function poll() {
-	show(pattern(bus?.call('voice', 'status'), voice_link_up(bus)));
+	if (!bus)
+		bus = connect();
+	const st = bus?.call('voice', 'status');
+	if (!st && bus) {
+		bus.disconnect();
+		bus = null;
+	}
+	show(pattern(st, voice_link_up(bus)));
 	uloop.timer(POLL_MS, poll);
 }
 

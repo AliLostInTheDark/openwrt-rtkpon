@@ -236,6 +236,12 @@ int dxs_bbd_load(struct dxs *d, unsigned int chan, const char *path)
 		return -ENOMEM;
 	}
 	size = fread(bbd, 1, BBD_MAX, f);
+	if (ferror(f) || !feof(f)) {
+		ret = ferror(f) ? -EIO : -EFBIG;
+		fclose(f);
+		free(bbd);
+		return ret;
+	}
 	fclose(f);
 
 	ret = dxs_bbd_parse(d, chan, bbd, size);

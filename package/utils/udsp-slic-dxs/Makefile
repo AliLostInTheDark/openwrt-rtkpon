@@ -3,6 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=udsp-slic-dxs
+PKG_VERSION:=1.0
 PKG_RELEASE:=5
 PKG_LICENSE:=BSD-2-Clause
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
@@ -36,7 +37,7 @@ MAKE_FLAGS += \
 
 define Package/udsp-slic-dxs/install
 	$(INSTALL_DIR) $(1)/usr/lib/udsp $(1)/usr/sbin
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/udsp-slic-dxs.so $(1)/usr/lib/udsp/
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/udsp-slic-dxs.so $(1)/usr/lib/udsp/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/dxs-probe $(1)/usr/sbin/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/udsp-slic-dxs.keep $(1)/lib/upgrade/keep.d/udsp-slic-dxs
