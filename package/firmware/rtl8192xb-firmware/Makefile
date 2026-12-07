@@ -3,6 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtl8192xb-firmware
+PKG_VERSION:=0.27.109.0
 PKG_RELEASE:=2
 
 PKG_LICENSE:=Proprietary
@@ -28,6 +29,11 @@ define Package/rtl8192xb-firmware/description
 endef
 
 define Build/Compile
+endef
+
+define Build/InstallDev
+	$(INSTALL_DIR) $(1)/lib/firmware/rtw89
+	$(INSTALL_DATA) ./files/rtw8192xb_fw.bin $(1)/lib/firmware/rtw89
 endef
 
 define Package/rtl8192xb-firmware/install

@@ -530,7 +530,7 @@ endef
 define KernelPackage/rtw89
   $(call KernelPackage/mac80211/Default)
   TITLE:=Realtek RTW89 core
-  DEPENDS+= +@DRIVER_11AC_SUPPORT +@DRIVER_11AX_SUPPORT +kmod-mac80211
+  DEPENDS+= +@DRIVER_11AC_SUPPORT +@DRIVER_11AX_SUPPORT +kmod-mac80211 +kmod-hwmon-core
   FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/realtek/rtw89/rtw89_core.ko
   AUTOLOAD:=$(call AutoProbe,rtw89_core)
   HIDDEN:=1
@@ -676,7 +676,8 @@ endef
 define KernelPackage/rtw89-8192xb
   $(call KernelPackage/mac80211/Default)
   TITLE:=Realtek RTL8192XB chip support
-  DEPENDS+= +kmod-rtw89-8852c-common +rtl8192xb-firmware
+  DEPENDS+= +kmod-rtw89-8852c-common \
+	+!PACKAGE_rtw89-vsol-hg325ax30:rtl8192xb-firmware
   FILES:=$(PKG_BUILD_DIR)/drivers/net/wireless/realtek/rtw89/rtw89_8192xb.ko
   AUTOLOAD:=$(call AutoProbe,rtw89_8192xb)
   HIDDEN:=1

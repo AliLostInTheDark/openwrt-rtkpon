@@ -82,7 +82,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  					enum rtw89_rf_path rf_path,
 @@ -1611,7 +1650,8 @@ static void rtw89_phy_config_bb_gain_ax(
  		/* This cfg_type is only used by rfe_type >= 50 with eFEM */
- 		if (efuse->rfe_type < 50)
+-		if (efuse->rfe_type < 50)
++		if (efuse->rfe_type <= 50 || efuse->rfe_type == 0xff)
  			break;
 -		fallthrough;
 +		rtw89_phy_cfg_bb_gain_wbagc(rtwdev, arg, reg->data);

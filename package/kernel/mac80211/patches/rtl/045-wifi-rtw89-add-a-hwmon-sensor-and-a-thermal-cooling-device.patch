@@ -51,7 +51,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	return 0;
  }
  
-@@ -7533,6 +7538,162 @@ static void rtw89_core_unregister_hw(struct rtw89_dev *rtwdev)
+@@ -7533,6 +7538,164 @@ static void rtw89_core_unregister_hw(struct rtw89_dev *rtwdev)
  	ieee80211_unregister_hw(hw);
  }
  
@@ -140,7 +140,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +{
 +	struct rtw89_dev *rtwdev = cdev->devdata;
 +
-+	*state = rtwdev->hal.cooling_lv;
++	*state = READ_ONCE(rtwdev->hal.cooling_lv);
 +
 +	return 0;
 +}
@@ -155,9 +155,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +
 +	wiphy_lock(rtwdev->hw->wiphy);
 +	if (rtwdev->hal.cooling_lv != state) {
-+		rtwdev->hal.cooling_lv = state;
-+		if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
++		WRITE_ONCE(rtwdev->hal.cooling_lv, state);
++		if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags)) {
++			rtw89_leave_ps_mode(rtwdev);
 +			rtw89_phy_tx_duty_update(rtwdev);
++		}
 +	}
 +	wiphy_unlock(rtwdev->hw->wiphy);
 +

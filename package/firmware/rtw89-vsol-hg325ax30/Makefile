@@ -3,17 +3,18 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtw89-vsol-hg325ax30
-PKG_RELEASE:=6
+PKG_VERSION:=20261124
+PKG_RELEASE:=1
 
 # Same tarball as package/firmware/linux-firmware
-PKG_SOURCE_VERSION:=20261019
 PKG_SOURCE_URL:=@KERNEL/linux/kernel/firmware
-PKG_SOURCE:=linux-firmware-$(PKG_SOURCE_VERSION).tar.xz
-PKG_HASH:=a10d1ab5baf2c74ba92e8c7cf313e691696c26bddfa6df00db795e48d70cd4ca
+PKG_SOURCE:=linux-firmware-$(PKG_VERSION).tar.xz
+PKG_HASH:=2cabe10253005f55bf4bbc0ebb25c0964d66f7c4121ffa47853ff1e70ea1aa54
 
 PKG_LICENSE:=Proprietary
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 
+PKG_BUILD_DEPENDS:=rtl8192xb-firmware
 PKG_FLAGS:=nonshared
 
 include $(INCLUDE_DIR)/package.mk
@@ -39,7 +40,7 @@ endef
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
 	$(TAR) -C $(PKG_BUILD_DIR) --strip-components=1 -xJf $(DL_DIR)/$(PKG_SOURCE) \
-		linux-firmware-$(PKG_SOURCE_VERSION)/rtw89/rtw8852c_fw-2.bin
+		linux-firmware-$(PKG_VERSION)/rtw89/rtw8852c_fw-2.bin
 endef
 
 # RTL8192XB elements: $(1) firmware, $(2) output, $(3) RFE dir, $(4) FEM dir,
@@ -67,7 +68,7 @@ define Build/Compile
 		--byrate ./files/rtl8852ce/RFE54/TXPWR_ByRate.txt \
 		--lmt ./files/rtl8852ce/RFE54/TXPWR_LMT.txt \
 		--lmt-ru ./files/rtl8852ce/RFE54/TXPWR_LMT_RU.txt
-	$(call Build/Elements,../rtl8192xb-firmware/files/rtw8192xb_fw.bin, \
+	$(call Build/Elements,$(STAGING_DIR)/lib/firmware/rtw89/rtw8192xb_fw.bin, \
 		$(PKG_BUILD_DIR)/rtw8192xb_fw-2.bin, \
 		./files/rtl8192xbe/RFE54,./files/rtl8192xbe/RFE54/RTK66287, \
 		--nctl ./files/rtl8192xbe/NCTL.txt --tx-shape)

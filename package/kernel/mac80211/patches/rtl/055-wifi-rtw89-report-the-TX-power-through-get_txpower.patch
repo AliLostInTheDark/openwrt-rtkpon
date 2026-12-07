@@ -15,7 +15,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
-@@ -914,6 +914,42 @@
+@@ -914,6 +914,43 @@
  	return 0;
  }
  
@@ -46,7 +46,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +		byr = rtw89_phy_read_txpwr_byrate(rtwdev, chan->band_type, 0, &desc);
 +		lmt = rtw89_phy_read_txpwr_limit(rtwdev, chan->band_type,
 +						 RTW89_CHANNEL_WIDTH_20, RTW89_1TX,
-+						 desc.rs, RTW89_NONBF, chan->channel);
++						 desc.rs, RTW89_NONBF,
++						 chan->primary_channel);
 +		pwr = max(pwr, min(byr, lmt));
 +	}
 +
@@ -58,7 +59,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  static int __rtw89_ops_sta_state(struct ieee80211_hw *hw,
  				 struct ieee80211_vif *vif,
  				 struct ieee80211_sta *sta,
-@@ -2005,6 +2041,7 @@
+@@ -2005,6 +2042,7 @@
  	.stop_ap		= rtw89_ops_stop_ap,
  	.set_tim		= rtw89_ops_set_tim,
  	.conf_tx		= rtw89_ops_conf_tx,

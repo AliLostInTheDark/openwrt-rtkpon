@@ -1,0 +1,2 @@
+rtw89_core disable_ps_mode=1 disable_txpwr_lmt=1
+rtw89_pci disable_clkreq=1 disable_aspm_l1=1 disable_aspm_l1ss=1
