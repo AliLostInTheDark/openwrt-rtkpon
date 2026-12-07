@@ -70,7 +70,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  enum adc_ck {
  	ADC_NA = 0,
-@@ -1248,6 +1250,248 @@ void rtw8192xb_lck_init(struct rtw89_dev *rtwdev)
+@@ -1248,6 +1250,251 @@ void rtw8192xb_lck_init(struct rtw89_dev *rtwdev)
  	_lck_keep_thermal(rtwdev);
  }
  
@@ -103,6 +103,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	const s8 *thm_up, *thm_down;
 +	s8 thm_ofst[64] = {};
 +	u8 i, j;
++
++	if (!trk)
++		return;
 +
 +	if (path == RF_PATH_A) {
 +		thm_up = trk->delta[RTW89_FW_TXPWR_TRK_TYPE_2GA_P][0];
