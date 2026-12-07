@@ -304,8 +304,14 @@ static int ca_qspi_adjust_op_size(struct spi_mem *mem, struct spi_mem_op *op)
 static bool ca_qspi_supports_op(struct spi_mem *mem,
 				const struct spi_mem_op *op)
 {
+	unsigned int dummy_clks = op->dummy.buswidth ?
+		(op->dummy.nbytes * 8) / op->dummy.buswidth :
+		op->dummy.nbytes * 8;
+
 	if (op->cmd.buswidth > 1 || op->addr.buswidth > 1 ||
 	    op->dummy.buswidth > 1)
+		return false;
+	if (op->addr.nbytes > 4 || dummy_clks > 64)
 		return false;
 
 	return spi_mem_default_supports_op(mem, op);
@@ -329,7 +335,7 @@ static int ca_qspi_probe(struct platform_device *pdev)
 
 	qspi = spi_controller_get_devdata(ctlr);
 	qspi->dev = dev;
-	qspi->base = devm_platform_ioremap_resource_byname(pdev, "qspi-base");
+	qspi->base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(qspi->base))
 		return PTR_ERR(qspi->base);
 
@@ -346,7 +352,7 @@ static int ca_qspi_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id ca_qspi_of_match[] = {
-	{ .compatible = "cortina,ca-qspi" },
+	{ .compatible = "realtek,rtl9607dq-qspi" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, ca_qspi_of_match);

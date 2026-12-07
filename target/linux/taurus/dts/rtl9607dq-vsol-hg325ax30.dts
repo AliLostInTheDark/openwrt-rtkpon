@@ -71,6 +71,8 @@
 
 	aliases {
 		serial0 = &uart0;
+		spi0 = &qspi;
+		spi1 = &per_spi;
 		led-failsafe = &led_los;
 		led-upgrade = &led_los;
 		label-mac-device = &ethernet;
@@ -86,6 +88,34 @@
 	memory@0 {
 		device_type = "memory";
 		reg = <0x0 0x0 0x0 0x20000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		/* the network engine drivers use fixed addresses in this window */
+		ne_noncache: ne-noncache@9000000 {
+			reg = <0x0 0x09000000 0x0 0x1a50000>;
+			no-map;
+		};
+
+		ne_cache: ne-cache@bc48000 {
+			reg = <0x0 0x0bc48000 0x0 0x10000>;
+			no-map;
+		};
+
+		/* TF-A */
+		tz@ffc0000 {
+			reg = <0x0 0x0ffc0000 0x0 0x40000>;
+			no-map;
+		};
+
+		/*
+		 * U-Boot adds the ramoops node, 1 MiB at 0x10100000 (CMD_PSTORE).
+		 * BL2 stamps its DRAM size probe on 0x10000000 at every boot.
+		 */
 	};
 
 	keys {
@@ -177,7 +207,7 @@
 		regulator-name = "usb_vbus";
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
-		gpios = <&gpio3 4 GPIO_ACTIVE_HIGH>;
+		gpio = <&gpio3 4 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 	};
 
@@ -230,6 +260,7 @@
 };
 
 &ethernet {
+	memory-region = <&ne_cache>, <&ne_noncache>;
 	nvmem-cells = <&macaddr_lan 0>;
 	nvmem-cell-names = "mac-address";
 	status = "okay";
@@ -328,6 +359,7 @@
 			nvmem-cells = <&macaddr_lan 5>;
 			nvmem-cell-names = "mac-address";
 			ieee80211-freq-limit = <5170000 5835000>;
+			realtek,led-gpio8;
 			realtek,rfe-type = <54>;
 			realtek,xtal-cap = <63>;
 		};

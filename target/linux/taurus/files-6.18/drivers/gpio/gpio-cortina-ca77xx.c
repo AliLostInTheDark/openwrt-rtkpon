@@ -160,7 +160,7 @@ static int ca77xx_gpio_probe(struct platform_device *pdev)
 }
 
 static const struct of_device_id ca77xx_gpio_of_match[] = {
-	{ .compatible = "cortina,ca77xx-gpio" },
+	{ .compatible = "realtek,rtl9607dq-gpio" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, ca77xx_gpio_of_match);

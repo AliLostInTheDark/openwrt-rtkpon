@@ -247,6 +247,11 @@ static irqreturn_t rtk_crypto_isr(int irq, void *data)
 	stat = readl(rdev->base + RTK_REG_CTRL_STAT);
 	err = readl(rdev->base + RTK_REG_ERR_STAT);
 
+	if (!(stat & RTK_STAT_DONE) && !err) {
+		writel(RTK_IRQ_UNMASK_ALL, rdev->base + RTK_REG_IRQ_CTRL);
+		return IRQ_NONE;
+	}
+
 	if (stat & RTK_STAT_DONE)
 		writel(RTK_STAT_DONE, rdev->base + RTK_REG_CTRL_STAT);
 	if (err) {
@@ -904,6 +909,8 @@ static int rtk_crypto_probe(struct platform_device *pdev)
 		return -ENODEV;
 
 	rdev->irq = platform_get_irq_optional(pdev, 0);
+	if (rdev->irq == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (rdev->irq > 0) {
 		ret = devm_request_irq(dev, rdev->irq, rtk_crypto_isr, 0,
 				       dev_name(dev), rdev);
@@ -916,8 +923,12 @@ static int rtk_crypto_probe(struct platform_device *pdev)
 
 	rdev->wq = alloc_ordered_workqueue("%s", WQ_MEM_RECLAIM,
 					   dev_name(dev));
-	if (!rdev->wq)
+	if (!rdev->wq) {
+		writel(RTK_IRQ_MASK_ALL, rdev->base + RTK_REG_IRQ_CTRL);
+		if (rdev->irq > 0)
+			devm_free_irq(dev, rdev->irq, rdev);
 		return -ENOMEM;
+	}
 
 	rtk_init_algs(rdev);
 
