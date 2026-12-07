@@ -20,13 +20,20 @@ static struct genl_family xpon_genl_family;
 
 static int xpon_genl_put_state(struct sk_buff *msg, struct xpon_device *xpon)
 {
+	struct xpon_state state;
+	unsigned long flags;
+
+	spin_lock_irqsave(&xpon->state_lock, flags);
+	state = xpon->state;
+	spin_unlock_irqrestore(&xpon->state_lock, flags);
+
 	if (nla_put_u32(msg, XPON_ATTR_IFINDEX, xpon->netdev->ifindex) ||
-	    nla_put_u8(msg, XPON_ATTR_MODE, xpon->state.mode) ||
+	    nla_put_u8(msg, XPON_ATTR_MODE, state.mode) ||
 	    nla_put_u32(msg, XPON_ATTR_AVAILABLE_MODES, xpon->modes) ||
-	    nla_put_u8(msg, XPON_ATTR_REGISTRATION, xpon->state.registration) ||
-	    nla_put_u8(msg, XPON_ATTR_CARRIER, xpon->state.carrier) ||
-	    nla_put_u8(msg, XPON_ATTR_SIGNAL_DETECT, xpon->state.signal_detect) ||
-	    nla_put_u8(msg, XPON_ATTR_LOS, xpon->state.los))
+	    nla_put_u8(msg, XPON_ATTR_REGISTRATION, state.registration) ||
+	    nla_put_u8(msg, XPON_ATTR_CARRIER, state.carrier) ||
+	    nla_put_u8(msg, XPON_ATTR_SIGNAL_DETECT, state.signal_detect) ||
+	    nla_put_u8(msg, XPON_ATTR_LOS, state.los))
 		return -EMSGSIZE;
 
 	return 0;

@@ -61,12 +61,24 @@ static ssize_t mode_available_show(struct device *dev,
 }
 static DEVICE_ATTR_RO(mode_available);
 
+static struct xpon_state xpon_state_snapshot(struct xpon_device *xpon)
+{
+	struct xpon_state state;
+	unsigned long flags;
+
+	spin_lock_irqsave(&xpon->state_lock, flags);
+	state = xpon->state;
+	spin_unlock_irqrestore(&xpon->state_lock, flags);
+	return state;
+}
+
 static ssize_t mode_current_show(struct device *dev,
 				 struct device_attribute *attr, char *buf)
 {
 	struct xpon_device *xpon = dev_get_drvdata(dev);
+	struct xpon_state state = xpon_state_snapshot(xpon);
 
-	return sysfs_emit(buf, "%s\n", xpon_mode_name(xpon->state.mode));
+	return sysfs_emit(buf, "%s\n", xpon_mode_name(state.mode));
 }
 
 static ssize_t mode_current_store(struct device *dev,
@@ -95,9 +107,10 @@ static ssize_t state_show(struct device *dev, struct device_attribute *attr,
 			  char *buf)
 {
 	struct xpon_device *xpon = dev_get_drvdata(dev);
+	struct xpon_state state = xpon_state_snapshot(xpon);
 
 	return sysfs_emit(buf, "%s\n",
-			  xpon_registration_name(xpon->state.registration));
+			  xpon_registration_name(state.registration));
 }
 static DEVICE_ATTR_RO(state);
 
@@ -105,8 +118,9 @@ static ssize_t carrier_show(struct device *dev, struct device_attribute *attr,
 			    char *buf)
 {
 	struct xpon_device *xpon = dev_get_drvdata(dev);
+	struct xpon_state state = xpon_state_snapshot(xpon);
 
-	return sysfs_emit(buf, "%u\n", xpon->state.carrier);
+	return sysfs_emit(buf, "%u\n", state.carrier);
 }
 static DEVICE_ATTR_RO(carrier);
 
@@ -114,10 +128,11 @@ static ssize_t signal_detect_show(struct device *dev,
 				  struct device_attribute *attr, char *buf)
 {
 	struct xpon_device *xpon = dev_get_drvdata(dev);
+	struct xpon_state state = xpon_state_snapshot(xpon);
 
-	if (!(xpon->state.valid & XPON_STATE_F_SIGNAL))
+	if (!(state.valid & XPON_STATE_F_SIGNAL))
 		return sysfs_emit(buf, "unknown\n");
-	return sysfs_emit(buf, "%u\n", xpon->state.signal_detect);
+	return sysfs_emit(buf, "%u\n", state.signal_detect);
 }
 static DEVICE_ATTR_RO(signal_detect);
 
@@ -125,10 +140,11 @@ static ssize_t los_show(struct device *dev, struct device_attribute *attr,
 			char *buf)
 {
 	struct xpon_device *xpon = dev_get_drvdata(dev);
+	struct xpon_state state = xpon_state_snapshot(xpon);
 
-	if (!(xpon->state.valid & XPON_STATE_F_LOS))
+	if (!(state.valid & XPON_STATE_F_LOS))
 		return sysfs_emit(buf, "unknown\n");
-	return sysfs_emit(buf, "%u\n", xpon->state.los);
+	return sysfs_emit(buf, "%u\n", state.los);
 }
 static DEVICE_ATTR_RO(los);
 

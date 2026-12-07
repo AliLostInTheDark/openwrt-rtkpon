@@ -23,6 +23,8 @@ static int xpon_oam_parse_information(struct xpon_oam *oam,
 
 	if (skb->len < sizeof(struct xpon_oam_hdr) + 2)
 		return -EINVAL;
+	if (skb_linearize(skb))
+		return -ENOMEM;
 
 	p = skb->data + sizeof(struct xpon_oam_hdr);
 	while (p + 2 <= skb_tail_pointer(skb)) {
@@ -47,9 +49,9 @@ static int xpon_oam_parse_information(struct xpon_oam *oam,
 	}
 
 	if (remote.valid) {
-		mutex_lock(&oam->lock);
+		spin_lock_bh(&oam->lock);
 		oam->llids[llid_index].remote = remote;
-		mutex_unlock(&oam->lock);
+		spin_unlock_bh(&oam->lock);
 	}
 	return 0;
 }

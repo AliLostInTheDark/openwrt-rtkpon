@@ -29,7 +29,7 @@ struct xpon_oam *xpon_oam_register(struct xpon_device *xpon,
 	if (!oam)
 		return ERR_PTR(-ENOMEM);
 
-	mutex_init(&oam->lock);
+	spin_lock_init(&oam->lock);
 	oam->xpon = xpon;
 	oam->ops = ops;
 	oam->priv = priv;
@@ -69,12 +69,12 @@ void xpon_oam_llid_registered(struct xpon_oam *oam, u8 index, u16 llid)
 	if (!oam || index >= XPON_OAM_MAX_LLID)
 		return;
 
-	mutex_lock(&oam->lock);
+	spin_lock_bh(&oam->lock);
 	oam->llids[index].llid = llid;
 	oam->llids[index].registered = true;
 	memset(&oam->llids[index].remote, 0,
 	       sizeof(oam->llids[index].remote));
-	mutex_unlock(&oam->lock);
+	spin_unlock_bh(&oam->lock);
 	xpon_device_report_event(oam->xpon, XPON_EVENT_LLID | XPON_EVENT_OAM);
 }
 EXPORT_SYMBOL_GPL(xpon_oam_llid_registered);
@@ -84,9 +84,9 @@ void xpon_oam_llid_unregistered(struct xpon_oam *oam, u8 index)
 	if (!oam || index >= XPON_OAM_MAX_LLID)
 		return;
 
-	mutex_lock(&oam->lock);
+	spin_lock_bh(&oam->lock);
 	memset(&oam->llids[index], 0, sizeof(oam->llids[index]));
-	mutex_unlock(&oam->lock);
+	spin_unlock_bh(&oam->lock);
 	xpon_device_report_event(oam->xpon, XPON_EVENT_LLID | XPON_EVENT_OAM);
 }
 EXPORT_SYMBOL_GPL(xpon_oam_llid_unregistered);
@@ -107,5 +107,7 @@ void xpon_oam_receive(struct xpon_oam *oam, struct sk_buff *skb,
 	oam->llids[llid_index].rx_oampdu++;
 	if (xpon_oam_wire_receive(oam, skb, llid_index))
 		kfree_skb(skb);
+	else
+		consume_skb(skb);
 }
 EXPORT_SYMBOL_GPL(xpon_oam_receive);
