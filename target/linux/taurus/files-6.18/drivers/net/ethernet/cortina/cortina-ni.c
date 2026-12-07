@@ -140,11 +140,13 @@ static int cortina_ni_gphy_read(struct cortina_ni *ni, int addr, int regnum)
 static int cortina_ni_gphy_write(struct cortina_ni *ni, int addr, int regnum,
 				 u16 val)
 {
-	if (regnum == 0x1f)
+	if (regnum == 0x1f) {
 		ni->gphy_page[addr - CA_NI_GPHY_FIRST] = val;
-	else
-		writel(val, ni->win[CA_NI_WIN_GPHY] +
-			    cortina_ni_gphy_reg(ni, addr, regnum));
+		return 0;
+	}
+
+	writel(val, ni->win[CA_NI_WIN_GPHY] +
+		    cortina_ni_gphy_reg(ni, addr, regnum));
 
 	/* the vendor driver waits 1 ms after every internal PHY write */
 	usleep_range(1000, 1500);

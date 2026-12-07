@@ -683,7 +683,8 @@ static void cortina_ni_tx_reclaim_timer(struct timer_list *t)
 		spin_unlock_bh(&q->lock);
 	}
 
-	if (freed && netif_queue_stopped(tx->netdev))
+	if (freed && netif_queue_stopped(tx->netdev) &&
+	    !hrtimer_active(&tx->pace_timer))
 		netif_wake_queue(tx->netdev);
 	if (pending)
 		mod_timer(&tx->reclaim_timer,
@@ -719,7 +720,8 @@ static void cortina_ni_tx_doorbell(struct cortina_ni *ni,
 static netdev_tx_t cortina_ni_lan_jumbo_tx(struct cortina_ni *ni,
 					   struct sk_buff *skb,
 					   struct net_device *ndev,
-					   unsigned int port)
+					   unsigned int port,
+					   const u8 *dsa_tag)
 {
 	struct cortina_ni_tx *tx = ni->tx;
 	struct cortina_ni_txq *q = &tx->txq[CA_NI_TX_ETH_RING];
@@ -732,6 +734,21 @@ static netdev_tx_t cortina_ni_lan_jumbo_tx(struct cortina_ni *ni,
 	    skb_cow_head(skb, CA_NI_PON_HDR_BLK_LEN) || skb_linearize(skb)) {
 		tx->drop_oversize++;
 		goto drop;
+	}
+
+	spin_lock(&q->lock);
+	if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + 2) {
+		cortina_ni_tx_reclaim_q(ni, q);
+		if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + 2) {
+			tx->tx_busy++;
+			netif_stop_queue(ndev);
+			mod_timer(&tx->reclaim_timer,
+				  jiffies + CA_NI_RECLAIM_INTERVAL);
+			spin_unlock(&q->lock);
+			memcpy(skb_push(skb, CA_NI_DSA_TAG_LEN), dsa_tag,
+			       CA_NI_DSA_TAG_LEN);
+			return NETDEV_TX_BUSY;
+		}
 	}
 
 	skb_orphan(skb);
@@ -749,25 +766,11 @@ static netdev_tx_t cortina_ni_lan_jumbo_tx(struct cortina_ni *ni,
 
 	daddr = dma_map_single(ni->dev, skb->data, skb->len, DMA_TO_DEVICE);
 	if (dma_mapping_error(ni->dev, daddr)) {
+		spin_unlock(&q->lock);
 		tx->drop_nomap++;
 		goto drop;
 	}
 	WARN_ON_ONCE(upper_32_bits(daddr));
-
-	spin_lock(&q->lock);
-	if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + 2) {
-		cortina_ni_tx_reclaim_q(ni, q);
-		if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + 2) {
-			tx->tx_busy++;
-			netif_stop_queue(ndev);
-			mod_timer(&tx->reclaim_timer,
-				  jiffies + CA_NI_RECLAIM_INTERVAL);
-			spin_unlock(&q->lock);
-			dma_unmap_single(ni->dev, daddr, skb->len, DMA_TO_DEVICE);
-			skb_pull(skb, CA_NI_PON_HDR_BLK_LEN);
-			return NETDEV_TX_BUSY;
-		}
-	}
 
 	desc = q->desc + q->wptr * CA_NI_TX_DESC_WORDS;
 	desc[0] = cpu_to_le32(lower_32_bits(daddr));
@@ -826,6 +829,8 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 	 * A frame without the magic was sent untagged by the conduit itself
 	 * (e.g. IPv6 DAD); it has no port, so drop it.
 	 */
+	u8 dsa_tag[CA_NI_DSA_TAG_LEN];
+
 	if (is_dsa) {
 		if (unlikely(skb->len < CA_NI_DSA_TAG_LEN ||
 			     (skb->data[CA_NI_DSA_TAG_PORT_OFF] &
@@ -834,6 +839,7 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 			dev_kfree_skb_any(skb);
 			return NETDEV_TX_OK;
 		}
+		memcpy(dsa_tag, skb->data, CA_NI_DSA_TAG_LEN);
 		dsa_dest = skb->data[CA_NI_DSA_TAG_PORT_OFF] &
 			   CA_NI_DSA_TAG_PORT_MASK;
 
@@ -886,7 +892,8 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 	if (unlikely(len > CA_NI_TX_MAX_FRAME)) {
 		/* one egress port only: the bridge replicates floods per port */
 		if (is_dsa && dsa_dest < CA_NI_DSA_USER_PORTS)
-			return cortina_ni_lan_jumbo_tx(ni, skb, ndev, dsa_dest);
+			return cortina_ni_lan_jumbo_tx(ni, skb, ndev, dsa_dest,
+						       dsa_tag);
 		tx->drop_oversize++;
 		ndev->stats.tx_dropped++;
 		dev_kfree_skb_any(skb);
@@ -900,13 +907,6 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 		dev_kfree_skb_any(skb);
 		return NETDEV_TX_OK;
 	}
-
-	/*
-	 * The ring is reclaimed lazily (ring nearly full or the reclaim timer),
-	 * so a locally generated skb would stay charged to its socket's send
-	 * buffer and make e.g. ICMP echo replies fail with ENOBUFS under load.
-	 */
-	skb_orphan(skb);
 
 	/*
 	 * Packet order: eth0 is a single-queue netdev, so it feeds exactly one
@@ -951,9 +951,19 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 			mod_timer(&tx->reclaim_timer,
 				  jiffies + CA_NI_RECLAIM_INTERVAL);
 			spin_unlock(&q->lock);
+			if (is_dsa)
+				memcpy(skb_push(skb, CA_NI_DSA_TAG_LEN),
+				       dsa_tag, CA_NI_DSA_TAG_LEN);
 			return NETDEV_TX_BUSY;
 		}
 	}
+
+	/*
+	 * The ring is reclaimed lazily (ring nearly full or the reclaim timer),
+	 * so a locally generated skb would stay charged to its socket's send
+	 * buffer and make e.g. ICMP echo replies fail with ENOBUFS under load.
+	 */
+	skb_orphan(skb);
 
 	daddr = dma_map_single(ni->dev, skb->data, len, DMA_TO_DEVICE);
 	if (unlikely(dma_mapping_error(ni->dev, daddr))) {
