@@ -99,7 +99,7 @@ your ISP credentials and factory calibration: keep it private.
   broken UBI volume.
 - Open BL2, BL31 and BL33: TF-A v2.14 with its own DDR3 training and PSCI for the
   four cores, and U-Boot 2026.10 with its environment in UBI, UBI fastmap, TFTP
-  on every LAN port at 24 MiB/s, and a boot counter that stops at the prompt
+  on every LAN port at 24 MiB/s, and a boot counter that falls back to recovery
   when a new image fails three times.
 - A fast boot: the SPI NAND at 100 MHz with quad reads from BL2 to Linux, an
   LZ4 kernel, an EROFS root file system and the hardware RNG for early entropy.
@@ -233,8 +233,8 @@ All four boot partitions are read-only in Linux. U-Boot writes `fip0` and
   and `hg325ax30-sysupgrade.itb`:
   `openwrt-taurus-rtl9607dq-vsol_hg325ax30-initramfs-recovery.itb` and
   `openwrt-taurus-rtl9607dq-vsol_hg325ax30-erofs-sysupgrade.itb`.
-- For the open bootloaders, the FIP built from your own unit's BL2
-  (see [Building the FIP](#building-the-fip)).
+- For the open bootloaders, the FIP (`openwrt-taurus-rtl9607dq-vsol_hg325ax30-fip.bin`,
+  renamed to `hg325ax30-fip.bin` on the TFTP server).
 - Fibre unplugged until the install is done.
 
 ### 2. Back up the whole flash
@@ -283,7 +283,8 @@ reset
 ```
 
 The board now prints `BL2: v2.14.0`, `BL31: v2.14.0` and `U-Boot 2026.10 ...
-hg325ax30`, finds no OpenWrt yet and stops at its prompt. `fip1` still holds
+hg325ax30`. Stop it at the 3 s autoboot countdown (otherwise it falls through
+to `boot_tftp_forever` looking for `hg325ax30-initramfs-recovery.itb`). `fip1` still holds
 the vendor FIP at this point: if the new FIP does not come up, the mask ROM
 falls back to it and you can write `fip0` again. Once our U-Boot is up, copy
 the same FIP to `fip1` so that both slots hold it:
@@ -354,7 +355,7 @@ Give each downstream interface one of them with `ip6assign` and `ip6class`.
 Both radios are off by default, like upstream devices. Enable them and add SSIDs
 in LuCI or with `uci`. Up to five APs per radio are allowed and work. The
 router image sets `disable_txpwr_lmt=1`: if you need the regulatory power
-limits, remove it in `/etc/modules.conf` and set your country.
+limits, remove it in `/etc/modules.d/rtw89-options` and set your country.
 
 ### Offload
 
@@ -408,11 +409,11 @@ ubi part ubi_device; ubi remove kernel; ubi remove rootfs; ubi remove rootfs_dat
 ```
 
 ```text
-setenv noboot 1; setenv replacevol 1; run boot_tftp_recovery; run boot_tftp_production; reset
+setenv noboot 1 && setenv replacevol 1 && run boot_tftp_recovery && run boot_tftp_production && reset
 ```
 
 The bootloaders are updated from the U-Boot prompt. Put the new FIP on the TFTP
-server as `hg325ax30-fip.bin`; the scripts check its size (0xc0000) and magic,
+server as `hg325ax30-fip.bin`; the scripts check its size (<= 0xb3800) and magic,
 write one slot and read it back. Update `fip1` first and boot it once (a
 one-shot boot of the standby slot), so that `fip0` keeps a working copy until
 the new one has booted:
