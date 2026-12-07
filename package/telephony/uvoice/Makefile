@@ -66,6 +66,7 @@ define Package/uvoice
 	+ucode-mod-struct \
 	+ucode \
 	+ucode-mod-ubus \
+	+ucode-mod-uci \
 	+ucode-mod-uloop \
 	+ucode-mod-fs \
 	+UVOICE_HAL_UDSP:libudsp \

@@ -18,8 +18,10 @@
 static void probe_log(void *ctx, enum udsp_slic_log_level level, const char *msg)
 {
 	static const char *const tag[] = { "err", "warn", "info", "debug" };
+	const char *t = (unsigned int)level < sizeof(tag) / sizeof(tag[0]) ?
+			tag[level] : "log";
 
-	fprintf(stderr, "%s: %s\n", tag[level], msg);
+	fprintf(stderr, "%s: %s\n", t, msg);
 }
 
 int main(int argc, char **argv)
@@ -54,9 +56,13 @@ int main(int argc, char **argv)
 			break;
 		case 'a':
 			active = atoi(optarg);
+			if (active < 0)
+				active = 0;
 			break;
 		case 'r':
 			ring = atoi(optarg);
+			if (ring < 0)
+				ring = 0;
 			break;
 		case 'g':
 			gain = sscanf(optarg, "%d,%d", &tx_gain, &rx_gain) == 2;

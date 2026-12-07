@@ -137,9 +137,9 @@ udsp_dpcm_route() {
 		amixer -q -c 0 cset name='O16 I13 Switch' on >/dev/null 2>&1 || \
 			log_info "amixer 'O16 I13 Switch' not set, the audio front end may refuse to open"
 		;;
-	*' airoha,an7581 '*)
-		# The an7581-si3218x card has no DPCM switches: the EN7581 PCM
-		# engine feeds the SLIC highway directly, so there is nothing to
+	*' airoha,an7581 '*|*' realtek,rtl9607dq '*)
+		# These cards have no DPCM switches: the SoC PCM/SSP engine
+		# feeds the SLIC highway directly, so there is nothing to
 		# route and the MT798x names below would only log misses.
 		;;
 	*)

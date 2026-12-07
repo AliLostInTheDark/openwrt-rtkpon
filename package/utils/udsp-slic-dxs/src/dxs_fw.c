@@ -172,9 +172,12 @@ static int dxs_fw_select(struct dxs *d, const uint8_t *fw, size_t len,
 
 	off = be32(fw + 20 + i * 8);
 	size = be32(fw + 24 + i * 8);
-	if (i != DXS_FW_V11)
+	if (i != DXS_FW_V11) {
+		if (size <= DXS_FW_TRAILER)
+			return -EINVAL;
 		size -= DXS_FW_TRAILER;
-	if (!size || size % 4 || hdr + off + size > len)
+	}
+	if (!size || size % 4 || off > len - hdr || size > len - hdr - off)
 		return -EINVAL;
 
 	*img = fw + hdr + off;
