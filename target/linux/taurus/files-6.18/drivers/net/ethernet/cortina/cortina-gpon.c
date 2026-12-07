@@ -2789,16 +2789,20 @@ static int cg_omci_tx(struct cortina_gpon *cg, const u8 *pdu48)
 
 /*
  * Dying gasp, as the vendor firmware does it: the SoC's power-fail detector
- * interrupts through the peripheral interrupt controller (line 24), and the
- * ONU sends an ONU-G alarm notification with alarm 7 (dying gasp, G.988
- * 9.1.1) while the supply capacitors last. The PDU and its MIC are built
- * at probe so the interrupt only has to transmit it.
+ * interrupts through the peripheral interrupt controller (line 24). In hard IRQ
+ * we immediately strobe the GPON MAC's hardware PLOAM Dying_Gasp (G.984.3
+ * 0x06) trigger while the hold-up capacitors last, then wake the thread to emit
+ * the pre-built ONU-G alarm notification (alarm 7, G.988 9.1.1).
  */
 #define CG_DG_CFG		0x00	/* PER_DYING_GASP */
 #define CG_DG_IE		0x04	/* PER_DG_IE_0 */
 #define CG_DG_INT		0x08	/* PER_DG_INT_0, write 1 to clear */
 #define CG_DG_CFG_VAL		0x105	/* the vendor firmware's detector setting */
 #define CG_DG_INT_FAIL		BIT(0)
+#define CG_REG_US_PLOAM_TX	0x028	/* GPON MAC US PLOAM trigger (aal_gpon_send_dying_gasp) */
+#define  CG_US_PLOAM_TX_TRIG	BIT(0)
+#define CG_REG_US_PLOAM_CTRL	0x02c	/* GPON MAC US PLOAM control */
+#define  CG_US_PLOAM_CTRL_DG	GENMASK(2, 1)
 #define CG_OMCI_MT_ALARM	0x10
 #define CG_OMCI_DEV_BASELINE	0x0a
 #define CG_ONUG_CLASS		256
@@ -2818,6 +2822,15 @@ static void cg_dg_build(struct cortina_gpon *cg)
 	put_unaligned_be32(~crc32_be(~0U, p, 44), p + 44);
 }
 
+static void cg_dg_send_ploam(struct cortina_gpon *cg)
+{
+	u32 v = readl(cg->mac + CG_REG_US_PLOAM_CTRL);
+
+	writel(v | CG_US_PLOAM_CTRL_DG, cg->mac + CG_REG_US_PLOAM_CTRL);
+	writel(0, cg->mac + CG_REG_US_PLOAM_TX);
+	writel(CG_US_PLOAM_TX_TRIG, cg->mac + CG_REG_US_PLOAM_TX);
+}
+
 static irqreturn_t cg_dg_isr(int irq, void *data)
 {
 	struct cortina_gpon *cg = data;
@@ -2829,6 +2842,9 @@ static irqreturn_t cg_dg_isr(int irq, void *data)
 	cg->dg_count++;
 	writel(0, cg->dg + CG_DG_IE);
 	writel(1, cg->dg + CG_DG_INT);
+	if (!cortina_epon_active(cg->epon) &&
+	    READ_ONCE(cg->last_state) == CG_STATE_OPERATION)
+		cg_dg_send_ploam(cg);
 	return IRQ_WAKE_THREAD;
 }
 
