@@ -1,0 +1,116 @@
+From 058a184a59b1f2ef3a26c595a511bf9e96a6c370 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 7 Dec 2026 12:56:35 +0530
+Subject: [PATCH 1/2] wifi: rtw89: enable 2.4 GHz VHT (256-QAM) capabilities
+
+Port 2.4 GHz 256-QAM support (matching CONFIG_24G_256QAM / vht_mcs_map=0xfffa
+from Realtek's vendor rtk_wifi6.ko v2.2.1.9 driver) so 802.11ac-capable
+clients associating on 2.4 GHz via vendor VHT IE (hostapd vendor_vht=1)
+can negotiate VHT MCS 0-9 (256-QAM) in 20/40 MHz channels.
+
+rtw89_phy_ra_sta_update_common() already handles RTW89_RA_MODE_VHT on
+RTW89_BAND_2G and programs firmware rate-adaptation masks for VHT MCS 0-9,
+so exposing band-appropriate VHT capabilities on NL80211_BAND_2GHZ
+(without 80/160 MHz flags and using 40 MHz 256-QAM peak rates) wires the
+existing hardware/firmware path cleanly through mac80211 and also lets
+2.4 GHz-only chips (such as RTL8192XBE) advertise VHT without borrowing a
+5 GHz band's capabilities.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c | 28 ++++++++++++++++++-----
+ 1 file changed, 22 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 5ccc5b2..90369d6 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -6020,8 +6020,13 @@ static void rtw89_init_ht_cap(struct rtw89_dev *rtwdev,
+ }
+ 
+ static void rtw89_init_vht_cap(struct rtw89_dev *rtwdev,
++			       enum nl80211_band band,
+ 			       struct ieee80211_sta_vht_cap *vht_cap)
+ {
++	/* Peak 256-QAM (MCS 9, 40 MHz, SGI) bitrates per stream on 2.4 GHz. */
++	static const __le16 highest_bw40[RF_PATH_MAX] = {
++		cpu_to_le16(200), cpu_to_le16(400), cpu_to_le16(600), cpu_to_le16(800),
++	};
+ 	static const __le16 highest_bw80[RF_PATH_MAX] = {
+ 		cpu_to_le16(433), cpu_to_le16(867), cpu_to_le16(1300), cpu_to_le16(1733),
+ 	};
+@@ -6029,13 +6034,19 @@ static void rtw89_init_vht_cap(struct rtw89_dev *rtwdev,
+ 		cpu_to_le16(867), cpu_to_le16(1733), cpu_to_le16(2600), cpu_to_le16(3467),
+ 	};
+ 	const struct rtw89_chip_info *chip = rtwdev->chip;
+-	const __le16 *highest = chip->support_bandwidths & BIT(NL80211_CHAN_WIDTH_160) ?
+-				highest_bw160 : highest_bw80;
+ 	struct rtw89_hal *hal = &rtwdev->hal;
++	const __le16 *highest;
+ 	u16 tx_mcs_map = 0, rx_mcs_map = 0;
+ 	u8 sts_cap = 3;
+ 	int i;
+ 
++	if (band == NL80211_BAND_2GHZ)
++		highest = highest_bw40;
++	else if (chip->support_bandwidths & BIT(NL80211_CHAN_WIDTH_160))
++		highest = highest_bw160;
++	else
++		highest = highest_bw80;
++
+ 	for (i = 0; i < 8; i++) {
+ 		if (i < hal->tx_nss)
+ 			tx_mcs_map |= IEEE80211_VHT_MCS_SUPPORT_0_9 << (i * 2);
+@@ -6049,17 +6060,19 @@ static void rtw89_init_vht_cap(struct rtw89_dev *rtwdev,
+ 
+ 	vht_cap->vht_supported = true;
+ 	vht_cap->cap = chip->max_vht_mpdu_cap |
+-		       IEEE80211_VHT_CAP_SHORT_GI_80 |
+ 		       IEEE80211_VHT_CAP_RXSTBC_1 |
+ 		       IEEE80211_VHT_CAP_HTC_VHT |
+ 		       IEEE80211_VHT_CAP_MAX_A_MPDU_LENGTH_EXPONENT_MASK |
+ 		       0;
++	if (band != NL80211_BAND_2GHZ)
++		vht_cap->cap |= IEEE80211_VHT_CAP_SHORT_GI_80;
+ 	vht_cap->cap |= IEEE80211_VHT_CAP_TXSTBC;
+ 	vht_cap->cap |= IEEE80211_VHT_CAP_RXLDPC;
+ 	vht_cap->cap |= IEEE80211_VHT_CAP_MU_BEAMFORMEE_CAPABLE |
+ 			IEEE80211_VHT_CAP_SU_BEAMFORMEE_CAPABLE;
+ 	vht_cap->cap |= sts_cap << IEEE80211_VHT_CAP_BEAMFORMEE_STS_SHIFT;
+-	if (chip->support_bandwidths & BIT(NL80211_CHAN_WIDTH_160))
++	if (band != NL80211_BAND_2GHZ &&
++	    (chip->support_bandwidths & BIT(NL80211_CHAN_WIDTH_160)))
+ 		vht_cap->cap |= IEEE80211_VHT_CAP_SUPP_CHAN_WIDTH_160MHZ |
+ 				IEEE80211_VHT_CAP_SHORT_GI_160;
+ 	vht_cap->vht_mcs.rx_mcs_map = cpu_to_le16(rx_mcs_map);
+@@ -6067,7 +6080,8 @@ static void rtw89_init_vht_cap(struct rtw89_dev *rtwdev,
+ 	vht_cap->vht_mcs.rx_highest = highest[hal->rx_nss - 1];
+ 	vht_cap->vht_mcs.tx_highest = highest[hal->tx_nss - 1];
+ 
+-	if (ieee80211_hw_check(rtwdev->hw, SUPPORTS_VHT_EXT_NSS_BW))
++	if (band != NL80211_BAND_2GHZ &&
++	    ieee80211_hw_check(rtwdev->hw, SUPPORTS_VHT_EXT_NSS_BW))
+ 		vht_cap->vht_mcs.tx_highest |=
+ 			cpu_to_le16(IEEE80211_VHT_EXT_NSS_BW_CAPABLE);
+ }
+@@ -6353,6 +6367,8 @@ static int rtw89_core_set_supported_band(struct rtw89_dev *rtwdev)
+ 		if (!sband)
+ 			return -ENOMEM;
+ 		rtw89_init_ht_cap(rtwdev, &sband->ht_cap);
++		/* Expose VHT MCS 0-9 (256-QAM) on 2.4 GHz (vendor VHT IE / CONFIG_24G_256QAM). */
++		rtw89_init_vht_cap(rtwdev, NL80211_BAND_2GHZ, &sband->vht_cap);
+ 		ret = rtw89_init_he_eht_cap(rtwdev, NL80211_BAND_2GHZ, sband);
+ 		if (ret)
+ 			return ret;
+@@ -6364,7 +6380,7 @@ static int rtw89_core_set_supported_band(struct rtw89_dev *rtwdev)
+ 		if (!sband)
+ 			return -ENOMEM;
+ 		rtw89_init_ht_cap(rtwdev, &sband->ht_cap);
+-		rtw89_init_vht_cap(rtwdev, &sband->vht_cap);
++		rtw89_init_vht_cap(rtwdev, NL80211_BAND_5GHZ, &sband->vht_cap);
+ 		ret = rtw89_init_he_eht_cap(rtwdev, NL80211_BAND_5GHZ, sband);
+ 		if (ret)
+ 			return ret;
+-- 
+2.43.0
+
