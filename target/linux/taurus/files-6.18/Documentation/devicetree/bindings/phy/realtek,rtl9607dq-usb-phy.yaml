@@ -29,7 +29,17 @@ properties:
 
   realtek,glb:
     $ref: /schemas/types.yaml#/definitions/phandle
-    description: The GLB syscon holding the USB and SerDes resets.
+    description: The GLB syscon holding the USB SerDes S2 mux and isolation power control.
+
+  resets:
+    items:
+      - description: USB host block reset
+      - description: USB 2.0 port 1 reset
+
+  reset-names:
+    items:
+      - const: usb
+      - const: usb2-port1
 
   "#phy-cells":
     const: 1
@@ -42,17 +52,24 @@ required:
   - reg
   - reg-names
   - realtek,glb
+  - resets
+  - reset-names
   - "#phy-cells"
 
 additionalProperties: false
 
 examples:
   - |
-    usb-phy@f432b000 {
+    #include <dt-bindings/reset/realtek,rtl9607dq-glb.h>
+
+    phy@f432b000 {
         compatible = "realtek,rtl9607dq-usb-phy";
         reg = <0xf432b000 0x60>,
               <0xf4337000 0x1000>;
         reg-names = "usbcfg", "serdes";
         realtek,glb = <&glb>;
+        resets = <&glb RTL9607DQ_RST_USB>,
+                 <&glb RTL9607DQ_RST_USB2_PORT1>;
+        reset-names = "usb", "usb2-port1";
         #phy-cells = <1>;
     };

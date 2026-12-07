@@ -189,7 +189,7 @@ static struct phy *rtl9607dq_usb_phy_xlate(struct device *dev,
 {
 	struct rtl9607dq_usb_phy *priv = dev_get_drvdata(dev);
 
-	if (args->args[0] >= RTL9607DQ_NUM_PHYS)
+	if (args->args_count != 1 || args->args[0] >= RTL9607DQ_NUM_PHYS)
 		return ERR_PTR(-EINVAL);
 
 	return priv->phys[args->args[0]];

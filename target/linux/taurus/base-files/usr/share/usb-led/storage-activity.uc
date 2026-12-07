@@ -49,18 +49,22 @@ function counters() {
 	let s = '';
 
 	for (let f in stats) {
-		const v = split(trim(readfile(f) ?? ''), /\s+/);
-
-		s += `${v[2]}/${v[6]} `;
+		const raw = readfile(f);
+		if (raw == null)
+			continue;
+		const v = split(trim(raw), /\s+/);
+		if (length(v) > 6)
+			s += `${v[2]}/${v[6]} `;
 	}
 	return s;
 }
 
 function poll() {
 	const now = counters();
-	const busy = last != '' && now != last;
+	const busy = now != '' && last != '' && now != last;
 
-	last = now;
+	if (now != '')
+		last = now;
 
 	if (busy) {
 		idle = 0;
