@@ -5,81 +5,29 @@
  *
  * A board file includes this and adds:
  *  - model and compatible, memory, the console alias and stdout-path
+ *  - status = "okay" on &uart0, &qspi, &ni (and &usb / &usb_phy with
+ *    vbus-supply for USB)
  *  - the SPI-NAND chip and its partitions below &qspi
  *  - a label and status = "okay" on each &portN with a jack; a port with an
  *    external PHY also gets phy-mode and a phy-handle to a node below &mdio
  *    (phy-mode "2500base-x" = an RTL8221B behind the 2.5G SerDes)
- *  - a vbus-supply and status = "okay" on &usb_phy and &usb for USB
  */
 
 #include <dt-bindings/reset/realtek,rtl9607dq-glb.h>
 
 / {
+	compatible = "realtek,rtl9607dq", "realtek,taurus";
 	#address-cells = <2>;
 	#size-cells = <1>;
 
 	psci {
-		compatible = "arm,psci-0.2";
+		compatible = "arm,psci-1.0";
 		method = "smc";
 	};
 
 	timer {
 		compatible = "arm,armv8-timer";
 		clock-frequency = <25000000>;
-	};
-
-	uart0: serial@f43291b0 {
-		bootph-all;
-		compatible = "cortina,ca-uart";
-		reg = <0x0 0xf43291b0 0x30>;
-		status = "okay";
-	};
-
-	gpio0: gpio@f43292c0 {
-		compatible = "cortina,ca77xx-gpio";
-		reg = <0x0 0xf43292c0 0x24>;
-		gpio-controller;
-		#gpio-cells = <2>;
-		gpio-ranges = <&pinctrl 0 0 16>;
-		ngpios = <16>;
-	};
-
-	gpio3: gpio@f432932c {
-		compatible = "cortina,ca77xx-gpio";
-		reg = <0x0 0xf432932c 0x24>;
-		gpio-controller;
-		#gpio-cells = <2>;
-		gpio-ranges = <&pinctrl 0 96 25>;
-		ngpios = <25>;
-	};
-
-	watchdog@f432901c {
-		compatible = "cortina,ca-wdt";
-		reg = <0x0 0xf432901c 0x30>,
-		      <0x0 0xf43200c0 0x4>;
-	};
-
-	glb: syscon@f4320000 {
-		compatible = "realtek,rtl9607dq-glb", "syscon";
-		reg = <0x0 0xf4320000 0x400>;
-		#reset-cells = <1>;
-
-		pinctrl: pinctrl {
-			compatible = "realtek,rtl9607dq-pinctrl";
-		};
-	};
-
-	usb_phy: usb-phy@f432b000 {
-		compatible = "realtek,rtl9607dq-usb-phy";
-		reg = <0x0 0xf432b000 0x60>,
-		      <0x0 0xf4337000 0x1000>;
-		reg-names = "usbcfg", "serdes";
-		realtek,glb = <&glb>;
-		resets = <&glb RTL9607DQ_RST_USB>,
-			 <&glb RTL9607DQ_RST_USB2_PORT1>;
-		reset-names = "usb", "usb2-port1";
-		#phy-cells = <1>;
-		status = "disabled";
 	};
 
 	usb: usb@f0200000 {
@@ -91,14 +39,6 @@
 		status = "disabled";
 	};
 
-	qspi: spi@f4324000 {
-		compatible = "realtek,rtl9607dq-sflash";
-		reg = <0x0 0xf4324000 0x50>;
-		reg-names = "sflash-regs";
-		#address-cells = <1>;
-		#size-cells = <0>;
-	};
-
 	ni: ethernet@f4300000 {
 		compatible = "realtek,rtl9607dq-ni";
 		reg = <0x0 0xf4300000 0x10000>,
@@ -107,6 +47,7 @@
 		      <0x0 0xf4600000 0x1000>,
 		      <0x0 0xf4320000 0x400>,
 		      <0x0 0xf433a000 0x2000>;
+		status = "disabled";
 
 		mdio: mdio {
 			#address-cells = <1>;
@@ -166,5 +107,68 @@
 				status = "disabled";
 			};
 		};
+	};
+
+	glb: syscon@f4320000 {
+		compatible = "realtek,rtl9607dq-glb", "syscon";
+		reg = <0x0 0xf4320000 0x400>;
+		#reset-cells = <1>;
+
+		pinctrl: pinctrl {
+			compatible = "realtek,rtl9607dq-pinctrl";
+		};
+	};
+
+	qspi: spi@f4324000 {
+		compatible = "realtek,rtl9607dq-sflash";
+		reg = <0x0 0xf4324000 0x50>;
+		reg-names = "sflash-regs";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
+
+	watchdog@f432901c {
+		compatible = "cortina,ca-wdt";
+		reg = <0x0 0xf432901c 0x30>,
+		      <0x0 0xf43200c0 0x4>;
+	};
+
+	uart0: serial@f43291b0 {
+		bootph-all;
+		compatible = "cortina,ca-uart";
+		reg = <0x0 0xf43291b0 0x30>;
+		status = "disabled";
+	};
+
+	gpio0: gpio@f43292c0 {
+		compatible = "cortina,ca77xx-gpio";
+		reg = <0x0 0xf43292c0 0x24>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpio-ranges = <&pinctrl 0 0 16>;
+		ngpios = <16>;
+	};
+
+	gpio3: gpio@f432932c {
+		compatible = "cortina,ca77xx-gpio";
+		reg = <0x0 0xf432932c 0x24>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpio-ranges = <&pinctrl 0 96 25>;
+		ngpios = <25>;
+	};
+
+	usb_phy: phy@f432b000 {
+		compatible = "realtek,rtl9607dq-usb-phy";
+		reg = <0x0 0xf432b000 0x60>,
+		      <0x0 0xf4337000 0x1000>;
+		reg-names = "usbcfg", "serdes";
+		realtek,glb = <&glb>;
+		resets = <&glb RTL9607DQ_RST_USB>,
+			 <&glb RTL9607DQ_RST_USB2_PORT1>;
+		reset-names = "usb", "usb2-port1";
+		#phy-cells = <1>;
+		status = "disabled";
 	};
 };
