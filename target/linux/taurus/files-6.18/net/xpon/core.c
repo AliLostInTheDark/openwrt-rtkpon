@@ -78,6 +78,7 @@ xpon_device_register(struct device *parent,
 		return ERR_PTR(-ENOMEM);
 
 	INIT_LIST_HEAD(&xpon->list);
+	kref_init(&xpon->ref);
 	spin_lock_init(&xpon->state_lock);
 	mutex_init(&xpon->mode_lock);
 	INIT_WORK(&xpon->notify_work, xpon_notify_work);
@@ -119,6 +120,13 @@ xpon_device_register(struct device *parent,
 }
 EXPORT_SYMBOL_GPL(xpon_device_register);
 
+static void xpon_device_release(struct kref *ref)
+{
+	struct xpon_device *xpon = container_of(ref, struct xpon_device, ref);
+
+	kfree(xpon);
+}
+
 void xpon_device_unregister(struct xpon_device *xpon)
 {
 	if (!xpon)
@@ -127,9 +135,9 @@ void xpon_device_unregister(struct xpon_device *xpon)
 	mutex_lock(&xpon_devices_lock);
 	list_del_init(&xpon->list);
 	mutex_unlock(&xpon_devices_lock);
-	cancel_work_sync(&xpon->notify_work);
 	xpon_sysfs_unregister(xpon);
-	kfree(xpon);
+	cancel_work_sync(&xpon->notify_work);
+	kref_put(&xpon->ref, xpon_device_release);
 }
 EXPORT_SYMBOL_GPL(xpon_device_unregister);
 
@@ -304,7 +312,7 @@ struct xpon_device *xpon_device_find_by_ifindex(u32 ifindex)
 	mutex_lock(&xpon_devices_lock);
 	list_for_each_entry(xpon, &xpon_devices, list) {
 		if (xpon->netdev->ifindex == ifindex) {
-			get_device(xpon->class_dev);
+			kref_get(&xpon->ref);
 			mutex_unlock(&xpon_devices_lock);
 			return xpon;
 		}
@@ -315,8 +323,8 @@ struct xpon_device *xpon_device_find_by_ifindex(u32 ifindex)
 
 void xpon_device_put(struct xpon_device *xpon)
 {
-	if (xpon && xpon->class_dev)
-		put_device(xpon->class_dev);
+	if (xpon)
+		kref_put(&xpon->ref, xpon_device_release);
 }
 
 static int __init xpon_init(void)

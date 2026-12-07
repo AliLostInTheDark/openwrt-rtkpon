@@ -6,7 +6,7 @@
 #ifndef _NET_XPON_OAM_INTERNAL_H
 #define _NET_XPON_OAM_INTERNAL_H
 
-#include <linux/mutex.h>
+#include <linux/spinlock.h>
 #include <linux/types.h>
 #include <net/xpon/oam.h>
 
@@ -50,7 +50,7 @@ struct xpon_oam {
 	struct xpon_device *xpon;
 	const struct xpon_oam_ops *ops;
 	void *priv;
-	struct mutex lock;
+	spinlock_t lock;
 	struct xpon_oam_llid llids[XPON_OAM_MAX_LLID];
 };
 

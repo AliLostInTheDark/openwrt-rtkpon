@@ -1362,6 +1362,31 @@ static int ce_dbg_dying_gasp_set(void *data, u64 val)
 DEFINE_DEBUGFS_ATTRIBUTE(ce_dbg_dying_gasp_fops, NULL,
 			 ce_dbg_dying_gasp_set, "%llu\n");
 
+static int ce_dbg_holdover_get(void *data, u64 *val)
+{
+	struct cortina_epon *ce = data;
+
+	mutex_lock(&ce->lock);
+	*val = ce->holdover_ms;
+	mutex_unlock(&ce->lock);
+	return 0;
+}
+
+static int ce_dbg_holdover_set(void *data, u64 val)
+{
+	struct cortina_epon *ce = data;
+
+	if (val > 10000)
+		return -EINVAL;
+
+	mutex_lock(&ce->lock);
+	ce->holdover_ms = val;
+	mutex_unlock(&ce->lock);
+	return 0;
+}
+DEFINE_DEBUGFS_ATTRIBUTE(ce_dbg_holdover_fops, ce_dbg_holdover_get,
+			 ce_dbg_holdover_set, "%llu\n");
+
 void cortina_epon_debugfs_init(struct cortina_epon *ce, struct dentry *parent)
 {
 	if (!ce || IS_ERR_OR_NULL(parent))
@@ -1387,7 +1412,8 @@ void cortina_epon_debugfs_init(struct cortina_epon *ce, struct dentry *parent)
 			    &ce_dbg_crypto_key_fops);
 	debugfs_create_file("dying_gasp", 0200, ce->dbgfs, ce,
 			    &ce_dbg_dying_gasp_fops);
-	debugfs_create_u32("holdover_ms", 0644, ce->dbgfs, &ce->holdover_ms);
+	debugfs_create_file("holdover_ms", 0644, ce->dbgfs, ce,
+			    &ce_dbg_holdover_fops);
 }
 
 /* ---- Public lifecycle API ---- */
@@ -1464,7 +1490,7 @@ int cortina_epon_start(struct cortina_epon *ce, struct xpon_device *xpon)
 	if (ce->plat.tx_pins)
 		ce->plat.tx_pins(ce->plat.cookie, true);
 	if (ce->plat.bosa_cal) {
-		mdelay(10);
+		msleep(10);
 		cg_bosa_init(ce->plat.dev, ce->plat.bosa_cal);
 	}
 
