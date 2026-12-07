@@ -17,6 +17,7 @@
 #include <crypto/internal/skcipher.h>
 #include <crypto/scatterwalk.h>
 #include <crypto/skcipher.h>
+#include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/completion.h>
 #include <linux/delay.h>
@@ -64,25 +65,39 @@
 #define RTK_MODE_CTRL_DEFAULT		0x0000061eU
 #define RTK_DMA_BURST_DEFAULT		0x01010000U
 
-/* Descriptor word0 encodings */
+/* Descriptor word0 bitfields */
+#define RTK_DESC_OWN			BIT(30)
+#define RTK_DESC_CTRL			BIT(29)
 #define RTK_SRC_LAST			BIT(28)
-#define RTK_SRC_MORE			0x40000000U
-#define RTK_SRC_END			0x50000000U
-#define RTK_SRC_CMD_INLINE		0x63000000U
-#define RTK_SRC_KEY_INLINE		0x60000000U
-#define RTK_SRC_CMD_SLOT_BASE		0x67008000U
-#define RTK_SRC_IV_SLOT_BASE		0x64008000U
+#define RTK_DST_DATA			BIT(27)
+#define RTK_SRC_SLOT_KEY		BIT(15)
 
-#define RTK_DST_MORE			0x68000000U
-#define RTK_DST_END			0x78000000U
-#define RTK_DST_ICV_MORE		0x40000000U
-#define RTK_DST_ICV_END			0x50000000U
+#define RTK_SRC_MORE			RTK_DESC_OWN
+#define RTK_SRC_END			(RTK_SRC_MORE | RTK_SRC_LAST)
+#define RTK_SRC_KEY_INLINE		(RTK_DESC_OWN | RTK_DESC_CTRL)
+#define RTK_SRC_CMD_INLINE		(RTK_SRC_KEY_INLINE | GENMASK(25, 24))
+#define RTK_SRC_CMD_SLOT_BASE		(RTK_SRC_KEY_INLINE | GENMASK(26, 24) | \
+					 RTK_SRC_SLOT_KEY)
+#define RTK_SRC_IV_SLOT_BASE		(RTK_SRC_KEY_INLINE | BIT(26) | \
+					 RTK_SRC_SLOT_KEY)
+
+#define RTK_DST_MORE			(RTK_DESC_OWN | RTK_DESC_CTRL | \
+					 RTK_DST_DATA)
+#define RTK_DST_END			(RTK_DST_MORE | RTK_SRC_LAST)
+#define RTK_DST_ICV_MORE		RTK_DESC_OWN
+#define RTK_DST_ICV_END			(RTK_DST_ICV_MORE | RTK_SRC_LAST)
 
 /* Command word0 templates (bits [9:8] select AES key size: 0=128,1=192,2=256) */
-#define RTK_CMD0_AES_CBC_DEC		0x40000001U
-#define RTK_CMD0_AES_CBC_ENC		0x40000081U
-#define RTK_CMD0_AES_GCM_DEC		0x40000008U
-#define RTK_CMD0_AES_GCM_ENC		0x40000088U
+#define RTK_CMD0_AES_EN			BIT(30)
+#define RTK_CMD0_ENC			BIT(7)
+#define RTK_CMD0_MODE_CBC		0x1U
+#define RTK_CMD0_MODE_GCM		0x8U
+#define RTK_CMD0_AES_CBC_DEC		(RTK_CMD0_AES_EN | RTK_CMD0_MODE_CBC)
+#define RTK_CMD0_AES_CBC_ENC		(RTK_CMD0_AES_EN | RTK_CMD0_ENC | \
+					 RTK_CMD0_MODE_CBC)
+#define RTK_CMD0_AES_GCM_DEC		(RTK_CMD0_AES_EN | RTK_CMD0_MODE_GCM)
+#define RTK_CMD0_AES_GCM_ENC		(RTK_CMD0_AES_EN | RTK_CMD0_ENC | \
+					 RTK_CMD0_MODE_GCM)
 
 /* Hardware descriptor limits */
 #define RTK_MAX_HW_SEG			16368U
