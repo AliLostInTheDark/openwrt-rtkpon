@@ -253,6 +253,7 @@ struct cortina_ni_rx {
 	struct napi_struct	napi;		/* every VoQ but CA_NI_RX_WAN_VOQ */
 	struct napi_struct	napi_wan;	/* CA_NI_RX_WAN_VOQ */
 	spinlock_t		recycle_lock;	/* defer_ring and the CPU push doorbell */
+	spinlock_t		irq_lock;	/* dual-NAPI IRQ unmask/re-mask */
 	__le64			*ring;		/* coherent EPP descriptor ring (8 voqs) */
 	dma_addr_t		ring_dma;
 	u32			rptr[CA_NI_RX_RING_COUNT];	/* byte offset per ring (port * 8 + voq) */
@@ -489,6 +490,7 @@ int cortina_ni_rx_probe(struct cortina_ni *ni);
 int cortina_ni_l2fe_fdb_add_idx(void __iomem *base, const u8 *mac, u32 ldpid);
 int cortina_ni_l2fe_fdb_replace(void __iomem *base, const u8 *mac, u32 ldpid);
 void cortina_ni_l2fe_mmshp_set(struct cortina_ni *ni, unsigned int lspid);
+void cortina_ni_l2fe_mmshp_set_locked(struct cortina_ni *ni, unsigned int lspid);
 int cortina_ni_l2fe_fdb_del(void __iomem *base, const u8 *mac);
 int cortina_ni_l2fe_fdb_scan(void __iomem *base, u32 *idx, u8 *mac, u16 *vid,
 			     u32 *act);

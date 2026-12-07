@@ -242,6 +242,7 @@ static void cortina_dsa_update_fwd(struct dsa_switch *ds)
 	struct cortina_ni *ni = ds->priv;
 	struct dsa_port *dp, *other;
 
+	mutex_lock(&ni->l2_lock);
 	dsa_switch_for_each_user_port(dp, ds) {
 		u8 mask = 0;
 
@@ -254,8 +255,9 @@ static void cortina_dsa_update_fwd(struct dsa_switch *ds)
 				    !(ni->vlan_aware & BIT(other->index)))
 					mask |= BIT(other->index);
 		ni->lan_fwd[dp->index] = mask;
-		cortina_ni_l2fe_mmshp_set(ni, dp->index);
+		cortina_ni_l2fe_mmshp_set_locked(ni, dp->index);
 	}
+	mutex_unlock(&ni->l2_lock);
 }
 
 static int cortina_dsa_port_bridge_join(struct dsa_switch *ds, int port,
@@ -340,13 +342,17 @@ static int cortina_dsa_port_fdb_del(struct dsa_switch *ds, int port,
 				    struct dsa_db db)
 {
 	struct cortina_ni *ni = ds->priv;
-	int ret;
+	void __iomem *base = ni->win[CA_NI_WIN_NI];
+	u32 lpid = 0;
+	int ret = 0;
 
 	if (dsa_is_cpu_port(ds, port) || vid)
 		return 0;
 
 	mutex_lock(&ni->l2_lock);
-	ret = cortina_ni_l2fe_fdb_del(ni->win[CA_NI_WIN_NI], addr);
+	if (cortina_ni_l2fe_fdb_lookup_idx(base, addr, &lpid) >= 0 &&
+	    lpid == port)
+		ret = cortina_ni_l2fe_fdb_del(base, addr);
 	mutex_unlock(&ni->l2_lock);
 	return ret;
 }
@@ -381,12 +387,15 @@ static int cortina_dsa_set_ageing_time(struct dsa_switch *ds,
 {
 	struct cortina_ni *ni = ds->priv;
 	void __iomem *reg = ni->win[CA_NI_WIN_NI] + CA_NI_L2FE_FDB_CTRL_1;
-	u32 val = readl(reg);
+	u32 val;
 
+	mutex_lock(&ni->l2_lock);
+	val = readl(reg);
 	val &= ~CA_NI_L2FE_FDB_AGE;
 	val |= FIELD_PREP(CA_NI_L2FE_FDB_AGE,
 			  msecs / CA_NI_L2FE_FDB_AGE_UNIT_MS);
 	writel(val, reg);
+	mutex_unlock(&ni->l2_lock);
 	return 0;
 }
 
@@ -550,7 +559,8 @@ static void cortina_ni_sgmii_power_on(struct cortina_ni *ni)
 	regmap_update_bits(ni->glb, CA_NI_GLB_PHY_CONTROL,
 			   CA_NI_GLB_PHY_CONTROL_SDS_MODE,
 			   CA_NI_GLB_PHY_CONTROL_SGMII);
-	regmap_write(ni->glb, 0x0d0, 0x30);
+	regmap_write(ni->glb, CA_NI_GLB_PHY_SGMII_CTRL,
+		     CA_NI_GLB_PHY_SGMII_CTRL_VAL);
 	regmap_write(ni->glb, CA_NI_GLB_SGMII_PCS_CONTROL, CA_NI_PCS_HSGMII);
 }
 

@@ -61,6 +61,7 @@ struct cortina_ppe {
 	void __iomem		*base;
 	spinlock_t		reg_lock;	/* indirect register access */
 	struct mutex		flow_lock;	/* flows, sessions, the sweep */
+	struct mutex		*l2_lock;	/* shared with DSA for FDB access */
 
 	/* DDR tables the engine reads; the NE fabric is not coherent */
 	void			*carve;
