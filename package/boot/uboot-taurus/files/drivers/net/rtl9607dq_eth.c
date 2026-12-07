@@ -78,7 +78,7 @@
 #define PKT_STAT_ERR		(GENMASK(23, 20) | BIT(25) | BIT(26))
 
 #define HEADER_A_SIZE		8
-#define MAX_TX_LEN		2032
+#define MAX_TX_LEN		2024
 
 /* external MDIO master */
 #define MDIO_CFG		0x00
@@ -513,6 +513,14 @@ static int ni_start(struct udevice *dev)
 
 static void ni_stop(struct udevice *dev)
 {
+	struct ni_priv *priv = dev_get_priv(dev);
+
+	ni_rmw(priv, NI_XRAM_CFG, 0, NI_XRAM_CFG_RX_DIS | NI_XRAM_CFG_TX_DIS);
+	if (priv->active >= 0) {
+		ni_rmw(priv, NI_PORT_RXMAC_CFG(priv->active), NI_PORT_RX_EN, 0);
+		ni_rmw(priv, NI_PORT_TXMAC_CFG(priv->active), NI_PORT_TX_EN, 0);
+		priv->active = -1;
+	}
 }
 
 /* XRAM access, in 32-bit words; each region wraps inside itself */
@@ -593,7 +601,7 @@ static int ni_send(struct udevice *dev, void *packet, int length)
 	u32 *data = (u32 *)pkt_buf;
 	u32 len, valid_bytes, next_link;
 
-	if (!packet || length > MAX_TX_LEN)
+	if (!packet || length <= 0 || length > MAX_TX_LEN)
 		return -EINVAL;
 
 	hw_rd = ni_rd(priv, NI_XRAM_CPU_STA_TX) & NI_XRAM_PTR_MASK;
@@ -682,6 +690,7 @@ static int ni_remove(struct udevice *dev)
 	}
 	mdio_unregister(priv->bus);
 	mdio_free(priv->bus);
+	priv->bus = NULL;
 
 	return 0;
 }
@@ -692,6 +701,7 @@ static int ni_probe(struct udevice *dev)
 	u32 val;
 	int ret;
 
+	priv->active = -1;
 	priv->bus = mdio_alloc();
 	if (!priv->bus)
 		return -ENOMEM;

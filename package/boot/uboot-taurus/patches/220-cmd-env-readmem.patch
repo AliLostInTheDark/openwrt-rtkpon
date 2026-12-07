@@ -33,7 +33,7 @@
 +	 *
 +	 * readmem [-b] name address [size]
 +	 */
-+	if (argc < 3)
++	if (argc < 4)
 +		return CMD_RET_USAGE;
 +
 +	local_args[0] = argv[0];
@@ -53,7 +53,7 @@
 +	if (bytes < 1)
 +		return 1;
 +
-+	if ((hexdump * 3) * bytes >= CONFIG_SYS_CBSIZE)
++	if ((hexdump ? 3 * bytes : bytes) >= CONFIG_SYS_CBSIZE)
 +		return 1;
 +
 +	buf = map_sysmem(addr, bytes);
