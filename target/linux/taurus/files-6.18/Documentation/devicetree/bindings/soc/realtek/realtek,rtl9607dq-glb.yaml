@@ -16,9 +16,14 @@ description:
 
 properties:
   compatible:
-    items:
-      - const: realtek,rtl9607dq-glb
-      - const: syscon
+    oneOf:
+      - items:
+          - const: realtek,rtl9607dq-glb
+          - const: syscon
+      - items:
+          - const: realtek,rtl9607dq-glb
+          - const: syscon
+          - const: simple-mfd
 
   reg:
     maxItems: 1
@@ -29,6 +34,18 @@ properties:
 
   "#clock-cells":
     const: 0
+
+  "#reset-cells":
+    const: 1
+
+  pinctrl:
+    type: object
+    properties:
+      compatible:
+        const: realtek,rtl9607dq-pinctrl
+    required:
+      - compatible
+    additionalProperties: true
 
 required:
   - compatible

@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/pinctrl/realtek,rtl9607dq-pinctrl.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Realtek RTL9607DQ pin multiplexing controller
+
+maintainers:
+  - Ifran Ali <khanu.i.i.k.2000@gmail.com>
+
+description:
+  Pin multiplexing child node under the Realtek RTL9607DQ GLB syscon.
+
+allOf:
+  - $ref: pinctrl.yaml#
+
+properties:
+  compatible:
+    const: realtek,rtl9607dq-pinctrl
+
+patternProperties:
+  "-pins$":
+    type: object
+    allOf:
+      - $ref: pinmux-node.yaml#
+
+    properties:
+      pins: true
+
+      function:
+        enum:
+          - gpio
+          - multi-fn
+
+    required:
+      - pins
+      - function
+
+    additionalProperties: false
+
+required:
+  - compatible
+
+additionalProperties: false
+
+examples:
+  - |
+    pinctrl {
+        compatible = "realtek,rtl9607dq-pinctrl";
+
+        i2c0-pins {
+            pins = "GPIO_204", "GPIO_205", "PMUX_120";
+            function = "multi-fn";
+        };
+    };
