@@ -14,8 +14,10 @@ vsol,hg325ax30)
 	envubi=$(nand_find_ubi ubi_device)
 	envvol=$(nand_find_volume "$envubi" ubootenv)
 	envvol2=$(nand_find_volume "$envubi" ubootenv2)
-	ubootenv_add_uci_config "/dev/$envvol" "0x0" "0x1f000" "0x1f000" "1"
-	ubootenv_add_uci_config "/dev/$envvol2" "0x0" "0x1f000" "0x1f000" "1"
+	if [ -n "$envvol" ] && [ -n "$envvol2" ]; then
+		ubootenv_add_uci_config "/dev/$envvol" "0x0" "0x1f000" "0x1f000" "1"
+		ubootenv_add_uci_config "/dev/$envvol2" "0x0" "0x1f000" "0x1f000" "1"
+	fi
 	;;
 esac
 

@@ -126,8 +126,8 @@ static int rtl9607dq_usb3_init(struct rtl9607dq_usb_phy *priv)
 	rtl9607dq_rmw(priv->usb + USB_U3_EXT_CONTROL0, USB_U3_EXT_HOLD, 0);
 
 	if (priv->vbus) {
-		ret = regulator_set_enable(priv->vbus, true);
-		if (ret)
+		ret = regulator_set_enable_if_allowed(priv->vbus, true);
+		if (ret && ret != -ENOSYS)
 			return ret;
 	}
 
@@ -156,7 +156,7 @@ static int rtl9607dq_usb_phy_exit(struct phy *phy)
 	if (phy->id != RTL9607DQ_PHY_USB3 || !priv->vbus)
 		return 0;
 
-	return regulator_set_enable(priv->vbus, false);
+	return regulator_set_enable_if_allowed(priv->vbus, false);
 }
 
 static int rtl9607dq_usb_phy_of_xlate(struct phy *phy,

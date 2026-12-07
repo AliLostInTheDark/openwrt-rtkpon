@@ -72,7 +72,7 @@ struct mm_region *mem_map = hg325ax30_mem_map;
 
 int dram_init(void)
 {
-	/* 512 MiB DDR3; the top 16 MiB of the first 256 MiB belong to BL31 */
+	/* 512 MiB DDR3; keep the top 2 MiB of the first 256 MiB for BL31 (2 MiB MMU alignment) */
 	gd->ram_size = SZ_512M;
 	return 0;
 }
@@ -80,7 +80,7 @@ int dram_init(void)
 int dram_init_banksize(void)
 {
 	gd->dram[0].start = 0;
-	gd->dram[0].size = SZ_256M - SZ_16M;
+	gd->dram[0].size = SZ_256M - SZ_2M;
 	gd->dram[1].start = SZ_256M;
 	gd->dram[1].size = SZ_256M;
 	return 0;
