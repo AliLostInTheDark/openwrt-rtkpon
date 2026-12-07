@@ -1,0 +1,487 @@
+From 5621b38c79add054f35c0d5ca67bfd2b2c4ebd36 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 7 Dec 2026 12:56:35 +0530
+Subject: [PATCH 2/2] wifi: rtw89: add 802.11ax individual TWT responder
+ support
+
+Implement AP-mode 802.11ax Individual Target Wake Time (TWT) responder
+support for RTL8852C and RTL8192XB through upstream mac80211's
+add_twt_setup and twt_teardown_request ops.
+
+The firmware H2C wire formats and slot lifecycle come from Realtek's
+vendor rtk_wifi6.ko v2.2.1.9 driver (mac_twt_info_upd_h2c /
+mac_twt_act_h2c / rtw_hal_mac_twt_{info,sta}_update) and were verified
+against the shipped rtw8852c_fw-2.bin and rtw8192xb_fw-2.bin firmware
+images (H2CTWTInfoUpdate8852C / H2CTWTInfoUpdate8192XB, 4 global TWT
+agreement slots 0..3):
+
+- H2C Class 0x4 (H2C_CL_MAC_TWT), Func 0x1 (H2C_FUNC_MAC_TWT_INFO_UPD,
+  20 bytes) creates, modifies, or deletes an AP TWT parameter slot
+  (id 0..3, port 0..3, band, wake duration, mantissa, exponent, and
+  64-bit TSF wake time split into low/high words w2/w3).
+- H2C Class 0x4 (H2C_CL_MAC_TWT), Func 0x2 (H2C_FUNC_MAC_TWT_STA_UPD,
+  4 bytes) binds or unbinds a station's mac_id to a TWT table slot.
+- On STA disassociation, any active TWT flows for the link are torn down
+  in firmware so TWT table slots are reclaimed cleanly.
+
+Agreement validation and setup-command state transitions follow upstream
+mac80211 (net/mac80211/s1g.c) and mt7915_mac_add_twt_setup().
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c     |  33 +++++
+ drivers/net/wireless/realtek/rtw89/core.h     |  29 ++++
+ drivers/net/wireless/realtek/rtw89/fw.c       |  84 +++++++++++
+ drivers/net/wireless/realtek/rtw89/fw.h       |  60 ++++++++
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 131 ++++++++++++++++++
+ 5 files changed, 337 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 90369d6..69e67e5 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -6115,6 +6115,10 @@ static void rtw89_init_he_cap(struct rtw89_dev *rtwdev,
+ 
+ 	he_cap->has_he = true;
+ 	mac_cap_info[0] = IEEE80211_HE_MAC_CAP0_HTC_HE;
++	/* Advertise TWT Responder in AP mode on chips with verified FW TWT H2C support. */
++	if (iftype == NL80211_IFTYPE_AP &&
++	    (chip->chip_id == RTL8852C || chip->chip_id == RTL8192XB))
++		mac_cap_info[0] |= IEEE80211_HE_MAC_CAP0_TWT_RES;
+ 	if (iftype == NL80211_IFTYPE_STATION)
+ 		mac_cap_info[1] = IEEE80211_HE_MAC_CAP1_TF_MAC_PAD_DUR_16US;
+ 	mac_cap_info[2] = IEEE80211_HE_MAC_CAP2_ALL_ACK |
+@@ -7887,6 +7891,35 @@ void rtw89_free_ieee80211_hw(struct rtw89_dev *rtwdev)
+ }
+ EXPORT_SYMBOL(rtw89_free_ieee80211_hw);
+ 
++/* Tear down one negotiated TWT agreement in firmware and release its table slot. */
++void rtw89_core_twt_teardown_flow(struct rtw89_dev *rtwdev,
++				  struct rtw89_sta_link *rtwsta_link, u8 flowid)
++{
++	struct rtw89_twt_flow *flow;
++
++	if (flowid >= RTW89_MAX_TWT_AGRT ||
++	    !(rtwsta_link->twt_flowid_mask & BIT(flowid)))
++		return;
++
++	flow = &rtwsta_link->twt_flow[flowid];
++	rtw89_fw_h2c_twt_sta_upd(rtwdev, flow->mac_id, flow->table_id,
++				 RTW89_TWT_STA_DEL);
++	rtw89_fw_h2c_twt_info_upd(rtwdev, flow, RTW89_TWT_INFO_DEL);
++
++	rtwsta_link->twt_flowid_mask &= ~BIT(flowid);
++	rtwdev->twt_table_mask &= ~BIT(flow->table_id);
++}
++
++void rtw89_core_twt_teardown_sta(struct rtw89_dev *rtwdev,
++				 struct rtw89_sta_link *rtwsta_link)
++{
++	unsigned long mask = rtwsta_link->twt_flowid_mask;
++	unsigned int flowid;
++
++	for_each_set_bit(flowid, &mask, RTW89_MAX_TWT_AGRT)
++		rtw89_core_twt_teardown_flow(rtwdev, rtwsta_link, flowid);
++}
++
+ MODULE_AUTHOR("Realtek Corporation");
+ MODULE_DESCRIPTION("Realtek 802.11ax wireless core module");
+ MODULE_LICENSE("Dual BSD/GPL");
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 37658ec..e002880 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -3591,6 +3591,27 @@ struct rtw89_sec_cam_entry {
+ 	struct ieee80211_key_conf *key_conf;
+ };
+ 
++/* Individual TWT table capacity and minimum SP duration (in 256 us units). */
++#define RTW89_MAX_TWT_AGRT 4
++#define RTW89_MIN_TWT_DUR 64
++
++struct rtw89_twt_flow {
++	u8 table_id;
++	u8 flowid;
++	u8 mac_id;
++	u8 port;
++	u8 mac_idx;
++	u8 duration;
++	u8 exp;
++	u16 mantissa;
++	bool wake_dur_unit;
++	bool trigger;
++	bool flowtype;
++	bool implicit;
++	bool protection;
++	u64 tsf;
++};
++
+ struct rtw89_sta_link {
+ 	struct rtw89_sta *rtwsta;
+ 	struct list_head dlink_schd;
+@@ -3624,6 +3645,9 @@ struct rtw89_sta_link {
+ 	u32 ampdu_max_time:4;
+ 	bool cctl_tx_retry_limit;
+ 	u32 data_tx_cnt_lmt:6;
++
++	u8 twt_flowid_mask;
++	struct rtw89_twt_flow twt_flow[RTW89_MAX_TWT_AGRT];
+ };
+ 
+ #define RTW89_EFUSE_SN_LEN 5
+@@ -6587,6 +6611,7 @@ struct rtw89_dev {
+ 	struct device *hwmon;
+ 	struct thermal_cooling_device *cdev;
+ 	struct rtw89_vif *pure_monitor_mode_vif;
++	u8 twt_table_mask;
+ 
+ 	/* HCI related data, keep last */
+ 	u8 priv[] __aligned(sizeof(void *));
+@@ -8261,5 +8286,9 @@ int rtw89_core_mlsr_switch(struct rtw89_dev *rtwdev, struct rtw89_vif *rtwvif,
+ void rtw89_core_dm_disable_cfg(struct rtw89_dev *rtwdev, u32 new);
+ void rtw89_core_dm_disable_set(struct rtw89_dev *rtwdev, enum rtw89_dm_type type);
+ void rtw89_core_dm_disable_clr(struct rtw89_dev *rtwdev, enum rtw89_dm_type type);
++void rtw89_core_twt_teardown_flow(struct rtw89_dev *rtwdev,
++				  struct rtw89_sta_link *rtwsta_link, u8 flowid);
++void rtw89_core_twt_teardown_sta(struct rtw89_dev *rtwdev,
++				 struct rtw89_sta_link *rtwsta_link);
+ 
+ #endif
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index ff52bdc..cd7336c 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -4969,6 +4969,90 @@ fail:
+ 	return ret;
+ }
+ 
++/* Send H2C 0x04/0x01 (TWT info update) matching Realtek mac_twt_info_upd_h2c().
++ * Programs firmware TWT slot parameters and 64-bit TSF wake anchor.
++ */
++int rtw89_fw_h2c_twt_info_upd(struct rtw89_dev *rtwdev,
++			      const struct rtw89_twt_flow *flow,
++			      enum rtw89_twt_info_act act)
++{
++	struct rtw89_h2c_twt_info_upd *h2c;
++	u32 len = sizeof(*h2c);
++	struct sk_buff *skb;
++	int ret;
++
++	if (flow->port > 3 || flow->table_id >= RTW89_MAX_TWT_AGRT)
++		return -EINVAL;
++
++	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
++	if (!skb)
++		return -ENOMEM;
++
++	skb_put_zero(skb, len);
++	h2c = (struct rtw89_h2c_twt_info_upd *)skb->data;
++
++	h2c->w0 = le32_encode_bits(0, RTW89_H2C_TWT_INFO_W0_NEG_TYPE) |
++		  le32_encode_bits(flow->trigger, RTW89_H2C_TWT_INFO_W0_TRIGGER) |
++		  le32_encode_bits(flow->implicit, RTW89_H2C_TWT_INFO_W0_IMPT) |
++		  le32_encode_bits(flow->flowtype, RTW89_H2C_TWT_INFO_W0_FLOW_TYPE) |
++		  le32_encode_bits(flow->wake_dur_unit, RTW89_H2C_TWT_INFO_W0_WAKE_DUR_UNIT) |
++		  le32_encode_bits(flow->protection, RTW89_H2C_TWT_INFO_W0_PROT) |
++		  le32_encode_bits(act, RTW89_H2C_TWT_INFO_W0_ACT) |
++		  le32_encode_bits(flow->table_id, RTW89_H2C_TWT_INFO_W0_ID) |
++		  le32_encode_bits(flow->mac_idx, RTW89_H2C_TWT_INFO_W0_BAND) |
++		  le32_encode_bits(flow->port, RTW89_H2C_TWT_INFO_W0_PORT);
++	h2c->w1 = le32_encode_bits(flow->mantissa, RTW89_H2C_TWT_INFO_W1_MANTISSA) |
++		  le32_encode_bits(flow->exp, RTW89_H2C_TWT_INFO_W1_EXP) |
++		  le32_encode_bits(flow->duration, RTW89_H2C_TWT_INFO_W1_MIN_WAKE_DUR);
++	h2c->w2 = cpu_to_le32(lower_32_bits(flow->tsf));
++	h2c->w3 = cpu_to_le32(upper_32_bits(flow->tsf));
++
++	rtw89_h2c_pkt_set_hdr(rtwdev, skb, FWCMD_TYPE_H2C,
++			      H2C_CAT_MAC, H2C_CL_MAC_TWT,
++			      H2C_FUNC_MAC_TWT_INFO_UPD, 0, 1, len);
++
++	ret = rtw89_h2c_tx(rtwdev, skb, false);
++	if (ret)
++		dev_kfree_skb_any(skb);
++
++	return ret;
++}
++
++/* Send H2C 0x04/0x02 (TWT STA update) matching Realtek mac_twt_act_h2c().
++ * Binds or unbinds a station mac_id to a configured TWT agreement slot.
++ */
++int rtw89_fw_h2c_twt_sta_upd(struct rtw89_dev *rtwdev, u8 mac_id, u8 table_id,
++			     enum rtw89_twt_sta_act act)
++{
++	struct rtw89_h2c_twt_sta_upd *h2c;
++	u32 len = sizeof(*h2c);
++	struct sk_buff *skb;
++	int ret;
++
++	if (table_id >= RTW89_MAX_TWT_AGRT)
++		return -EINVAL;
++
++	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
++	if (!skb)
++		return -ENOMEM;
++
++	skb_put_zero(skb, len);
++	h2c = (struct rtw89_h2c_twt_sta_upd *)skb->data;
++	h2c->w0 = le32_encode_bits(mac_id, RTW89_H2C_TWT_STA_W0_MACID) |
++		  le32_encode_bits(table_id, RTW89_H2C_TWT_STA_W0_ID) |
++		  le32_encode_bits(act, RTW89_H2C_TWT_STA_W0_ACT);
++
++	rtw89_h2c_pkt_set_hdr(rtwdev, skb, FWCMD_TYPE_H2C,
++			      H2C_CAT_MAC, H2C_CL_MAC_TWT,
++			      H2C_FUNC_MAC_TWT_STA_UPD, 0, 1, len);
++
++	ret = rtw89_h2c_tx(rtwdev, skb, false);
++	if (ret)
++		dev_kfree_skb_any(skb);
++
++	return ret;
++}
++
+ static enum rtw89_fw_sta_type
+ rtw89_fw_get_sta_type(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+ 		      struct rtw89_sta_link *rtwsta_link)
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index d8b46f9..c4b5912 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.h
++++ b/drivers/net/wireless/realtek/rtw89/fw.h
+@@ -1818,6 +1818,55 @@ struct rtw89_h2c_role_maintain {
+ #define RTW89_H2C_ROLE_MAINTAIN_W0_PORT GENMASK(21, 19)
+ #define RTW89_H2C_ROLE_MAINTAIN_W0_MACID_EXT GENMASK(31, 24)
+ 
++/* Origination: Realtek rtk_wifi6.ko (mac_twt_info_upd_h2c / mac_twt_act_h2c).
++ * Drives firmware TWT service-period scheduling for up to 4 AP agreements.
++ */
++enum rtw89_twt_info_act {
++	RTW89_TWT_INFO_ADD = 0,
++	RTW89_TWT_INFO_DEL = 1,
++	RTW89_TWT_INFO_MOD = 2,
++};
++
++enum rtw89_twt_sta_act {
++	RTW89_TWT_STA_ADD = 0,
++	RTW89_TWT_STA_DEL = 1,
++	RTW89_TWT_STA_SET_PWRBIT = 2,
++	RTW89_TWT_STA_CLR_PWRBIT = 3,
++	RTW89_TWT_STA_ALL_DEL = 4,
++};
++
++struct rtw89_h2c_twt_info_upd {
++	__le32 w0;
++	__le32 w1;
++	__le32 w2; /* Target Wake Time TSF[31:0] */
++	__le32 w3; /* Target Wake Time TSF[63:32] */
++	__le32 w4;
++} __packed;
++
++#define RTW89_H2C_TWT_INFO_W0_NEG_TYPE GENMASK(1, 0)
++#define RTW89_H2C_TWT_INFO_W0_TRIGGER BIT(2)
++#define RTW89_H2C_TWT_INFO_W0_IMPT BIT(3)
++#define RTW89_H2C_TWT_INFO_W0_FLOW_TYPE BIT(4)
++#define RTW89_H2C_TWT_INFO_W0_WAKE_DUR_UNIT BIT(5)
++#define RTW89_H2C_TWT_INFO_W0_RSP_PM BIT(6)
++#define RTW89_H2C_TWT_INFO_W0_BCAST_ID GENMASK(9, 7)
++#define RTW89_H2C_TWT_INFO_W0_PROT BIT(10)
++#define RTW89_H2C_TWT_INFO_W0_ACT GENMASK(13, 11)
++#define RTW89_H2C_TWT_INFO_W0_ID GENMASK(16, 14)
++#define RTW89_H2C_TWT_INFO_W0_BAND BIT(17)
++#define RTW89_H2C_TWT_INFO_W0_PORT GENMASK(20, 18)
++#define RTW89_H2C_TWT_INFO_W1_MANTISSA GENMASK(15, 0)
++#define RTW89_H2C_TWT_INFO_W1_EXP GENMASK(20, 16)
++#define RTW89_H2C_TWT_INFO_W1_MIN_WAKE_DUR GENMASK(31, 24)
++
++struct rtw89_h2c_twt_sta_upd {
++	__le32 w0;
++} __packed;
++
++#define RTW89_H2C_TWT_STA_W0_MACID GENMASK(7, 0)
++#define RTW89_H2C_TWT_STA_W0_ID GENMASK(10, 8)
++#define RTW89_H2C_TWT_STA_W0_ACT GENMASK(14, 11)
++
+ enum rtw89_fw_sta_type { /* value of RTW89_H2C_JOININFO_W1_STA_TYPE */
+ 	RTW89_FW_N_AC_STA = 0,
+ 	RTW89_FW_AX_STA = 1,
+@@ -4681,6 +4730,12 @@ enum rtw89_ps_h2c_func {
+ #define H2C_CL_MAC_FWDL		0x3
+ #define H2C_FUNC_MAC_FWHDR_DL		0x0
+ 
++/* CLASS 4 - TWT */
++#define H2C_CL_MAC_TWT			0x4
++#define H2C_FUNC_MAC_TWT_STA_ANNO	0x0
++#define H2C_FUNC_MAC_TWT_INFO_UPD	0x1
++#define H2C_FUNC_MAC_TWT_STA_UPD	0x2
++
+ /* CLASS 5 - Frame Exchange */
+ #define H2C_CL_MAC_FR_EXCHG		0x5
+ #define H2C_FUNC_MAC_CCTLINFO_UD	0x2
+@@ -5384,6 +5439,11 @@ int rtw89_fw_h2c_role_maintain(struct rtw89_dev *rtwdev,
+ 			       struct rtw89_vif_link *rtwvif_link,
+ 			       struct rtw89_sta_link *rtwsta_link,
+ 			       enum rtw89_upd_mode upd_mode);
++int rtw89_fw_h2c_twt_info_upd(struct rtw89_dev *rtwdev,
++			      const struct rtw89_twt_flow *flow,
++			      enum rtw89_twt_info_act act);
++int rtw89_fw_h2c_twt_sta_upd(struct rtw89_dev *rtwdev, u8 mac_id, u8 table_id,
++			     enum rtw89_twt_sta_act act);
+ int rtw89_fw_h2c_join_info(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+ 			   struct rtw89_sta_link *rtwsta_link, bool dis_conn);
+ int rtw89_fw_h2c_notify_dbcc(struct rtw89_dev *rtwdev, bool en);
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 2589c44..10d1ce5 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -592,6 +592,7 @@ static int __rtw89_ops_sta_disassoc(struct rtw89_dev *rtwdev,
+ 
+ 	rtw89_sta_for_each_link(rtwsta, rtwsta_link, link_id) {
+ 		rtwvif_link = rtwsta_link->rtwvif_link;
++		rtw89_core_twt_teardown_sta(rtwdev, rtwsta_link);
+ 		ret = rtw89_core_sta_link_disassoc(rtwdev, rtwvif_link, rtwsta_link);
+ 		if (ret)
+ 			return ret;
+@@ -2031,6 +2032,134 @@ static void rtw89_ops_rfkill_poll(struct ieee80211_hw *hw)
+ 	rtw89_core_rfkill_poll(rtwdev, false);
+ }
+ 
++/* Handle mac80211 Individual TWT Setup requests (modeled after upstream
++ * mt7915_mac_add_twt_setup and net/mac80211/s1g.c) and commit accepted
++ * agreements to firmware via H2C 0x04/0x01 and 0x04/0x02.
++ */
++static void rtw89_ops_add_twt_setup(struct ieee80211_hw *hw,
++				    struct ieee80211_sta *sta,
++				    struct ieee80211_twt_setup *twt)
++{
++	enum ieee80211_twt_setup_cmd setup_cmd = TWT_SETUP_CMD_REJECT;
++	struct ieee80211_twt_params *twt_agrt = (void *)twt->params;
++	u16 req_type = le16_to_cpu(twt_agrt->req_type);
++	struct rtw89_sta *rtwsta = sta_to_rtwsta(sta);
++	enum ieee80211_twt_setup_cmd sta_setup_cmd;
++	struct rtw89_dev *rtwdev = hw->priv;
++	struct rtw89_vif_link *rtwvif_link;
++	struct rtw89_sta_link *rtwsta_link;
++	struct rtw89_twt_flow *flow;
++	unsigned int flowid, table_id;
++	u64 curr_tsf, interval;
++	u8 exp;
++
++	lockdep_assert_wiphy(hw->wiphy);
++	rtw89_leave_ps_mode(rtwdev);
++
++	if (rtwdev->chip->chip_id != RTL8852C &&
++	    rtwdev->chip->chip_id != RTL8192XB)
++		goto out;
++
++	rtwsta_link = rtwsta->links[0];
++	rtwvif_link = rtwsta_link ? rtwsta_link->rtwvif_link : NULL;
++	if (!rtwvif_link || rtwvif_link->net_type != RTW89_NET_TYPE_AP_MODE ||
++	    rtwvif_link->port > 3)
++		goto out;
++
++	/* Reject broadcast, NDP paging, explicit TWT, or invalid zero intervals. */
++	if ((twt->control & (IEEE80211_TWT_CONTROL_NDP |
++			     IEEE80211_TWT_CONTROL_NEG_TYPE_BROADCAST)) ||
++	    !(req_type & IEEE80211_TWT_REQTYPE_IMPLICIT) ||
++	    !twt_agrt->mantissa || !twt_agrt->min_twt_dur)
++		goto out;
++
++	sta_setup_cmd = FIELD_GET(IEEE80211_TWT_REQTYPE_SETUP_CMD, req_type);
++	if (sta_setup_cmd != TWT_SETUP_CMD_REQUEST &&
++	    sta_setup_cmd != TWT_SETUP_CMD_SUGGEST &&
++	    sta_setup_cmd != TWT_SETUP_CMD_DEMAND)
++		goto out;
++
++	exp = FIELD_GET(IEEE80211_TWT_REQTYPE_WAKE_INT_EXP, req_type);
++
++	if (!(twt->control & IEEE80211_TWT_CONTROL_WAKE_DUR_UNIT) &&
++	    twt_agrt->min_twt_dur < RTW89_MIN_TWT_DUR) {
++		setup_cmd = TWT_SETUP_CMD_DICTATE;
++		twt_agrt->min_twt_dur = RTW89_MIN_TWT_DUR;
++		goto out;
++	}
++
++	table_id = ffz(rtwdev->twt_table_mask);
++	flowid = ffz(rtwsta_link->twt_flowid_mask);
++	if (table_id >= RTW89_MAX_TWT_AGRT || flowid >= RTW89_MAX_TWT_AGRT)
++		goto out;
++
++	interval = (u64)le16_to_cpu(twt_agrt->mantissa) << exp;
++	if (sta_setup_cmd == TWT_SETUP_CMD_REQUEST ||
++	    sta_setup_cmd == TWT_SETUP_CMD_SUGGEST ||
++	    le64_to_cpu(twt_agrt->twt) == 0) {
++		if (rtw89_mac_port_get_tsf(rtwdev, rtwvif_link, &curr_tsf))
++			goto out;
++		twt_agrt->twt = cpu_to_le64(curr_tsf +
++					    max_t(u64, interval, 102400ULL));
++	}
++
++	flow = &rtwsta_link->twt_flow[flowid];
++	memset(flow, 0, sizeof(*flow));
++	flow->table_id = table_id;
++	flow->flowid = flowid;
++	flow->mac_id = rtwsta_link->mac_id;
++	flow->port = rtwvif_link->port;
++	flow->mac_idx = rtwvif_link->mac_idx;
++	flow->duration = twt_agrt->min_twt_dur;
++	flow->mantissa = le16_to_cpu(twt_agrt->mantissa);
++	flow->exp = exp;
++	flow->wake_dur_unit = !!(twt->control & IEEE80211_TWT_CONTROL_WAKE_DUR_UNIT);
++	flow->trigger = !!(req_type & IEEE80211_TWT_REQTYPE_TRIGGER);
++	flow->flowtype = !!(req_type & IEEE80211_TWT_REQTYPE_FLOWTYPE);
++	flow->implicit = true;
++	flow->protection = !!(req_type & IEEE80211_TWT_REQTYPE_PROTECTION);
++	flow->tsf = le64_to_cpu(twt_agrt->twt);
++
++	if (rtw89_fw_h2c_twt_info_upd(rtwdev, flow, RTW89_TWT_INFO_ADD))
++		goto out;
++
++	if (rtw89_fw_h2c_twt_sta_upd(rtwdev, flow->mac_id, flow->table_id,
++				     RTW89_TWT_STA_ADD)) {
++		rtw89_fw_h2c_twt_info_upd(rtwdev, flow, RTW89_TWT_INFO_DEL);
++		goto out;
++	}
++
++	twt_agrt->req_type &= ~cpu_to_le16(IEEE80211_TWT_REQTYPE_FLOWID);
++	twt_agrt->req_type |=
++		le16_encode_bits(flowid, IEEE80211_TWT_REQTYPE_FLOWID);
++	rtwdev->twt_table_mask |= BIT(table_id);
++	rtwsta_link->twt_flowid_mask |= BIT(flowid);
++	setup_cmd = TWT_SETUP_CMD_ACCEPT;
++
++out:
++	twt_agrt->req_type &= ~cpu_to_le16(IEEE80211_TWT_REQTYPE_SETUP_CMD);
++	twt_agrt->req_type |=
++		le16_encode_bits(setup_cmd, IEEE80211_TWT_REQTYPE_SETUP_CMD);
++	twt->control &= IEEE80211_TWT_CONTROL_WAKE_DUR_UNIT |
++			IEEE80211_TWT_CONTROL_RX_DISABLED;
++}
++
++static void rtw89_ops_twt_teardown_request(struct ieee80211_hw *hw,
++					   struct ieee80211_sta *sta,
++					   u8 flowid)
++{
++	struct rtw89_sta *rtwsta = sta_to_rtwsta(sta);
++	struct rtw89_dev *rtwdev = hw->priv;
++	struct rtw89_sta_link *rtwsta_link;
++
++	lockdep_assert_wiphy(hw->wiphy);
++	rtw89_leave_ps_mode(rtwdev);
++
++	rtwsta_link = rtwsta->links[0];
++	if (rtwsta_link)
++		rtw89_core_twt_teardown_flow(rtwdev, rtwsta_link, flowid);
++}
++
+ const struct ieee80211_ops rtw89_ops = {
+ 	.tx			= rtw89_ops_tx,
+ 	.wake_tx_queue		= rtw89_ops_wake_tx_queue,
+@@ -2085,5 +2214,7 @@ const struct ieee80211_ops rtw89_ops = {
+ 	.set_rekey_data		= rtw89_set_rekey_data,
+ #endif
+ 	.rfkill_poll		= rtw89_ops_rfkill_poll,
++	.add_twt_setup		= rtw89_ops_add_twt_setup,
++	.twt_teardown_request	= rtw89_ops_twt_teardown_request,
+ };
+ EXPORT_SYMBOL(rtw89_ops);
+-- 
+2.43.0
+
