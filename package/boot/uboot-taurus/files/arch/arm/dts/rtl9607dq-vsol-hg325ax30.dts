@@ -67,12 +67,46 @@
 		regulator-name = "usb_vbus";
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
-		gpios = <&gpio3 4 GPIO_ACTIVE_HIGH>;
+		gpio = <&gpio3 4 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 	};
 };
 
+&mdio {
+	rtl8221b: ethernet-phy@7 {
+		reg = <7>;
+	};
+};
+
+&ni {
+	status = "okay";
+};
+
+&port0 {
+	label = "lan1";
+	status = "okay";
+};
+
+&port1 {
+	label = "lan2";
+	status = "okay";
+};
+
+&port2 {
+	label = "lan3";
+	status = "okay";
+};
+
+&port4 {
+	label = "lan4";
+	phy-mode = "2500base-x";
+	phy-handle = <&rtl8221b>;
+	status = "okay";
+};
+
 &qspi {
+	status = "okay";
+
 	flash@0 {
 		compatible = "spi-nand";
 		reg = <0>;
@@ -125,31 +159,7 @@
 	};
 };
 
-&mdio {
-	rtl8221b: ethernet-phy@7 {
-		reg = <7>;
-	};
-};
-
-&port0 {
-	label = "lan1";
-	status = "okay";
-};
-
-&port1 {
-	label = "lan2";
-	status = "okay";
-};
-
-&port2 {
-	label = "lan3";
-	status = "okay";
-};
-
-&port4 {
-	label = "lan4";
-	phy-mode = "2500base-x";
-	phy-handle = <&rtl8221b>;
+&uart0 {
 	status = "okay";
 };
 
