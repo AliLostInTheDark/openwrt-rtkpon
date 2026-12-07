@@ -168,6 +168,8 @@ static int cx_xmit(struct omci_device *odev, struct sk_buff *skb, u16 gem_port_i
 		return -ENOLINK;
 	if (skb->len < 4)
 		return -EMSGSIZE;
+	if (skb_linearize(skb))
+		return -ENOMEM;
 	/* The NI transmit path carries the fixed 48-byte baseline PDU only. */
 	if (skb->data[3] != CX_OMCI_BASELINE_ID)
 		return -EPROTONOSUPPORT;
@@ -241,6 +243,7 @@ static int cx_set_gem_rate(struct omci_device *odev, u16 gem, bool upstream,
 {
 	struct cx_bucket *b;
 	unsigned int i, free = CX_DATA_GEM_MAX;
+	u64 eff_burst;
 
 	spin_lock_bh(&cx_rate_lock);
 	for (i = 0; i < CX_DATA_GEM_MAX; i++) {
@@ -262,8 +265,9 @@ static int cx_set_gem_rate(struct omci_device *odev, u16 gem, bool upstream,
 	}
 	b = &cx_rate[i].b[upstream];
 	b->rate = rate;
-	b->burst = max_t(u64, burst ?: rate / 10, CX_BURST_MIN);
-	b->tokens = b->burst * NSEC_PER_SEC;
+	eff_burst = max_t(u64, burst ?: rate / 10, CX_BURST_MIN);
+	b->burst = eff_burst;
+	b->tokens = eff_burst * NSEC_PER_SEC;
 	b->stamp = ktime_get_ns();
 	if (!cx_rate[i].b[0].rate && !cx_rate[i].b[1].rate) {
 		cx_rate[i].used = false;
@@ -272,7 +276,7 @@ static int cx_set_gem_rate(struct omci_device *odev, u16 gem, bool upstream,
 	spin_unlock_bh(&cx_rate_lock);
 
 	dev_dbg(cx.dev, "GEM %u %s peak %u B/s burst %llu B\n", gem,
-		upstream ? "upstream" : "downstream", rate, b->burst);
+		upstream ? "upstream" : "downstream", rate, eff_burst);
 	return 0;
 }
 
@@ -287,7 +291,7 @@ static bool cx_police(u16 gem, bool upstream, unsigned int len)
 	if (!READ_ONCE(cx_rate_used))
 		return false;
 
-	spin_lock(&cx_rate_lock);
+	spin_lock_bh(&cx_rate_lock);
 	for (i = 0; i < CX_DATA_GEM_MAX; i++)
 		if (cx_rate[i].used && cx_rate[i].gem == gem)
 			break;
@@ -304,7 +308,7 @@ static bool cx_police(u16 gem, bool upstream, unsigned int len)
 		else
 			b->tokens -= (u64)len * NSEC_PER_SEC;
 	}
-	spin_unlock(&cx_rate_lock);
+	spin_unlock_bh(&cx_rate_lock);
 	return drop;
 }
 
@@ -371,7 +375,7 @@ static void cx_uni_autodetect(struct net_device *dev, u8 code)
 
 	/* auto/auto keeps the board's own advertisement (lan4's 2.5G setup) */
 	if (!code || !cx_uni_mode(code, &speed, &duplex) ||
-	    !dev->ethtool_ops->set_link_ksettings ||
+	    !dev->ethtool_ops || !dev->ethtool_ops->set_link_ksettings ||
 	    __ethtool_get_link_ksettings(dev, &ks))
 		return;
 
@@ -403,7 +407,8 @@ static void cx_uni_pause(struct net_device *dev, u16 quanta)
 {
 	struct ethtool_pauseparam p = { };
 
-	if (!dev->ethtool_ops->get_pauseparam || !dev->ethtool_ops->set_pauseparam)
+	if (!dev->ethtool_ops || !dev->ethtool_ops->get_pauseparam ||
+	    !dev->ethtool_ops->set_pauseparam)
 		return;
 	dev->ethtool_ops->get_pauseparam(dev, &p);
 	if (p.rx_pause == !!quanta && p.tx_pause == !!quanta)
@@ -719,9 +724,9 @@ static void cx_vlan_pop(struct sk_buff *skb)
 }
 
 /* The outer 802.1Q tag of an Ethernet frame at skb->data, or false. */
-static bool cx_vlan_tci(const struct sk_buff *skb, u16 *tci)
+static bool cx_vlan_tci(struct sk_buff *skb, u16 *tci)
 {
-	if (skb->len < ETH_HLEN + VLAN_HLEN ||
+	if (!pskb_may_pull(skb, ETH_HLEN + VLAN_HLEN) ||
 	    get_unaligned_be16(skb->data + 2 * ETH_ALEN) != ETH_P_8021Q)
 		return false;
 	*tci = get_unaligned_be16(skb->data + 2 * ETH_ALEN + 2);
@@ -746,7 +751,7 @@ int cx_us_service(struct sk_buff *skb)
 
 	tagged = cx_vlan_tci(skb, &tci);
 
-	spin_lock(&cx_svc_lock);
+	spin_lock_bh(&cx_svc_lock);
 	for (i = 0; i < cx_svc_end; i++) {
 		const struct cx_service *c = &cx_svc[i];
 
@@ -769,7 +774,7 @@ int cx_us_service(struct sk_buff *skb)
 	best = best ?: def;
 	if (best)
 		s = *best;
-	spin_unlock(&cx_svc_lock);
+	spin_unlock_bh(&cx_svc_lock);
 
 	if (!best)
 		return 0;
@@ -812,7 +817,7 @@ bool cx_ds_service(struct sk_buff *skb)
 	if (!cx_vlan_tci(skb, &tci))
 		return false;
 
-	spin_lock(&cx_svc_lock);
+	spin_lock_bh(&cx_svc_lock);
 	for (i = 0; i < cx_svc_end; i++)
 		if (cx_svc[i].used && cx_svc[i].vlan_valid &&
 		    cx_svc[i].mode != OMCI_UNI_VLAN_SAME &&
@@ -820,7 +825,7 @@ bool cx_ds_service(struct sk_buff *skb)
 			s = cx_svc[i];
 			break;
 		}
-	spin_unlock(&cx_svc_lock);
+	spin_unlock_bh(&cx_svc_lock);
 
 	if (!s.used)
 		return false;
@@ -1051,10 +1056,10 @@ void cx_detach(void *cookie)
 	if (!odev || cx.cookie != cookie)
 		return;
 	WRITE_ONCE(cx.odev, NULL);
-	cancel_work_sync(&cx.event_work);
-	cancel_work_sync(&cx.uni_work);
 	omci_device_stop(odev);
 	omci_device_unregister(odev);
+	cancel_work_sync(&cx.event_work);
+	cancel_work_sync(&cx.uni_work);
 	xpon_device_unregister(cx.xpon);
 	cx.xpon = NULL;
 }

@@ -19,6 +19,7 @@
 #include <linux/device.h>
 #include <linux/errno.h>
 #include <linux/kernel.h>
+#include <linux/mutex.h>
 #include <linux/seq_file.h>
 
 #include "cortina-i2c.h"
@@ -63,6 +64,8 @@
 #define BOSA_CAL_T4		0x200
 #define BOSA_CAL_T5		0x280
 #define BOSA_CAL_T6		0x300
+
+static DEFINE_MUTEX(bosa_lock);
 
 static int bosa_wr(struct device *dev, u8 reg, u8 val)
 {
@@ -175,28 +178,31 @@ int cg_bosa_init(struct device *dev, const u8 *cal)
 {
 	static bool programmed;
 	u8 id, tx, pon;
-	int ret;
+	int ret = 0;
 
+	mutex_lock(&bosa_lock);
 	if (programmed)
-		return 0;
+		goto out;
 
 	ret = cg_i2c_init(dev);
 	if (ret)
-		return ret;
+		goto out;
 
 	if (!cal) {
 		dev_err(dev, "BOSA: no calibration data - laser stays unprogrammed\n");
-		return -ENOENT;
+		ret = -ENOENT;
+		goto out;
 	}
 
 	/* the GN25L95 reports 0xAx in the high nibble of table 2 register 0xd1 */
 	ret = bosa_wr(dev, BOSA_REG_PAGE, BOSA_PAGE_DEVICE) ?:
 	      bosa_rd(dev, 0xd1, &id);
 	if (ret)
-		return ret;
+		goto out;
 	if ((id & 0xf0) != 0xa0) {
 		dev_err(dev, "BOSA: device id 0x%02x is not a GN25L95\n", id);
-		return -ENODEV;
+		ret = -ENODEV;
+		goto out;
 	}
 
 	ret = bosa_load_table(dev, BOSA_PAGE_BIAS_LUT, cal + BOSA_CAL_T4) ?:
@@ -213,7 +219,7 @@ int cg_bosa_init(struct device *dev, const u8 *cal)
 	      bosa_wr(dev, BOSA_T2_SAFE_MODE, BOSA_SAFE_MODE_START) ?:
 	      bosa_unlock(dev, cal);
 	if (ret)
-		return ret;
+		goto out;
 
 	tx = 0xff;
 	pon = 0xff;
@@ -224,7 +230,9 @@ int cg_bosa_init(struct device *dev, const u8 *cal)
 	if ((tx & BOSA_TX_SOFT_DIS) || pon)
 		dev_warn(dev, "BOSA: laser gate NOT open after init\n");
 	programmed = true;
-	return 0;
+out:
+	mutex_unlock(&bosa_lock);
+	return ret;
 }
 
 /*
@@ -242,14 +250,18 @@ int cg_bosa_dump(struct device *dev)
 	unsigned int p, r, i, rd_fail = 0;
 	int ret;
 
+	mutex_lock(&bosa_lock);
 	ret = cg_i2c_init(dev);
-	if (ret)
+	if (ret) {
+		mutex_unlock(&bosa_lock);
 		return ret;
+	}
 
 	ret = bosa_rd(dev, BOSA_REG_PAGE, &curpage);
 	if (ret) {
 		dev_err(dev, "BOSA dump: no ACK from 0x%02x (%d)\n",
 			BOSA_I2C_ADDR, ret);
+		mutex_unlock(&bosa_lock);
 		return ret;
 	}
 	dev_dbg(dev, "BOSADUMP start, curpage=0x%02x\n", curpage);
@@ -273,6 +285,7 @@ int cg_bosa_dump(struct device *dev)
 	}
 
 	bosa_wr(dev, BOSA_REG_PAGE, curpage);
+	mutex_unlock(&bosa_lock);
 	dev_dbg(dev, "BOSADUMP %s, rd_fail=%u (page restored to 0x%02x)\n",
 		ret ? "FAILED" : "done", rd_fail, curpage);
 	return ret;
@@ -342,19 +355,20 @@ int cg_bosa_eeprom_read(struct device *dev, u8 i2c_addr, u8 page,
 	if (!len || offset + len > 256)
 		return -EINVAL;
 
+	mutex_lock(&bosa_lock);
 	ret = cg_i2c_init(dev);
 	if (ret)
-		return ret;
+		goto out;
 
 	paged = (i2c_addr == BOSA_I2C_ADDR && offset + len > 0x80 && page != 0);
 	if (paged) {
 		ret = cg_i2c_read_byte(BOSA_I2C_ADDR, BOSA_REG_PAGE, &curpage);
 		if (ret)
-			return ret;
+			goto out;
 		if (curpage != page) {
 			ret = cg_i2c_write_byte(BOSA_I2C_ADDR, BOSA_REG_PAGE, page);
 			if (ret)
-				return ret;
+				goto out;
 		}
 	}
 
@@ -367,5 +381,7 @@ int cg_bosa_eeprom_read(struct device *dev, u8 i2c_addr, u8 page,
 	if (paged && curpage != page)
 		cg_i2c_write_byte(BOSA_I2C_ADDR, BOSA_REG_PAGE, curpage);
 
+out:
+	mutex_unlock(&bosa_lock);
 	return ret ?: len;
 }

@@ -7,6 +7,7 @@
 #define _NET_XPON_INTERNAL_H
 
 #include <linux/device.h>
+#include <linux/kref.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
 #include <linux/notifier.h>
@@ -16,6 +17,7 @@
 
 struct xpon_device {
 	struct list_head list;
+	struct kref ref;
 	struct device *parent;
 	struct device *class_dev;
 	struct net_device *netdev;

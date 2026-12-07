@@ -699,7 +699,6 @@ struct cortina_gpon {
 	void __iomem *pon;		/* ioremap of the whole PON window */
 	void __iomem *mac;		/* pon + CG_GPON_MAC_OFF, the GPON MAC block */
 	void __iomem *glb;		/* ioremap of the GLB reset/clock window */
-	void __iomem *gpio;		/* ioremap of the PER_GPIO window */
 	struct dentry *debugfs;
 	u8 wan_addr[ETH_ALEN];		/* pon0 MAC from the DT, zero if none */
 	u8 password[10];		/* registration password, all zero if none */
@@ -2851,15 +2850,17 @@ static irqreturn_t cg_dg_thread(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-static void cg_dg_setup(struct cortina_gpon *cg, struct platform_device *pdev)
+static int cg_dg_setup(struct cortina_gpon *cg, struct platform_device *pdev)
 {
 	int irq, ret;
 
 	cg->dg = devm_platform_ioremap_resource_byname(pdev, "dying-gasp");
 	irq = platform_get_irq_byname_optional(pdev, "dying-gasp");
+	if (irq == -EPROBE_DEFER)
+		return irq;
 	if (IS_ERR(cg->dg) || irq < 0) {
 		dev_dbg(cg->dev, "no dying gasp in device tree\n");
-		return;
+		return 0;
 	}
 
 	cg_dg_build(cg);
@@ -2867,13 +2868,14 @@ static void cg_dg_setup(struct cortina_gpon *cg, struct platform_device *pdev)
 					IRQF_ONESHOT, "dying-gasp", cg);
 	if (ret) {
 		dev_warn(cg->dev, "dying gasp IRQ %d: %d\n", irq, ret);
-		return;
+		return 0;
 	}
 	writel(CG_DG_CFG_VAL, cg->dg + CG_DG_CFG);
 	writel(1, cg->dg + CG_DG_INT);
 	writel(1, cg->dg + CG_DG_IE);
 	cg->dg_irq = irq;
 	dev_dbg(cg->dev, "dying gasp armed\n");
+	return 0;
 }
 
 /*
@@ -4063,6 +4065,8 @@ static ssize_t allow_tx_show(struct device *dev, struct device_attribute *attr,
 	return sysfs_emit(buf, "%d\n", cg->tx_allowed);
 }
 
+static DEFINE_MUTEX(cg_tx_allow_lock);
+
 static ssize_t allow_tx_store(struct device *dev, struct device_attribute *attr,
 			      const char *buf, size_t count)
 {
@@ -4075,18 +4079,26 @@ static ssize_t allow_tx_store(struct device *dev, struct device_attribute *attr,
 	ret = kstrtobool(buf, &on);
 	if (ret)
 		return ret;
-	if (on == cg->tx_allowed)
+
+	mutex_lock(&cg_tx_allow_lock);
+	if (on == cg->tx_allowed) {
+		mutex_unlock(&cg_tx_allow_lock);
 		return count;
-	if (!on)
+	}
+	if (!on) {
+		mutex_unlock(&cg_tx_allow_lock);
 		return -EOPNOTSUPP;
+	}
 	cg_tx_pins(cg, true);
 	msleep(10);
 	ret = cg_bosa_init(dev, cg->bosa_cal);
 	if (ret) {
 		cg_tx_pins(cg, false);
+		mutex_unlock(&cg_tx_allow_lock);
 		return ret;
 	}
 	cg->tx_allowed = true;
+	mutex_unlock(&cg_tx_allow_lock);
 	return count;
 }
 static DEVICE_ATTR_RW(allow_tx);
@@ -4380,11 +4392,15 @@ static int cg_cx_set_password(void *cookie, const u8 password[10])
 static int cg_cx_get_serial(void *cookie, u8 serial[8])
 {
 	struct cortina_gpon *cg = cookie;
+	int ret = 0;
 
+	mutex_lock(&cg->sn_lock);
 	if (!cg->sn_valid)
-		return -ENODATA;
-	memcpy(serial, cg->sn, 8);
-	return 0;
+		ret = -ENODATA;
+	else
+		memcpy(serial, cg->sn, 8);
+	mutex_unlock(&cg->sn_lock);
+	return ret;
 }
 
 static int cg_cx_state(void *cookie)
@@ -4652,17 +4668,23 @@ static int cg_read_factory_data(struct cortina_gpon *cg)
 	if (IS_ERR(buf))
 		return dev_err_probe(cg->dev, PTR_ERR(buf), "calibration cell\n");
 	if (buf) {
-		cg->bosa_cal = devm_kmemdup(cg->dev, buf, len, GFP_KERNEL);
-		kfree(buf);
-		if (!cg->bosa_cal)
-			return -ENOMEM;
 		if (len != CG_BOSA_CAL_SIZE) {
 			dev_err(cg->dev, "calibration cell is %zu bytes, want %d\n",
 				len, CG_BOSA_CAL_SIZE);
-			cg->bosa_cal = NULL;
+			kfree(buf);
+		} else {
+			cg->bosa_cal = devm_kmemdup(cg->dev, buf, len, GFP_KERNEL);
+			kfree(buf);
+			if (!cg->bosa_cal)
+				return -ENOMEM;
 		}
 	}
 	return 0;
+}
+
+static void cg_i2c_devm_exit(void *data)
+{
+	cg_i2c_exit();
 }
 
 static int cortina_gpon_probe(struct platform_device *pdev)
@@ -4690,8 +4712,13 @@ static int cortina_gpon_probe(struct platform_device *pdev)
 	ret = cg_i2c_init(dev);
 	if (ret == -EPROBE_DEFER)
 		return ret;
-	if (ret)
+	if (ret) {
 		dev_warn(dev, "no BOSA I2C bus: %d\n", ret);
+	} else {
+		ret = devm_add_action_or_reset(dev, cg_i2c_devm_exit, NULL);
+		if (ret)
+			return ret;
+	}
 
 	/*
 	 * The G.988 responder context is allocated up front so the OMCC-up path
@@ -4710,9 +4737,6 @@ static int cortina_gpon_probe(struct platform_device *pdev)
 	spin_lock_init(&cg->evt_lock);
 	cg->ds_fec = -1;
 	INIT_DELAYED_WORK(&cg->los_work, cg_los_work);
-	ret = cg_led_register(cg);
-	if (ret)
-		return ret;
 	cg->us_fec = -1;
 	cg->us_fec_jiffies = jiffies - CG_US_FEC_CACHE - 1;
 	mutex_init(&cg->fec_lock);
@@ -4747,11 +4771,14 @@ static int cortina_gpon_probe(struct platform_device *pdev)
 	}
 	cg->mac = cg->pon + CG_GPON_MAC_OFF;
 
+	ret = cg_led_register(cg);
+	if (ret)
+		return ret;
+
 	/*
 	 * Map the GLB reset/clock window and print the reset control registers.
 	 */
 	cg->glb = devm_ioremap(dev, CG_GLB_WINDOW_PHYS, CG_GLB_WINDOW_SIZE);
-	cg->gpio = devm_ioremap(dev, CG_PERGPIO_PHYS, CG_PERGPIO_SIZE);
 
 	cg->tx_disable = devm_gpiod_get_optional(dev, "tx-disable", GPIOD_OUT_HIGH);
 	if (IS_ERR(cg->tx_disable))
@@ -4786,7 +4813,11 @@ static int cortina_gpon_probe(struct platform_device *pdev)
 		 * the events of the first O1 -> O5 pass are serviced
 		 */
 		cg_intr_setup(cg, pdev);
-		cg_dg_setup(cg, pdev);
+		ret = cg_dg_setup(cg, pdev);
+		if (ret) {
+			cg_intr_teardown(cg);
+			return ret;
+		}
 	} else {
 		dev_warn(dev, "failed to map GLB window 0x%llx\n",
 			 (unsigned long long)CG_GLB_WINDOW_PHYS);
@@ -4859,7 +4890,6 @@ static void cortina_gpon_remove(struct platform_device *pdev)
 	cx_detach(cg);
 	cortina_epon_destroy(cg->epon);
 	cg->epon = NULL;
-	cg_i2c_exit();
 	cancel_delayed_work_sync(&cg->veip_avc_work);
 	cancel_delayed_work_sync(&cg->optic_log_work);
 	cancel_delayed_work_sync(&cg->coldstart_work);
