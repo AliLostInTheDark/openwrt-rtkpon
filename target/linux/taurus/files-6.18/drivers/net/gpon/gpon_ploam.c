@@ -19,6 +19,7 @@
 #define GPON_PLOAM_SN_REOFFER_TICKS	50	/* ~twice a second at O3 */
 #define GPON_PLOAM_HEALTHY_O5_TICKS	500	/* ~5 s = a healthy provision */
 #define GPON_PLOAM_RERANGE_LOG_MS	2000	/* flap damping on the summary */
+#define GPON_PLOAM_FRAMES_PER_TICK	80u	/* 10 ms / 125 us */
 
 /* Preamble and delimiter defaults until the OLT sends its own. */
 #define GPON_PLOAM_BOH_PTN_DEFAULT	0xaa
@@ -280,6 +281,8 @@ static void set_state(struct gpon_ploam *o, enum gpon_ostate st, u32 now_ms)
 	} else if (st < GPON_O5_OPERATION && prev >= GPON_O5_OPERATION) {
 		o->rerange_start_ms = now_ms ? now_ms : 1;  /* outage timer starts */
 		o->o5_entry_tick = 0;
+		o->ber_interval_frames = 0;
+		o->ber_interval_ticks = 0;
 		/* Let the shell re-arm whatever it gates on O5. */
 		o->ops->on_below_o5(o->sh);
 	}
@@ -611,12 +614,24 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 
 	case PLM_DS_BER_INTERVAL:
 		/*
-		 * BER_interval requires an Acknowledge. Remote_Error_Indication
-		 * reporting is not implemented. Broadcast is accepted.
+		 * BER_interval (G.984.3 9.2.3.19): requires an Acknowledge and
+		 * arms periodic upstream Remote_Error_Indication (REI) reports.
+		 * Broadcast is accepted.
 		 */
 		if (onu_id == o->onu_id || onu_id == 0xff) {
+			u32 interval = ((u32)m[2] << 24) | ((u32)m[3] << 16) |
+				       ((u32)m[4] << 8) | (u32)m[5];
+
 			send_ack(o, m);
 			ev(o, GPON_PLOAM_EV_ACK, type, 0);
+			o->ber_interval_frames = interval;
+			o->ber_interval_ticks = interval ?
+				((interval + GPON_PLOAM_FRAMES_PER_TICK - 1u) /
+				 GPON_PLOAM_FRAMES_PER_TICK) : 0;
+			o->ber_last_tick = o->ticks;
+			o->ber_last_bip = o->ops->get_bip_errors ?
+				o->ops->get_bip_errors(o->sh) : 0;
+			ev(o, GPON_PLOAM_EV_BER_INTERVAL, interval, 0);
 		}
 		break;
 
@@ -803,6 +818,41 @@ int gpon_ploam_poll_keepalive(struct gpon_ploam *o, u32 now_ms)
 
 		build_nomsg(nomsg);
 		ploam_tx(o, PLM_US_QUEUE_NOMSG, nomsg);
+	}
+	return (int)(o->tx_total - tx0);
+}
+
+/*
+ * Emit upstream Remote_Error_Indication (G.984.3 9.2.4.8) once per configured
+ * BER_interval while in O5 and the shell provides monotonic DS BIP-8 totals.
+ */
+int gpon_ploam_poll_rei(struct gpon_ploam *o, u32 now_ms)
+{
+	u32 tx0 = o->tx_total;
+
+	(void)now_ms;
+	if (o->state == GPON_O5_OPERATION && o->onu_id != 0xff &&
+	    o->ber_interval_ticks && o->ops->get_bip_errors &&
+	    (u32)(o->ticks - o->ber_last_tick) >= o->ber_interval_ticks) {
+		u32 cur = o->ops->get_bip_errors(o->sh);
+		u32 delta = cur - o->ber_last_bip;
+		u8 rei[GPON_PLOAM_US_LEN] = { 0 };
+
+		o->ber_last_bip = cur;
+		o->ber_last_tick = o->ticks;
+
+		rei[0] = o->onu_id;
+		rei[1] = PLM_US_REI;
+		rei[2] = (u8)(delta >> 24);
+		rei[3] = (u8)(delta >> 16);
+		rei[4] = (u8)(delta >> 8);
+		rei[5] = (u8)delta;
+		rei[6] = o->rei_seq & 0x0fu;
+
+		ploam_tx(o, PLM_US_QUEUE_URG, rei);
+		o->rei_tx++;
+		ev(o, GPON_PLOAM_EV_REI, delta, o->rei_seq & 0x0fu);
+		o->rei_seq = (u8)((o->rei_seq + 1u) & 0x0fu);
 	}
 	return (int)(o->tx_total - tx0);
 }
