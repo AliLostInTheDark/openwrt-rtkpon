@@ -45,20 +45,27 @@ function lastLog() {
 	});
 }
 
+function capturedLog() {
+	return L.resolveDefault(fs.read('/tmp/cwmp/captured.log'), '');
+}
+
 return view.extend({
 	load() {
-		return Promise.all([ L.resolveDefault(callStatus(), {}), lastLog() ]);
+		return Promise.all([ L.resolveDefault(callStatus(), {}), lastLog(), capturedLog() ]);
 	},
 
-	render([ st, log ]) {
+	render([ st, log, captured ]) {
 		let m, s, o;
 
 		const status = E('div', {}, statusTable(st));
+		const capturedView = E('pre', { 'style': 'max-height:24em;overflow:auto;white-space:pre-wrap' },
+			[ captured || _('No ACS writes or actions captured yet.') ]);
 		const logView = E('pre', { 'style': 'max-height:30em;overflow:auto;white-space:pre-wrap' },
 			[ log || _('No session yet.') ]);
 
-		poll.add(() => Promise.all([ L.resolveDefault(callStatus(), {}), lastLog() ]).then(([ st, log ]) => {
+		poll.add(() => Promise.all([ L.resolveDefault(callStatus(), {}), lastLog(), capturedLog() ]).then(([ st, log, captured ]) => {
 			status.replaceChildren(statusTable(st));
+			capturedView.textContent = captured || _('No ACS writes or actions captured yet.');
 			logView.textContent = log || _('No session yet.');
 		}), 5);
 
@@ -239,6 +246,12 @@ return view.extend({
 				])
 			]),
 			mapEl,
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Captured ACS data')),
+				E('p', { 'class': 'cbi-section-descr' },
+					_('Parameters, objects, downloads and actions the ACS sent (from <code>/tmp/cwmp/captured.log</code>). Nothing is written to the system; secrets are hidden.')),
+				capturedView
+			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Last session')),
 				E('p', { 'class': 'cbi-section-descr' },

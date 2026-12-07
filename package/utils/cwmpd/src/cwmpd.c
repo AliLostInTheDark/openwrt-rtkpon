@@ -93,6 +93,7 @@ static struct {
 	unsigned int tc_fault;
 	char tc_start[32], tc_complete[32];
 	struct uloop_process fetch;
+	struct uloop_timeout dl_timer;
 	struct uloop_timeout sched_timer;
 	char sched_key[33];
 	unsigned int add_last;		/* the last AddObject instance handed out */
@@ -259,11 +260,11 @@ static void config_load(void)
 		const char *skmin = model_get(&mock, DM_PARAM("ManagementServer.STUNMinimumKeepAlivePeriod"));
 		const char *skmax = model_get(&mock, DM_PARAM("ManagementServer.STUNMaximumKeepAlivePeriod"));
 
-		if (sp && *sp && !uci_lookup_option_string(ctx, main_sec, "stun_port"))
+		if (sp && *sp && (!main_sec || !uci_lookup_option_string(ctx, main_sec, "stun_port")))
 			cfg.stun_port = strtoul(sp, NULL, 10);
-		if (skmin && *skmin && !uci_lookup_option_string(ctx, main_sec, "stun_min_keepalive"))
+		if (skmin && *skmin && (!main_sec || !uci_lookup_option_string(ctx, main_sec, "stun_min_keepalive")))
 			cfg.stun_min_keepalive = strtoul(skmin, NULL, 10);
-		if (skmax && *skmax && !uci_lookup_option_string(ctx, main_sec, "stun_max_keepalive"))
+		if (skmax && *skmax && (!main_sec || !uci_lookup_option_string(ctx, main_sec, "stun_max_keepalive")))
 			cfg.stun_max_keepalive = strtoul(skmax, NULL, 10);
 	}
 	{
@@ -466,12 +467,19 @@ static void log_xml(const char *dir, const char *xml, size_t len)
 		if (!value || !close || close >= end)
 			break;
 		for (i = 0; i < sizeof(secret) / sizeof(secret[0]) && !hide; i++) {
+			size_t slen = strlen(secret[i]);
 			const char *q;
 
-			for (q = name; q < value - strlen(secret[i]) && !hide; q++)
-				hide = !strncasecmp(q, secret[i], strlen(secret[i]));
+			for (q = name; q < value && (size_t)(value - q) >= slen && !hide; q++)
+				hide = !strncasecmp(q, secret[i], slen);
 		}
-		value = strchr(value, '>') + 1;
+		{
+			const char *gt = strchr(value, '>');
+
+			if (!gt || gt >= close)
+				break;
+			value = gt + 1;
+		}
 		fwrite(p, 1, value - p, s.log);
 		fputs(hide ? "(masked)" : "", s.log);
 		if (!hide)
@@ -995,6 +1003,11 @@ static void reply_rpc(const struct soap_request *req)
 		soap_empty_response(&s.out, req, "FactoryResetResponse", NULL);
 	} else if (!strcmp(req->rpc, "Download")) {
 		capture_write(req);
+		if (strncasecmp(req->url, "http://", 7) &&
+		    strncasecmp(req->url, "https://", 8)) {
+			soap_fault(&s.out, req, 9013, "Unsupported protocol for file transfer");
+			goto out;
+		}
 		if (act.download || act.tc_pending) {
 			soap_fault(&s.out, req, 9004, "Resources exceeded");
 			goto out;
@@ -1154,8 +1167,14 @@ static void cb_header_done(struct uclient *cl)
 	blobmsg_for_each_attr(cur, cl->meta, rem) {
 		const char *v = blobmsg_get_string(cur);
 
-		if (!strcasecmp(blobmsg_name(cur), "set-cookie") && v)
-			snprintf(s.cookie, sizeof(s.cookie), "%.*s", (int)strcspn(v, ";"), v);
+		if (!strcasecmp(blobmsg_name(cur), "set-cookie") && v) {
+			size_t clen = strcspn(v, ";");
+			size_t have = strlen(s.cookie);
+
+			if (have + (have ? 2 : 0) + clen < sizeof(s.cookie))
+				snprintf(s.cookie + have, sizeof(s.cookie) - have,
+					 "%s%.*s", have ? "; " : "", (int)clen, v);
+		}
 	}
 }
 
@@ -1318,9 +1337,9 @@ static void fetch_done(struct uloop_process *p, int ret)
 static void fetch_start(void)
 {
 	static const char script[] =
-		"set -o pipefail; mkdir -p \"$DIR\" && rm -f \"$DIR\"/* && "
+		"umask 077; mkdir -p \"$DIR\" && rm -f \"$DIR\"/* && "
 		"uclient-fetch -q -T 60 $INSECURE ${U:+--user=\"$U\"} ${P:+--password=\"$P\"} "
-		"-O - \"$URL\" | head -c \"$MAX\" > \"$DIR/file\"";
+		"-O - -- \"$URL\" | head -c \"$MAX\" > \"$DIR/file\"";
 	char max[24];
 	pid_t pid;
 
@@ -1361,6 +1380,12 @@ static void fetch_start(void)
 	uloop_process_add(&act.fetch);
 }
 
+static void dl_timer_cb(struct uloop_timeout *t)
+{
+	if (act.download && !act.fetch.pending)
+		fetch_start();
+}
+
 /* What the ACS asked for in the session that just ended. */
 static void run_actions(void)
 {
@@ -1371,8 +1396,16 @@ static void run_actions(void)
 		act.reboot = false;
 		mock_reboot(act.reboot_key);
 	}
-	if (act.download && !act.fetch.pending)
-		fetch_start();
+	if (act.download && !act.fetch.pending && !act.dl_timer.pending) {
+		if (act.dl.delay) {
+			unsigned long long ms = (unsigned long long)act.dl.delay * 1000;
+
+			act.dl_timer.cb = dl_timer_cb;
+			uloop_timeout_set(&act.dl_timer, ms > INT_MAX ? INT_MAX : (int)ms);
+		} else {
+			fetch_start();
+		}
+	}
 }
 
 static void session_end(bool ok, const char *result)
@@ -1547,9 +1580,9 @@ static int ubus_status(struct ubus_context *ctx, struct ubus_object *obj,
 	blobmsg_add_u64(&reply, "last_end", s.last_end);
 	blobmsg_add_u32(&reply, "retries", s.retries);
 	blobmsg_add_string(&reply, "connection_request_url",
-			   model_get(&model, DM_PARAM("ManagementServer.ConnectionRequestURL")));
+			   model_get(&model, DM_PARAM("ManagementServer.ConnectionRequestURL")) ?: "");
 	blobmsg_add_string(&reply, "udp_connection_request_address",
-			   model_get(&model, DM_PARAM("ManagementServer.UDPConnectionRequestAddress")));
+			   model_get(&model, DM_PARAM("ManagementServer.UDPConnectionRequestAddress")) ?: "");
 	return ubus_send_reply(ctx, req, reply.head);
 }
 
@@ -1576,6 +1609,8 @@ static int ubus_reload(struct ubus_context *ctx, struct ubus_object *obj,
 		       struct blob_attr *msg)
 {
 	config_load();
+	if (ssl_ctx && ssl_ops)
+		ssl_ops->context_set_require_validation(ssl_ctx, cfg.verify_cert);
 	crreq_stop();
 	if (cfg.cr_enabled)
 		crreq_start();
@@ -1649,6 +1684,7 @@ int main(int argc, char **argv)
 	cwmp_session_request("1 BOOT");
 
 	uloop_run();
+	uloop_timeout_cancel(&act.dl_timer);
 	uloop_timeout_cancel(&act.sched_timer);
 	stun_stop();
 	crreq_stop();
