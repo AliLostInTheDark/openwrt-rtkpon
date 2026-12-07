@@ -152,6 +152,7 @@ struct cortina_pcie {
 	struct regmap *glb;
 	struct gpio_desc *perst;
 	struct irq_domain *intx_domain;
+	raw_spinlock_t int_lock;
 	phys_addr_t dbi_start;
 	phys_addr_t dbi_end;
 	phys_addr_t iatu_start;
@@ -172,6 +173,15 @@ static void cortina_glue_writel(struct cortina_pcie *cp, u32 val, u32 reg)
 static void cortina_glue_rmw(struct cortina_pcie *cp, u32 reg, u32 clr, u32 set)
 {
 	cortina_glue_writel(cp, (cortina_glue_readl(cp, reg) & ~clr) | set, reg);
+}
+
+static void cortina_glue_int_en_rmw(struct cortina_pcie *cp, u32 clr, u32 set)
+{
+	unsigned long flags;
+
+	raw_spin_lock_irqsave(&cp->int_lock, flags);
+	cortina_glue_rmw(cp, CA_PCIE_GLBL_INT_EN0, clr, set);
+	raw_spin_unlock_irqrestore(&cp->int_lock, flags);
 }
 
 static void cortina_pcie_serdes_init(struct cortina_pcie *cp)
@@ -419,12 +429,12 @@ static int cortina_pcie_msi_init(struct dw_pcie_rp *pp)
 	dw_pcie_writel_dbi(pci, PCIE_MSI_ADDR_LO, lower_32_bits(pp->msi_data));
 	dw_pcie_writel_dbi(pci, PCIE_MSI_ADDR_HI, upper_32_bits(pp->msi_data));
 
-	cortina_glue_rmw(cp, CA_PCIE_GLBL_INT_EN0, 0, CA_INT_MSI);
+	cortina_glue_int_en_rmw(cp, 0, CA_INT_MSI);
 
 	return 0;
 
 err_remove_domain:
-	irq_domain_remove(pp->irq_domain);
+	dw_pcie_free_msi(pp);
 	return ret;
 }
 
@@ -432,14 +442,14 @@ static void cortina_pcie_intx_mask(struct irq_data *d)
 {
 	struct cortina_pcie *cp = irq_data_get_irq_chip_data(d);
 
-	cortina_glue_rmw(cp, CA_PCIE_GLBL_INT_EN0, CA_INT_INTA << (2 * d->hwirq), 0);
+	cortina_glue_int_en_rmw(cp, CA_INT_INTA << (2 * d->hwirq), 0);
 }
 
 static void cortina_pcie_intx_unmask(struct irq_data *d)
 {
 	struct cortina_pcie *cp = irq_data_get_irq_chip_data(d);
 
-	cortina_glue_rmw(cp, CA_PCIE_GLBL_INT_EN0, 0, CA_INT_INTA << (2 * d->hwirq));
+	cortina_glue_int_en_rmw(cp, 0, CA_INT_INTA << (2 * d->hwirq));
 }
 
 static struct irq_chip cortina_pcie_intx_chip = {
@@ -499,8 +509,8 @@ static irqreturn_t cortina_pcie_irq_handler(int irq, void *arg)
 			generic_handle_domain_irq(cp->intx_domain, i);
 
 	if (val & CA_INT_LINK_DOWN) {
-		dev_err(cp->pci.dev, "link down, LTSSM 0x%x\n",
-			cortina_pcie_get_ltssm(&cp->pci));
+		dev_err_ratelimited(cp->pci.dev, "link down, LTSSM 0x%x\n",
+				    cortina_pcie_get_ltssm(&cp->pci));
 		cortina_glue_writel(cp, CA_CORE_LINK_DOWN_RST, CA_PCIE_CORE_CONFIG);
 	}
 
@@ -526,17 +536,24 @@ static int cortina_pcie_host_init(struct dw_pcie_rp *pp)
 		return ret;
 
 	irq = platform_get_irq(pdev, 0);
-	if (irq < 0)
-		return irq;
+	if (irq < 0) {
+		ret = irq;
+		goto err_intx;
+	}
 
 	ret = devm_request_irq(pci->dev, irq, cortina_pcie_irq_handler,
 			       IRQF_SHARED, dev_name(pci->dev), cp);
 	if (ret)
-		return ret;
+		goto err_intx;
 
-	cortina_glue_rmw(cp, CA_PCIE_GLBL_INT_EN0, 0, CA_INT_MISC_ALL);
+	cortina_glue_int_en_rmw(cp, 0, CA_INT_MISC_ALL);
 
 	return 0;
+
+err_intx:
+	irq_domain_remove(cp->intx_domain);
+	cp->intx_domain = NULL;
+	return ret;
 }
 
 static const struct dw_pcie_host_ops cortina_pcie_host_ops = {
@@ -553,11 +570,11 @@ static int cortina_pcie_parse_dt(struct platform_device *pdev,
 	struct resource *res;
 	int domain;
 
-	cp->glue = devm_platform_ioremap_resource_byname(pdev, "glbl_regs");
+	cp->glue = devm_platform_ioremap_resource_byname(pdev, "glbl-regs");
 	if (IS_ERR(cp->glue))
 		return PTR_ERR(cp->glue);
 
-	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "rc_dbi");
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "dbi");
 	pci->dbi_base = devm_ioremap_resource(dev, res);
 	if (IS_ERR(pci->dbi_base))
 		return PTR_ERR(pci->dbi_base);
@@ -573,7 +590,7 @@ static int cortina_pcie_parse_dt(struct platform_device *pdev,
 	pci->atu_size = resource_size(res);
 	cp->iatu_start = res->start;
 
-	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "serdes_phy");
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "serdes-phy");
 	cp->serdes = devm_ioremap_resource(dev, res);
 	if (IS_ERR(cp->serdes))
 		return PTR_ERR(cp->serdes);
@@ -606,6 +623,7 @@ static int cortina_pcie_probe(struct platform_device *pdev)
 	if (!cp)
 		return -ENOMEM;
 
+	raw_spin_lock_init(&cp->int_lock);
 	cp->pci.dev = &pdev->dev;
 	cp->pci.ops = &cortina_dw_pcie_ops;
 	cp->pci.pp.ops = &cortina_pcie_host_ops;
@@ -620,6 +638,14 @@ static int cortina_pcie_probe(struct platform_device *pdev)
 	return dw_pcie_host_init(&cp->pci.pp);
 }
 
+/* a warm reset leaves the endpoints running: hand the bootloader reset ones */
+static void cortina_pcie_shutdown(struct platform_device *pdev)
+{
+	struct cortina_pcie *cp = platform_get_drvdata(pdev);
+
+	gpiod_set_value_cansleep(cp->perst, 1);
+}
+
 static const struct of_device_id cortina_pcie_of_match[] = {
 	{ .compatible = "realtek,rtl9607dq-pcie" },
 	{ }
@@ -627,7 +653,8 @@ static const struct of_device_id cortina_pcie_of_match[] = {
 MODULE_DEVICE_TABLE(of, cortina_pcie_of_match);
 
 static struct platform_driver cortina_pcie_driver = {
-	.probe	= cortina_pcie_probe,
+	.probe		= cortina_pcie_probe,
+	.shutdown	= cortina_pcie_shutdown,
 	.driver = {
 		.name			= "cortina-pcie",
 		.of_match_table		= cortina_pcie_of_match,

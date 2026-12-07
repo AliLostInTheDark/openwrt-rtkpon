@@ -151,7 +151,7 @@ static irqreturn_t cortina_uart_isr(int irq, void *dev_id)
 	if (readl(port->membase + UINT_EN) & UINT_TX_EMPTY)
 		cortina_uart_tx_chars(port);
 
-	uart_port_unlock(port);
+	uart_unlock_and_check_sysrq(port);
 
 	return IRQ_HANDLED;
 }
@@ -357,7 +357,7 @@ static int __init cortina_uart_earlycon_setup(struct earlycon_device *device,
 
 	return 0;
 }
-OF_EARLYCON_DECLARE(cortina, "cortina,serial", cortina_uart_earlycon_setup);
+OF_EARLYCON_DECLARE(rtl9607dq, "realtek,rtl9607dq-uart", cortina_uart_earlycon_setup);
 
 #endif /* CONFIG_SERIAL_EARLYCON */
 
@@ -374,17 +374,18 @@ static struct uart_driver cortina_uart_driver = {
 static int cortina_uart_probe(struct platform_device *pdev)
 {
 	struct uart_port *port = &cortina_uart_port;
+	void __iomem *membase;
 	struct resource *res;
 	unsigned long rate;
 	struct clk *clk;
-	int irq;
+	int irq, ret;
 
 	if (port->dev)
 		return -EBUSY;	/* single port */
 
-	port->membase = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
-	if (IS_ERR(port->membase))
-		return PTR_ERR(port->membase);
+	membase = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
+	if (IS_ERR(membase))
+		return PTR_ERR(membase);
 
 	irq = platform_get_irq(pdev, 0);
 	if (irq < 0)
@@ -396,6 +397,7 @@ static int cortina_uart_probe(struct platform_device *pdev)
 				     "failed to get clock\n");
 	rate = clk_get_rate(clk);
 
+	port->membase	= membase;
 	port->dev	= &pdev->dev;
 	port->mapbase	= res->start;
 	port->mapsize	= resource_size(res);
@@ -411,7 +413,14 @@ static int cortina_uart_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, port);
 
-	return uart_add_one_port(&cortina_uart_driver, port);
+	ret = uart_add_one_port(&cortina_uart_driver, port);
+	if (ret) {
+		port->dev = NULL;
+		port->membase = NULL;
+		return ret;
+	}
+
+	return 0;
 }
 
 static void cortina_uart_remove(struct platform_device *pdev)
@@ -424,7 +433,7 @@ static void cortina_uart_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id cortina_uart_of_match[] = {
-	{ .compatible = "cortina,serial" },
+	{ .compatible = "realtek,rtl9607dq-uart" },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, cortina_uart_of_match);

@@ -161,6 +161,8 @@ static int rtl9607dq_i2c_probe(struct platform_device *pdev)
 	struct rtl9607dq_i2c *i2c;
 	struct i2c_timings t;
 	struct clk *clk;
+	unsigned long rate;
+	u32 prer;
 
 	i2c = devm_kzalloc(dev, sizeof(*i2c), GFP_KERNEL);
 	if (!i2c)
@@ -177,7 +179,13 @@ static int rtl9607dq_i2c_probe(struct platform_device *pdev)
 	i2c_parse_fw_timings(dev, &t, true);
 	if (!t.bus_freq_hz || t.bus_freq_hz > I2C_MAX_FAST_MODE_FREQ)
 		return dev_err_probe(dev, -EINVAL, "unsupported bus frequency\n");
-	i2c->prer = DIV_ROUND_UP(clk_get_rate(clk), 5 * t.bus_freq_hz) - 1;
+	rate = clk_get_rate(clk);
+	if (!rate)
+		return dev_err_probe(dev, -EINVAL, "zero clock rate\n");
+	prer = DIV_ROUND_UP(rate, 5 * t.bus_freq_hz) - 1;
+	if (prer > FIELD_MAX(BIW_CFG_PRER))
+		return dev_err_probe(dev, -EINVAL, "bus frequency too low\n");
+	i2c->prer = prer;
 
 	rtl9607dq_i2c_hw_init(i2c);
 

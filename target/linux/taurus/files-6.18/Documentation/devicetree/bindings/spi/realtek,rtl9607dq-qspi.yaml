@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
 %YAML 1.2
 ---
-$id: http://devicetree.org/schemas/spi/cortina,ca-qspi.yaml#
+$id: http://devicetree.org/schemas/spi/realtek,rtl9607dq-qspi.yaml#
 $schema: http://devicetree.org/meta-schemas/core.yaml#
 
-title: Cortina Access quad SPI flash controller
+title: Realtek RTL9607DQ quad SPI flash controller
 
 maintainers:
   - Ifran Ali <khanu.i.i.k.2000@gmail.com>
 
 description:
-  The serial flash controller of Cortina Access CA77xx / Realtek RTL9607DQ
+  The serial flash controller of the Realtek RTL9607DQ (Cortina Access CA77xx based)
   SoCs, used here with one SPI-NAND chip.
 
 allOf:
@@ -18,18 +18,14 @@ allOf:
 
 properties:
   compatible:
-    const: cortina,ca-qspi
+    const: realtek,rtl9607dq-qspi
 
   reg:
     maxItems: 1
 
-  reg-names:
-    const: qspi-base
-
 required:
   - compatible
   - reg
-  - reg-names
 
 unevaluatedProperties: false
 
@@ -40,9 +36,8 @@ examples:
         #size-cells = <2>;
 
         spi@4f4324000 {
-            compatible = "cortina,ca-qspi";
+            compatible = "realtek,rtl9607dq-qspi";
             reg = <0x4 0xf4324000 0x0 0x50>;
-            reg-names = "qspi-base";
             #address-cells = <1>;
             #size-cells = <0>;
 

@@ -31,11 +31,11 @@ properties:
 
   reg-names:
     items:
-      - const: glbl_regs
-      - const: rc_dbi
+      - const: glbl-regs
+      - const: dbi
       - const: config
       - const: iatu
-      - const: serdes_phy
+      - const: serdes-phy
 
   interrupts:
     minItems: 1
@@ -106,7 +106,7 @@ examples:
                   <0x0 0xa0001000 0x0 0x2000>,
                   <0x0 0xa0300000 0x0 0x100000>,
                   <0x0 0xf4333000 0x0 0x2000>;
-            reg-names = "glbl_regs", "rc_dbi", "config", "iatu", "serdes_phy";
+            reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy";
             realtek,glb = <&glb>;
             #address-cells = <3>;
             #size-cells = <2>;
