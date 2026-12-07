@@ -3,6 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=dxs-firmware
+PKG_VERSION:=2.1.3
 PKG_RELEASE:=1
 
 PKG_LICENSE:=Proprietary

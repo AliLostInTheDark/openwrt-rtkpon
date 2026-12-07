@@ -25,7 +25,7 @@ start_service() {
 	procd_close_instance
 }
 
-stop_service() {
+service_stopped() {
 	local led
 
 	led="$(led_get)" || return 0
