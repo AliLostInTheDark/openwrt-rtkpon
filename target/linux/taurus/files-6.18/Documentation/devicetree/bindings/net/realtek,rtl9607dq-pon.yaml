@@ -18,10 +18,30 @@ properties:
     const: realtek,rtl9607dq-pon
 
   reg:
-    maxItems: 1
+    minItems: 1
+    items:
+      - description: PON MAC registers
+      - description: Dying-gasp control registers
+
+  reg-names:
+    minItems: 1
+    items:
+      - const: pon
+      - const: dying-gasp
 
   interrupts:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
+
+  interrupt-names:
+    minItems: 1
+    items:
+      - const: pon
+      - const: dying-gasp
+
+  i2c-bus:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: I2C bus connected to the BOSA optical transceiver.
 
   nvmem-cells:
     minItems: 1

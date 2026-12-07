@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/nvmem/realtek,rtl9607dq-otp.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Realtek RTL9607DQ OTP NVMEM provider
+
+maintainers:
+  - Ifran Ali <khanu.i.i.k.2000@gmail.com>
+
+description:
+  Read-only non-secure OTP window on the Realtek RTL9607DQ SoC, accessed via
+  the BL31 SiP runtime service.
+
+allOf:
+  - $ref: nvmem.yaml#
+
+properties:
+  compatible:
+    const: realtek,rtl9607dq-otp
+
+required:
+  - compatible
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    efuse {
+        compatible = "realtek,rtl9607dq-otp";
+    };
