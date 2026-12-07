@@ -52,7 +52,8 @@ endef
 # memory from it: round the image up to 8 bytes before the FIP's certificates
 # hash it.
 # BL33 is stored gzip-compressed; BL2, or BL31 behind the vendor BL2, unpacks
-# it. The FIP goes into both 768 KiB FIP slots (fip0, fip1) at its full size.
+# it. Pad the FIP to a 2 KiB NAND page boundary rather than the full 768 KiB
+# slot so bad blocks in fip0/fip1 do not cause mtd write to run out of space.
 define Build/Compile
 	$(call Build/Compile/Trusted-Firmware-A)
 	cp $(PKG_BUILD_DIR)/build/$(PLAT)/release/bl2.bin $(PKG_BUILD_DIR)/bl2-padded.bin
@@ -76,7 +77,7 @@ define Build/Compile
 		BL31=$(PKG_BUILD_DIR)/build/$(PLAT)/release/bl31.bin \
 		BL33=$(PKG_BUILD_DIR)/bl33.bin.gz \
 		fip
-	truncate -s 786432 $(PKG_BUILD_DIR)/build/$(PLAT)/release/fip.bin
+	truncate -s %2048 $(PKG_BUILD_DIR)/build/$(PLAT)/release/fip.bin
 endef
 
 define Package/trusted-firmware-a/install
