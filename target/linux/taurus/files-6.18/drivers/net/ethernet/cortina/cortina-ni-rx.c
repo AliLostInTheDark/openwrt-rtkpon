@@ -1717,13 +1717,6 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_L2FE_PLE_CTL));
 }
 
-/*
- * Program REDIR_LDPID[@idx] -> @dest_ldpid.  Indirect: DATA = target, then
- * ACCESS = GO|WR|idx, poll GO clear.
- */
-static void cortina_ni_rx_redir_ldpid_set(struct cortina_ni *ni, u8 idx,
-					  u8 dest_ldpid);
-
 /* stock L2FE PDPID_MAP: ldpid -> physical dest port */
 static const struct { u8 ldpid, pdpid; } cortina_ni_rx_pdpid_map[] = {
 	/*
@@ -1845,69 +1838,6 @@ static void cortina_ni_rx_arb_deepq_init(struct cortina_ni *ni)
 		"arb-deepq: base LAN->CPU: PDPID_MAP[0x32]{dbuf0}=0x%x {dbuf1}=0x%x arb_ctrl=0x%08x (want both 0x%x=CPU)\n",
 		d0, d1, readl(ni_base(ni) + CA_NI_L2FE_ARB_CTRL),
 		CA_NI_RX_CPU_PDPID);
-}
-
-/*
- * Clear CAPSRAM_TZCONTROL (all segments non-secure), as stock U-Boot does
- * before ca_init.  A non-secure access to a secure CapSRAM segment, which backs
- * the NI MCE index table and the L2FE ARB indirect tables, raises an SError or
- * stalls the indirect GO.  The readback shows whether the write took.
- */
-static void __maybe_unused cortina_ni_rx_capsram_desecure(struct cortina_ni *ni)
-{
-	void __iomem *cap;
-	u32 before, after;
-
-	dev_dbg(ni->dev, "CAPSRAM 1: ioremap TZCONTROL @0x%llx\n",
-		(unsigned long long)CA_NI_CAPSRAM_PHYS);
-	cap = ioremap(CA_NI_CAPSRAM_PHYS, 0x10);
-	if (!cap) {
-		dev_err(ni->dev, "capsram: ioremap failed\n");
-		return;
-	}
-
-	dev_dbg(ni->dev, "CAPSRAM 2: read TZCONTROL\n");
-	before = readl(cap + CA_NI_CAPSRAM_TZCONTROL);
-
-	dev_dbg(ni->dev, "CAPSRAM 3: TZCONTROL=0x%08x, writing 0 (all NS)\n",
-		before);
-	writel(0, cap + CA_NI_CAPSRAM_TZCONTROL);
-
-	after = readl(cap + CA_NI_CAPSRAM_TZCONTROL);
-	dev_dbg(ni->dev, "CAPSRAM 4: TZCONTROL now 0x%08x (write %s)\n",
-		after, after ? "IGNORED - EL3-protected?" : "TOOK");
-	iounmap(cap);
-}
-
-/*
- * Multicast flood to the CPU: MC_FIB[16].ldpid = 16 (per-copy CPU action) and
- * ni_mce_indx[G].mc_vec bit 16 (mc_vec bit i selects MC_FIB[i]).  Needs the
- * CapSRAM de-secure above.
- */
-static void __maybe_unused cortina_ni_rx_mc_flood_init(struct cortina_ni *ni)
-{
-	/* MC_FIB[16]: per-copy action -> ldpid 16 (CPU); no VLAN edit */
-	dev_dbg(ni->dev, "MCFLOOD 1: MC_FIB[%u] DATA write\n", CA_NI_RX_CPU_LDPID);
-	writel(0, ni_base(ni) + CA_NI_L2FE_MC_FIB_DATA0);
-	writel(FIELD_PREP(CA_NI_L2FE_MC_FIB_LDPID, CA_NI_RX_CPU_LDPID),
-	       ni_base(ni) + CA_NI_L2FE_MC_FIB_DATA1);
-	writel(0, ni_base(ni) + CA_NI_L2FE_MC_FIB_DATA2);
-	dev_dbg(ni->dev, "MCFLOOD 2: MC_FIB[%u] ACCESS store\n", CA_NI_RX_CPU_LDPID);
-	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_MC_FIB_ACCESS, CA_NI_RX_CPU_LDPID);
-
-	/* ni_mce_indx[G].mc_vec = bit 16 (CPU) */
-	dev_dbg(ni->dev, "MCFLOOD 3: mce_indx[%u] DATA write (was the SError)\n",
-		CA_NI_RX_FLOOD_MCGID);
-	writel(BIT(CA_NI_RX_CPU_LDPID), ni_base(ni) + CA_NI_NI_MCE_INDX_DATA0);
-	writel(0, ni_base(ni) + CA_NI_NI_MCE_INDX_DATA1);
-	dev_dbg(ni->dev, "MCFLOOD 4: mce_indx[%u] ACCESS store\n", CA_NI_RX_FLOOD_MCGID);
-	cortina_ni_rx_ind_store(ni, CA_NI_NI_MCE_INDX_ACCESS, CA_NI_RX_FLOOD_MCGID);
-
-	/* pollable read-back for the boot log */
-	cortina_ni_rx_ind_read(ni, CA_NI_NI_MCE_INDX_ACCESS, CA_NI_RX_FLOOD_MCGID);
-	dev_dbg(ni->dev, "MCFLOOD 5 (survived): mcgid=%u mc_vec.lo=0x%08x\n",
-		CA_NI_RX_FLOOD_MCGID,
-		readl(ni_base(ni) + CA_NI_NI_MCE_INDX_DATA0));
 }
 
 /*
@@ -2351,31 +2281,6 @@ void cortina_ni_rx_mac_rearm(struct cortina_ni *ni)
 	dev_dbg(ni->dev,
 		"MAC-keyed admission re-armed for %pM (FDB + my-MAC + router-CAM)\n",
 		ni->tx->netdev->dev_addr);
-}
-
-/*
- * Program one REDIR_LDPID_CONFIG entry: @idx (a redir LDPID) -> real dest
- * LDPID.  Indirect table: write DATA, then ACCESS = GO|WR|idx, poll GO clear.
- * Bounded and non-fatal.
- */
-static void __maybe_unused
-cortina_ni_rx_redir_ldpid_set(struct cortina_ni *ni, u8 idx,
-			      u8 dest_ldpid)
-{
-	void __iomem *acc = ni_base(ni) + CA_NI_L2FE_REDIR_LDPID_ACCESS;
-	u32 val;
-	int ret;
-
-	writel(FIELD_PREP(CA_NI_L2FE_REDIR_RDIR_LDPID, dest_ldpid) |
-	       CA_NI_L2FE_REDIR_RDIR_EN,
-	       ni_base(ni) + CA_NI_L2FE_REDIR_LDPID_DATA);
-	writel(CA_NI_L2FE_REDIR_ACCESS_GO | CA_NI_L2FE_REDIR_ACCESS_WR | idx, acc);
-	ret = readl_poll_timeout(acc, val, !(val & CA_NI_L2FE_REDIR_ACCESS_GO),
-				 CA_NI_TX_POLL_US, CA_NI_TX_POLL_TIMEOUT_US);
-	if (ret)
-		dev_warn(ni->dev,
-			 "redir_ldpid[0x%x]->0x%x: ACCESS GO stuck (0x%08x)\n",
-			 idx, dest_ldpid, val);
 }
 
 /*
@@ -3544,81 +3449,6 @@ static void cortina_ni_rx_stock_routing(struct cortina_ni *ni)
 }
 
 /*
- * Stock QM configuration that the minimal init leaves at 0: DWRR VOQ weights
- * (0x656c-0x6660 = 0x01010101, aal_l3qm_config_DWRR), the drain-delivery block
- * and per-queue CPU-EPP FIFO profiles (0x6664-0x67c8), and misc QM config.
- * Written before EQ_CFG_LOAD.
- *
- * Not included: the EQ8/EQ12 pool enables (stock has refill_en=1 from an FBM
- * pool this driver does not run, and enabling them hangs the CPU), 0x67cc
- * (per-queue CPU-EPP FIFO indirect commit, hangs the CPU when written cold),
- * the RMU status block 0x6900-0x69fc (hardware defaults / init-done status)
- * and 0x69c4-0x69e0 (stock's own ring addresses).
- */
-static const struct { u16 off; u32 val; } cortina_ni_stock_qm_cfg[] = {
-	/* DWRR VOQ weights */
-	{ 0x656c, 0x01010101 }, { 0x6570, 0x01010101 }, { 0x6574, 0x01010101 },
-	{ 0x6578, 0x01010101 }, { 0x657c, 0x01010101 }, { 0x6580, 0x01010101 },
-	{ 0x6584, 0x01010101 }, { 0x6588, 0x01010101 }, { 0x658c, 0x01010101 },
-	{ 0x6590, 0x01010101 }, { 0x6594, 0x01010101 }, { 0x6598, 0x01010101 },
-	{ 0x659c, 0x01010101 }, { 0x65a0, 0x01010101 }, { 0x65a4, 0x01010101 },
-	{ 0x65a8, 0x01010101 }, { 0x65ac, 0x01010101 }, { 0x65b0, 0x01010101 },
-	{ 0x65b4, 0x01010101 }, { 0x65b8, 0x01010101 }, { 0x65bc, 0x01010101 },
-	{ 0x65c0, 0x01010101 }, { 0x65c4, 0x01010101 }, { 0x65c8, 0x01010101 },
-	{ 0x65cc, 0x01010101 }, { 0x65d0, 0x01010101 }, { 0x65d4, 0x01010101 },
-	{ 0x65d8, 0x01010101 }, { 0x65dc, 0x01010101 }, { 0x65e0, 0x01010101 },
-	{ 0x65e4, 0x01010101 }, { 0x65e8, 0x01010101 }, { 0x65ec, 0x01010101 },
-	{ 0x65f0, 0x01010101 }, { 0x65f4, 0x01010101 }, { 0x65f8, 0x01010101 },
-	{ 0x65fc, 0x01010101 }, { 0x6600, 0x01010101 }, { 0x6604, 0x01010101 },
-	{ 0x6608, 0x01010101 }, { 0x660c, 0x01010101 }, { 0x6610, 0x01010101 },
-	{ 0x6614, 0x01010101 }, { 0x6618, 0x01010101 }, { 0x661c, 0x01010101 },
-	{ 0x6620, 0x01010101 }, { 0x6624, 0x01010101 }, { 0x6628, 0x01010101 },
-	{ 0x662c, 0x01010101 }, { 0x6630, 0x01010101 }, { 0x6634, 0x01010101 },
-	{ 0x6638, 0x01010101 }, { 0x663c, 0x01010101 }, { 0x6640, 0x01010101 },
-	{ 0x6644, 0x01010101 }, { 0x6648, 0x01010101 }, { 0x664c, 0x01010101 },
-	{ 0x6650, 0x01010101 }, { 0x6654, 0x01010101 }, { 0x6658, 0x01010101 },
-	{ 0x665c, 0x01010101 }, { 0x6660, 0x01010101 },
-	/*
-	 * Drain-delivery block: with it at 0 the QM never pushes a drained
-	 * deep-queue frame into the CPU-EPP ring.  0x66a4-0x66c0 =
-	 * CA_NI_QM_CPU_EPP_FIFO_PROF(n), the per-FIFO delivery descriptor.
-	 * 0x6680-0x66a0 are 0 on stock too.
-	 */
-	{ 0x6664, 0x11111111 }, { 0x6668, 0x11111111 }, { 0x666c, 0x11111111 },
-	{ 0x6670, 0x11111111 }, { 0x6674, 0x11111111 }, { 0x6678, 0x11111111 },
-	{ 0x667c, 0x000C0114 },
-	{ 0x66a4, 0xE0008001 }, { 0x66a8, 0xE0008001 }, { 0x66ac, 0xE0008001 },
-	{ 0x66b0, 0xE0008001 }, { 0x66b4, 0xE00040F1 }, { 0x66b8, 0x20006801 },
-	{ 0x66bc, 0x2000C801 }, { 0x66c0, 0xE0080001 }, { 0x66cc, 0x00000004 },
-	{ 0x66d0, 0x00000004 }, { 0x66d4, 0x00000004 }, { 0x66d8, 0x00000004 },
-	{ 0x66dc, 0x00000004 }, { 0x66e0, 0x00000004 }, { 0x66e4, 0x00000004 },
-	{ 0x66e8, 0x00000004 }, { 0x66ec, 0x00000004 }, { 0x66f0, 0x00000004 },
-	{ 0x66f4, 0x00000004 }, { 0x66f8, 0x00000004 }, { 0x66fc, 0x00000004 },
-	{ 0x6700, 0x00000004 }, { 0x6704, 0x00000004 }, { 0x6708, 0x00000004 },
-	{ 0x670c, 0x00000006 }, { 0x6710, 0x00000005 }, { 0x6714, 0x00000005 },
-	{ 0x6718, 0x00000005 }, { 0x671c, 0x00000006 }, { 0x6720, 0x00000005 },
-	{ 0x6724, 0x00000005 }, { 0x6728, 0x00000005 }, { 0x672c, 0x00000007 },
-	{ 0x6730, 0x00000007 }, { 0x6734, 0x00000007 }, { 0x6738, 0x00000007 },
-	{ 0x673c, 0x00000007 }, { 0x6740, 0x00000007 }, { 0x6744, 0x00000007 },
-	{ 0x6748, 0x00000007 }, { 0x674c, 0x00000007 }, { 0x6750, 0x00000007 },
-	{ 0x6754, 0x00000007 }, { 0x6758, 0x00000007 }, { 0x675c, 0x00000007 },
-	{ 0x6760, 0x00000007 }, { 0x6764, 0x00000007 }, { 0x6768, 0x00000007 },
-	{ 0x676c, 0x00000007 }, { 0x6770, 0x00000007 }, { 0x6774, 0x00000007 },
-	{ 0x6778, 0x00000007 }, { 0x677c, 0x00000007 }, { 0x6780, 0x00000007 },
-	{ 0x6784, 0x00000007 }, { 0x6788, 0x00000007 }, { 0x678c, 0x00000007 },
-	{ 0x6790, 0x00000007 }, { 0x6794, 0x00000007 }, { 0x6798, 0x00000007 },
-	{ 0x679c, 0x00000007 }, { 0x67a0, 0x00000007 }, { 0x67a4, 0x00000007 },
-	{ 0x67a8, 0x00000007 }, { 0x67ac, 0x00000007 }, { 0x67b0, 0x00000007 },
-	{ 0x67b4, 0x00000007 }, { 0x67b8, 0x00000007 }, { 0x67bc, 0x00000007 },
-	{ 0x67c0, 0x00000007 }, { 0x67c4, 0x00000007 }, { 0x67c8, 0x00000007 },
-	/* int-en / maps / misc QM config */
-	{ 0x69b4, 0x80080000 }, { 0x69bc, 0x06061616 },
-	{ 0x69f8, 0x000000FF }, { 0x6a00, 0x0000FF00 },
-	{ 0x6110, 0x0000FFFF }, { 0x6118, 0x00000100 }, { 0x611c, 0x10000000 },
-	{ 0x6120, 0xE6D54F85 },
-};
-
-/*
  * EQM buffer-availability and RMU0 admission counters: pa_req
  * (0x63bc/0x63c0), RMU0 no-buffer drops (0x6940), RMU0 RX (0x6900) and the
  * EPP write pointer (0x7000).
@@ -3626,7 +3456,11 @@ static const struct { u16 off; u32 val; } cortina_ni_stock_qm_cfg[] = {
 static void cortina_ni_rx_eqm_readback(struct cortina_ni *ni, const char *label)
 {
 	dev_dbg(ni->dev,
-		"eqm-readback(%s): pa_req eq13(0x63bc)=0x%08x eq14(0x63c0)=0x%08x | eq_prof5(0x613c)=0x%08x | fifo_prof4(0x66b4)=0x%08x (want 0xE00040F1) | int_en0(0x6110)=0x%08x en1(0x6114)=0x%08x refill_en(0x611c)=0x%08x REAL_int_src(0x6120)=0x%08x [b22=eqm_cfg_err b21=buf_size b20=cpuepp_fifo] | no_buf(0x6940)=%u rmu_rx(0x6900)=%u tx_cntr(0x690c)=%u epp_wptr(0x7000)=0x%06x\n",
+		"eqm-readback(%s): pa_req eq13(0x63bc)=0x%08x eq14(0x63c0)=0x%08x | "
+		"eq_prof5(0x613c)=0x%08x | fifo_prof4(0x66b4)=0x%08x (want 0xE00040F1) | "
+		"int_en0(0x6110)=0x%08x en1(0x6114)=0x%08x refill_en(0x611c)=0x%08x "
+		"REAL_int_src(0x6120)=0x%08x [b22=eqm_cfg_err b21=buf_size b20=cpuepp_fifo] | "
+		"no_buf(0x6940)=%u rmu_rx(0x6900)=%u tx_cntr(0x690c)=%u epp_wptr(0x7000)=0x%06x\n",
 		label,
 		readl(ni_base(ni) + 0x63bc),
 		readl(ni_base(ni) + 0x63c0),
@@ -3634,8 +3468,8 @@ static void cortina_ni_rx_eqm_readback(struct cortina_ni *ni, const char *label)
 		readl(ni_base(ni) + CA_NI_QM_CPU_EPP_FIFO_PROF(CA_NI_RX_PROFILE_ID)),
 		readl(ni_base(ni) + CA_NI_QM_EPP64_INT_EN0),
 		readl(ni_base(ni) + CA_NI_QM_EPP64_INT_EN1),
-		readl(ni_base(ni) + 0x611c),
-		readl(ni_base(ni) + 0x6120),
+		readl(ni_base(ni) + CA_NI_QM_INT_SRC),
+		readl(ni_base(ni) + CA_NI_QM_INT_SRCE),
 		readl(ni_base(ni) + CA_NI_QM_RMU_NO_BUF_DROP),
 		readl(ni_base(ni) + CA_NI_QM_RX_CNTR),
 		readl(ni_base(ni) + CA_NI_QM_TX_CNTR),
@@ -3663,15 +3497,14 @@ static const struct { u16 off; u32 val; } cortina_ni_stock_qm_cfg_validated[] = 
 	{ 0x6120, 0xE6D54F85 },	/* QM_QM_INT_SRCE */
 };
 
-static void __maybe_unused cortina_ni_rx_match_stock_qm(struct cortina_ni *ni)
+static void cortina_ni_rx_match_stock_qm(struct cortina_ni *ni)
 {
 	unsigned int k;
 
 	for (k = 0; k < ARRAY_SIZE(cortina_ni_stock_qm_cfg_validated); k++)
 		writel(cortina_ni_stock_qm_cfg_validated[k].val,
 		       ni_base(ni) + cortina_ni_stock_qm_cfg_validated[k].off);
-	dev_dbg(ni->dev, "match-stock-qm: validated table, %zu of %zu entries written\n",
-		ARRAY_SIZE(cortina_ni_stock_qm_cfg_validated),
+	dev_dbg(ni->dev, "match-stock-qm: validated table, %zu entries written\n",
 		ARRAY_SIZE(cortina_ni_stock_qm_cfg_validated));
 }
 

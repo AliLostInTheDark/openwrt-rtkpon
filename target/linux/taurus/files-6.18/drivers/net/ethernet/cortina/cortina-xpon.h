@@ -47,6 +47,12 @@ enum xpon_mode;
  */
 #define CX_SERVICES		(2 * CX_DATA_GEM_MAX)
 
+struct cortina_pon_serdes_row {
+	u16 off;
+	u32 val;
+	u16 delay_us;
+};
+
 /* FEC as the OLT set it (1 on, 0 off, -1 unknown) and the downstream totals */
 struct cx_fec {
 	int downstream;
