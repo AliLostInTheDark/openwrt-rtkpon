@@ -985,6 +985,9 @@ export function generate(interface, data, config, vlans, stas, phy_features) {
 
 	iface_epcs(config);
 
+	if (data.config.band == '2g' && config.vendor_vht)
+		append('vendor_vht', 1);
+
 	/* raw options */
 	for (let raw in config.hostapd_bss_options)
 		append_raw(raw);
