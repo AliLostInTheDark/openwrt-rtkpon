@@ -6,10 +6,11 @@
  * nf_flow_table hardware offload for the L3FE main-hash flow engine of the
  * RTL9607DQ network engine. The flow_block layer follows mtk_ppe_offload.c.
  *
- * Only routed IPv4 TCP/UDP NAT flows between the LAN bridge and the PON WAN
- * (IPoE or PPPoE, optionally 802.1Q tagged) are offloaded. Each direction is
- * one entry: the US (LAN->WAN) leg egresses to the data GEM's T-CONT, the DS
- * (WAN->LAN) leg to the LAN port the client's FDB entry points at.
+ * Only routed IPv4 TCP/UDP NAT flows and routed IPv6 TCP/UDP flows between the
+ * LAN bridge and the PON WAN (IPoE or PPPoE, optionally 802.1Q tagged) are
+ * offloaded. Each direction is one entry: the US (LAN->WAN) leg egresses to the
+ * data GEM's T-CONT, the DS (WAN->LAN) leg to the LAN port the client's FDB entry
+ * points at.
  *
  * Engine: 64K entries in 8-way buckets at crc16 & ~7; a CRC32 key word and a
  * 32-byte action per entry in DDR; the SWO engine computes the key the same
@@ -30,6 +31,7 @@
 #include <linux/io.h>
 #include <linux/ip.h>
 #include <linux/jiffies.h>
+#include <linux/ppp_defs.h>
 #include <linux/rhashtable.h>
 #include <linux/slab.h>
 #include <linux/unaligned.h>
@@ -64,7 +66,7 @@
 #define PPE_RSV0_PATCH			(BIT(31) | BIT(0))
 #define PPE_RSV1_PATCH			BIT(0)
 #define PPE_PPPOE_CFG			0x00000011u
-#define PPE_PPPOE_PROT_CFG		0x00570021u
+#define PPE_PPPOE_PROT_CFG		(((u32)PPP_IPV6 << 16) | PPP_IP)
 /*
  * With granularity 0 the ager never runs and a hit is not visible as a
  * re-arm; this slow cadence keeps idle entries far longer than any
@@ -1397,11 +1399,20 @@ static int cortina_ppe_flow_commit(struct cortina_ppe *ppe,
 	if (d->ds)
 		atomic_inc(&ppe->stats.ds_installed);
 
-	dev_dbg(ppe->dev,
-		"%s INSTALLED idx=%u crc16=%04x %pI4h:%u->%pI4h:%u proto=%u pppoe=%#x\n",
-		d->ds ? "DS" : "US", flow->hash_idx, flow->crc16,
-		&d->tuple.sip, d->tuple.sport, &d->tuple.dip, d->tuple.dport,
-		d->tuple.proto, d->pppoe_sid);
+	if (d->tuple.ipv6)
+		dev_dbg(ppe->dev,
+			"%s INSTALLED idx=%u crc16=%04x [%pI6c]:%u->[%pI6c]:%u proto=%u pppoe=%#x\n",
+			d->ds ? "DS" : "US", flow->hash_idx, flow->crc16,
+			&d->tuple.sip6, d->tuple.sport,
+			&d->tuple.dip6, d->tuple.dport,
+			d->tuple.proto, d->pppoe_sid);
+	else
+		dev_dbg(ppe->dev,
+			"%s INSTALLED idx=%u crc16=%04x %pI4h:%u->%pI4h:%u proto=%u pppoe=%#x\n",
+			d->ds ? "DS" : "US", flow->hash_idx, flow->crc16,
+			&d->tuple.sip, d->tuple.sport,
+			&d->tuple.dip, d->tuple.dport,
+			d->tuple.proto, d->pppoe_sid);
 	return 0;
 
 free:
