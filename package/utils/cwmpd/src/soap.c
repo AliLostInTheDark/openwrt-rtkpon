@@ -296,9 +296,11 @@ bool soap_parse(const char *xml, size_t len, struct soap_request *req)
 	size_t n;
 
 	memset(req, 0, sizeof(*req));
-	ns = xml ? strstr(xml, "urn:dslforum-org:cwmp-1-") : NULL;
-	snprintf(req->cwmp_ns, sizeof(req->cwmp_ns), "%.*s",
-		 ns ? 25 : (int)strlen(CWMP_NS_DEFAULT), ns ? ns : CWMP_NS_DEFAULT);
+	ns = xml && len ? find_seq(xml, end, "urn:dslforum-org:cwmp-1-") : NULL;
+	if (ns && end - ns >= 25)
+		snprintf(req->cwmp_ns, sizeof(req->cwmp_ns), "%.25s", ns);
+	else
+		snprintf(req->cwmp_ns, sizeof(req->cwmp_ns), "%s", CWMP_NS_DEFAULT);
 	if (!xml || !len)
 		return false;
 
@@ -335,7 +337,7 @@ bool soap_parse(const char *xml, size_t len, struct soap_request *req)
 		}
 		if (tag_is(name, n, "ID") && !req->id[0]) {
 			copy_text(req->id, sizeof(req->id), p, end);
-		} else if (tag_is(name, n, "Body")) {
+		} else if (tag_is(name, n, "Body") && !empty) {
 			in_body = true;
 		} else if (in_body && !req->rpc[0]) {
 			snprintf(req->rpc, sizeof(req->rpc), "%.*s", (int)n, name);
