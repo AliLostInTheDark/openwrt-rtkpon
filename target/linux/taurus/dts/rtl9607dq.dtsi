@@ -3,7 +3,6 @@
  * Realtek RTL9607DQ ("Taurus") SoC, the part shared by every board.
  */
 
-#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/reset/realtek,rtl9607dq-glb.h>

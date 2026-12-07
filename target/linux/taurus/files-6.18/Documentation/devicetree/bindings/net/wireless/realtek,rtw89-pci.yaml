@@ -45,6 +45,10 @@ properties:
     maximum: 127
     description: Crystal load capacitor trim of the board.
 
+  realtek,led-gpio8:
+    type: boolean
+    description: Drive the board Wi-Fi LED from the radio's GPIO8 pin.
+
   '#cooling-cells':
     const: 2
     description:
