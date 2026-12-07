@@ -799,6 +799,9 @@ export function generate(interface, data, config, vlans, stas, phy_features) {
 
 	append_vars(config, [ 'rsn_override_mlo_compat' ]);
 
+	if (data.config.band == '2g' && config.vendor_vht)
+		append('vendor_vht', 1);
+
 	/* raw options */
 	for (let raw in config.hostapd_bss_options)
 		append_raw(raw);

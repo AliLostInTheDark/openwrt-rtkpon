@@ -1146,6 +1146,10 @@
 				"type": "string"
 			}
 		},
+		"vendor_vht": {
+			"description": "Enable Vendor VHT IE (256-QAM) on 2.4 GHz",
+			"type": "boolean"
+		},
 		"venue_group": {
 			"type": "string"
 		},
