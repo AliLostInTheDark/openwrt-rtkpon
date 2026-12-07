@@ -15,34 +15,6 @@
 	#address-cells = <2>;
 	#size-cells = <2>;
 
-	reserved-memory {
-		#address-cells = <2>;
-		#size-cells = <2>;
-		ranges;
-
-		/* network engine DMA pools */
-		ne_noncache: ne-noncache@9000000 {
-			reg = <0x0 0x09000000 0x0 0x1a50000>;
-			no-map;
-		};
-
-		ne_cache: ne-cache@bc48000 {
-			reg = <0x0 0x0bc48000 0x0 0x10000>;
-			no-map;
-		};
-
-		/* TF-A */
-		tz@ffc0000 {
-			reg = <0x0 0x0ffc0000 0x0 0x40000>;
-			no-map;
-		};
-
-		/*
-		 * U-Boot adds the ramoops node, 1 MiB at 0x10100000 (CMD_PSTORE).
-		 * BL2 stamps its DRAM size probe on 0x10000000 at every boot.
-		 */
-	};
-
 	psci {
 		compatible = "arm,psci-1.0";
 		method = "smc";
@@ -50,7 +22,7 @@
 
 	firmware {
 		/* the non-secure window 0x300-0x3ff of the OTP, through BL31 */
-		otp: otp {
+		otp: efuse {
 			compatible = "realtek,rtl9607dq-otp";
 
 			nvmem-layout {
@@ -85,7 +57,7 @@
 		cpu0: cpu@0 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a55";
-			reg = <0x0 0x000>;
+			reg = <0x0 0x0>;
 			enable-method = "psci";
 			clocks = <&glb>;
 			clock-names = "cpu";
@@ -154,9 +126,8 @@
 		/*
 		 * 333, 500 and 1000 MHz share the 1000 MHz CPLL of the speed strap and
 		 * differ only in the Cortex divider (3, 2, 1), so a change never relocks
-		 * the CPLL, which has no lock status bit. 1100 and 1200 MHz relock the
-		 * CPLL above the strap, so they are boost only. The CPU rail is fixed
-		 * at 1.0 V (vdd_cpu in the board DTS).
+		 * the CPLL, which has no lock status bit. The CPU rail is fixed at 1.0 V
+		 * (vdd_cpu in the board DTS).
 		 */
 		opp-333333333 {
 			opp-hz = /bits/ 64 <333333333>;
@@ -174,20 +145,6 @@
 			opp-hz = /bits/ 64 <1000000000>;
 			opp-microvolt = <1000000>;
 			clock-latency-ns = <100000>;
-		};
-
-		opp-1100000000 {
-			opp-hz = /bits/ 64 <1100000000>;
-			opp-microvolt = <1000000>;
-			clock-latency-ns = <2500000>;
-			turbo-mode;
-		};
-
-		opp-1200000000 {
-			opp-hz = /bits/ 64 <1200000000>;
-			opp-microvolt = <1000000>;
-			clock-latency-ns = <2500000>;
-			turbo-mode;
 		};
 	};
 
@@ -283,6 +240,15 @@
 			status = "disabled";
 		};
 
+		/* network engine interrupts: line 5 is the PON */
+		ne_intc: interrupt-controller@f4320164 {
+			compatible = "realtek,rtl9607dq-intc";
+			reg = <0x0 0xf4320164 0x0 0x8>;
+			interrupt-controller;
+			#interrupt-cells = <1>;
+			interrupts = <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
 		/* probed first so the 2.4 GHz radio is radio0 */
 		pcie1: pcie@f4326000 {
 			compatible = "realtek,rtl9607dq-pcie";
@@ -291,7 +257,7 @@
 			      <0x0 0xb0001000 0x0 0x2000>,
 			      <0x0 0xb0300000 0x0 0x100000>,
 			      <0x0 0xf4335000 0x0 0x2000>;
-			reg-names = "glbl_regs", "rc_dbi", "config", "iatu", "serdes_phy";
+			reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy";
 			realtek,glb = <&glb>;
 			#address-cells = <3>;
 			#size-cells = <2>;
@@ -328,7 +294,7 @@
 			      <0x0 0xa0001000 0x0 0x2000>,
 			      <0x0 0xa0300000 0x0 0x100000>,
 			      <0x0 0xf4333000 0x0 0x2000>;
-			reg-names = "glbl_regs", "rc_dbi", "config", "iatu", "serdes_phy";
+			reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy";
 			realtek,glb = <&glb>;
 			#address-cells = <3>;
 			#size-cells = <2>;
@@ -367,15 +333,6 @@
 			interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>;
 		};
 
-		/* network engine interrupts: line 5 is the PON */
-		ne_intc: interrupt-controller@f4320164 {
-			compatible = "realtek,rtl9607dq-intc";
-			reg = <0x0 0xf4320164 0x0 0x8>;
-			interrupt-controller;
-			#interrupt-cells = <1>;
-			interrupts = <GIC_SPI 1 IRQ_TYPE_LEVEL_HIGH>;
-		};
-
 		watchdog@f432901c {
 			compatible = "realtek,rtl9607dq-wdt";
 			reg = <0x0 0xf432901c 0x0 0x30>;
@@ -392,15 +349,14 @@
 		};
 
 		uart0: serial@f43291b0 {
-			compatible = "cortina,serial";
+			compatible = "realtek,rtl9607dq-uart";
 			reg = <0x0 0xf43291b0 0x0 0x30>;
 			interrupts = <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&pclk>;
-			clock-frequency = <125000000>;
 			status = "disabled";
 		};
 
-		usb_phy: usb-phy@f432b000 {
+		usb_phy: phy@f432b000 {
 			compatible = "realtek,rtl9607dq-usb-phy";
 			reg = <0x0 0xf432b000 0x0 0x60>,
 			      <0x0 0xf4337000 0x0 0x1000>;
@@ -441,7 +397,6 @@
 				     <GIC_SPI 72 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 73 IRQ_TYPE_LEVEL_HIGH>,
 				     <GIC_SPI 74 IRQ_TYPE_LEVEL_HIGH>;
-			memory-region = <&ne_cache>, <&ne_noncache>;
 			realtek,glb = <&glb>;
 			status = "disabled";
 
@@ -551,9 +506,8 @@
 		};
 
 		qspi: spi@4f4324000 {
-			compatible = "cortina,ca-qspi";
+			compatible = "realtek,rtl9607dq-qspi";
 			reg = <0x4 0xf4324000 0x0 0x50>;
-			reg-names = "qspi-base";
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
@@ -583,7 +537,7 @@
 		};
 
 		gpio0: gpio@4f43292c0 {
-			compatible = "cortina,ca77xx-gpio";
+			compatible = "realtek,rtl9607dq-gpio";
 			reg = <0x4 0xf43292c0 0x0 0x24>;
 			gpio-controller;
 			#gpio-cells = <2>;
@@ -592,7 +546,7 @@
 		};
 
 		gpio3: gpio@4f432932c {
-			compatible = "cortina,ca77xx-gpio";
+			compatible = "realtek,rtl9607dq-gpio";
 			reg = <0x4 0xf432932c 0x0 0x24>;
 			gpio-controller;
 			#gpio-cells = <2>;

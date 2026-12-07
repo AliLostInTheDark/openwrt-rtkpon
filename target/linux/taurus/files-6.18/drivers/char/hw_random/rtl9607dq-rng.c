@@ -17,6 +17,7 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
+#include <linux/unaligned.h>
 
 #define GLB_GLOBAL_CONFIG	0xc0
 #define  GLB_TRNG_PD		BIT(20)
@@ -40,6 +41,7 @@
 struct rtl9607dq_rng {
 	struct hwrng rng;
 	void __iomem *base;
+	struct regmap *glb;
 	struct device *dev;
 };
 
@@ -65,7 +67,8 @@ static int rtl9607dq_rng_read(struct hwrng *rng, void *buf, size_t max,
 							3, 1500)))
 			break;
 
-		*(u32 *)(buf + read) = readl(priv->base + RNG_RESULT);
+		put_unaligned(readl(priv->base + RNG_RESULT),
+			      (u32 *)(buf + read));
 		read += sizeof(u32);
 	}
 
@@ -77,9 +80,12 @@ static irqreturn_t rtl9607dq_rng_irq(int irq, void *data)
 	struct rtl9607dq_rng *priv = data;
 	u32 status = readl(priv->base + RNG_INT);
 
-	if (status & RNG_INT_PARITY) {
+	if (!status)
+		return IRQ_NONE;
+
+	if (status & RNG_INT_PARITY)
 		rtl9607dq_rng_reset(priv, RNG_CTRL_SRST);
-	} else if (status & RNG_INT_ST_ERR) {
+	if (status & RNG_INT_ST_ERR) {
 		dev_warn_ratelimited(priv->dev, "self test error %#x\n",
 				     readl(priv->base + RNG_ST_RETURN) & 0xf);
 		writel(0, priv->base + RNG_ST_RETURN);
@@ -87,6 +93,14 @@ static irqreturn_t rtl9607dq_rng_irq(int irq, void *data)
 	writel(status, priv->base + RNG_INT);
 
 	return IRQ_HANDLED;
+}
+
+static void rtl9607dq_rng_cleanup(void *data)
+{
+	struct rtl9607dq_rng *priv = data;
+
+	writel(0, priv->base + RNG_INT_EN);
+	regmap_set_bits(priv->glb, GLB_GLOBAL_CONFIG, GLB_TRNG_PD);
 }
 
 static int rtl9607dq_rng_probe(struct platform_device *pdev)
@@ -113,8 +127,12 @@ static int rtl9607dq_rng_probe(struct platform_device *pdev)
 	glb = syscon_regmap_lookup_by_phandle(dev->of_node, "realtek,glb");
 	if (IS_ERR(glb))
 		return dev_err_probe(dev, PTR_ERR(glb), "no GLB syscon\n");
+	priv->glb = glb;
 
 	ret = regmap_clear_bits(glb, GLB_GLOBAL_CONFIG, GLB_TRNG_PD);
+	if (ret)
+		return ret;
+	ret = devm_add_action_or_reset(dev, rtl9607dq_rng_cleanup, priv);
 	if (ret)
 		return ret;
 
