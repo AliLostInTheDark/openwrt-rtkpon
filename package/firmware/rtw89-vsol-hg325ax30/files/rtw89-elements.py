@@ -75,17 +75,18 @@ def element(elm_id, fixed, payload, ver=ELM_VER):
 def read_regs(files, gain=False):
     regs = b''
     for f in files:
-        for line in open(f, encoding='latin-1'):
-            m = re.match(r'(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)', strip(line))
-            if not m:
-                continue
-            addr, data = int(m.group(1), 16), int(m.group(2), 16)
-            if addr == 0xffff and data == 0xffff:
-                break  # end of table
-            # the vendor driver ignores gain error entries past sub-type 2
-            if gain and addr >> 24 == 0 and addr & 0xff > 2:
-                continue
-            regs += struct.pack('<II', addr, data)
+        with open(f, encoding='latin-1') as fp:
+            for line in fp:
+                m = re.match(r'(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)', strip(line))
+                if not m:
+                    continue
+                addr, data = int(m.group(1), 16), int(m.group(2), 16)
+                if addr == 0xffff and data == 0xffff:
+                    break  # end of table
+                # the vendor driver ignores gain error entries past sub-type 2
+                if gain and addr >> 24 == 0 and addr & 0xff > 2:
+                    continue
+                regs += struct.pack('<II', addr, data)
     return regs
 
 
@@ -96,14 +97,24 @@ def reg_element(elm_id, files, idx=0):
 
 def apply_overlays(fw, ovl):
     """Append overlay registers to the matching register elements of fw."""
+    if len(fw) < 32:
+        raise SystemExit('firmware image too short for multi-fw header')
     nr = fw[1]
+    if nr == 0:
+        raise SystemExit('firmware image has no multi-fw entries')
     last = 16 + (nr - 1) * 16
+    if last + 12 > len(fw):
+        raise SystemExit('truncated multi-fw header')
     shift, size = struct.unpack_from('<II', fw, last + 4)
     off = shift + size
+    if off > len(fw):
+        raise SystemExit('firmware multi-fw payload out of bounds')
     out = fw[:off]
     off += -off % ELEMENT_ALIGN
     while off + 32 <= len(fw):
         elm_id, size = struct.unpack_from('<II', fw, off)
+        if off + 32 + size > len(fw):
+            raise SystemExit('truncated firmware element %d' % elm_id)
         e = bytearray(fw[off:off + 32 + size])
         if elm_id in ovl:
             e += read_regs(ovl.pop(elm_id), elm_id == ELM_BB_GAIN)
@@ -132,22 +143,23 @@ BAND = {'2.4G': 0, '5G': 1, '6G': 2}
 def byrate(f, rfe):
     ents = []
     band = None
-    for line in open(f, encoding='latin-1'):
-        line = strip(line)
-        m = re.match(r'#\[(2\.4G|5G|6G)\]#', line)
-        if m:
-            band = BAND[m.group(1)]
-            continue
-        m = re.match(r'\[Nss(\d)\]\s+(\S+)\s+(.*)', line)
-        if not m or m.group(2) not in BYRATE_RS:
-            continue
-        rs, shf = BYRATE_RS[m.group(2)]
-        vals = [round(float(v) * 4) for v in m.group(3).split()]
-        data = 0
-        for v in vals:  # listed from the highest rate to the lowest
-            data = (data << 8) | (v & 0xff)
-        ents.append(struct.pack('<BBBBBIBB', band, int(m.group(1)) - 1, rs,
-                                shf, len(vals), data, 0, 0))
+    with open(f, encoding='latin-1') as fp:
+        for line in fp:
+            line = strip(line)
+            m = re.match(r'#\[(2\.4G|5G|6G)\]#', line)
+            if m:
+                band = BAND[m.group(1)]
+                continue
+            m = re.match(r'\[Nss(\d)\]\s+(\S+)\s+(.*)', line)
+            if not m or m.group(2) not in BYRATE_RS:
+                continue
+            rs, shf = BYRATE_RS[m.group(2)]
+            vals = [round(float(v) * 4) for v in m.group(3).split()]
+            data = 0
+            for v in vals:  # listed from the highest rate to the lowest
+                data = (data << 8) | (v & 0xff)
+            ents.append(struct.pack('<BBBBBIBB', band, int(m.group(1)) - 1, rs,
+                                    shf, len(vals), data, 0, 0))
     return txpwr_element(ELM_TXPWR_BYRATE, rfe, 11, ents)
 
 
@@ -155,30 +167,31 @@ def lmt_tables(f):
     """Yield (header fields, {regd: {ch: value}}) for each table in f."""
     head = cols = None
     rows = {}
-    for line in open(f, encoding='latin-1'):
-        s = line.strip()
-        m = re.match(r'##\s+(2\.4G|5G|6G),\s*(.*?)\s*(//.*)?$', s)
-        if m:
-            head = [m.group(1)] + [x.strip() for x in m.group(2).split(',')]
-            cols = None
-            rows = {}
-            continue
-        if head is None:
-            continue
-        if s.startswith('##'):
-            words = s[2:].split()
-            if words and words[0] == 'END':
-                yield head, rows
-                head = None
-            elif words and words[0] in REGD:
-                cols = words
-            continue
-        words = strip(line).split()
-        if cols and words and re.match(r'CH\d+$', words[0]):
-            ch = int(words[0][2:])
-            for regd, v in zip(cols, words[1:]):
-                rows.setdefault(regd, {})[ch] = \
-                    LMT_NA if v == 'NA' else round(float(v) * 4)
+    with open(f, encoding='latin-1') as fp:
+        for line in fp:
+            s = line.strip()
+            m = re.match(r'##\s+(2\.4G|5G|6G),\s*(.*?)\s*(//.*)?$', s)
+            if m:
+                head = [m.group(1)] + [x.strip() for x in m.group(2).split(',')]
+                cols = None
+                rows = {}
+                continue
+            if head is None:
+                continue
+            if s.startswith('##'):
+                words = s[2:].split()
+                if words and words[0] == 'END':
+                    yield head, rows
+                    head = None
+                elif words and words[0] in REGD:
+                    cols = words
+                continue
+            words = strip(line).split()
+            if cols and words and re.match(r'CH\d+$', words[0]):
+                ch = int(words[0][2:])
+                for regd, v in zip(cols, words[1:]):
+                    rows.setdefault(regd, {})[ch] = \
+                        LMT_NA if v == 'NA' else round(float(v) * 4)
 
 
 def with_ww(rows):
@@ -219,25 +232,26 @@ def tx_shape(f, rfe):
     """TX shape index per band, CCK/OFDM and regulation (PShape rows)."""
     shapes = {}
     head = cols = None
-    for line in open(f, encoding='latin-1'):
-        s = line.strip()
-        m = re.match(r'##\s+(2\.4G|5G|6G),\s*(.*?)\s*(//.*)?$', s)
-        if m:
-            head = [m.group(1)] + [x.strip() for x in m.group(2).split(',')]
-            cols = None
-            continue
-        if head is None:
-            continue
-        if s.startswith('##'):
-            words = s[2:].split()
-            if words and words[0] in REGD:
-                cols = words
-            continue
-        words = strip(line).split()
-        if cols and words and words[0] == 'PShape' and head[0] != '6G':
-            rs = RS_CCK if head[3] == 'CCK' else RS_OFDM
-            for regd, v in zip(cols, words[1:]):
-                shapes[(BAND[head[0]], rs, REGD[regd])] = int(v)
+    with open(f, encoding='latin-1') as fp:
+        for line in fp:
+            s = line.strip()
+            m = re.match(r'##\s+(2\.4G|5G|6G),\s*(.*?)\s*(//.*)?$', s)
+            if m:
+                head = [m.group(1)] + [x.strip() for x in m.group(2).split(',')]
+                cols = None
+                continue
+            if head is None:
+                continue
+            if s.startswith('##'):
+                words = s[2:].split()
+                if words and words[0] in REGD:
+                    cols = words
+                continue
+            words = strip(line).split()
+            if cols and words and words[0] == 'PShape' and head[0] != '6G':
+                rs = RS_CCK if head[3] == 'CCK' else RS_OFDM
+                for regd, v in zip(cols, words[1:]):
+                    shapes[(BAND[head[0]], rs, REGD[regd])] = int(v)
     for b, rs in {(b, rs) for b, rs, _ in shapes}:
         vals = [v for (b2, rs2, _), v in shapes.items() if (b2, rs2) == (b, rs)]
         shapes.setdefault((b, rs, REGD['WW']), min(vals))
@@ -276,11 +290,12 @@ SWINGIDX = 30
 
 def trk(f):
     tbl = {}
-    for line in open(f, encoding='latin-1'):
-        m = re.match(r'((?:\[[^\]]*\])+)\s*=\s*\{([^}]*)\}', strip(line))
-        if m:
-            key = tuple(re.findall(r'\[([^\]]*)\]', m.group(1)))
-            tbl[key] = [int(v) for v in m.group(2).split(',')]
+    with open(f, encoding='latin-1') as fp:
+        for line in fp:
+            m = re.match(r'((?:\[[^\]]*\])+)\s*=\s*\{([^}]*)\}', strip(line))
+            if m:
+                key = tuple(re.findall(r'\[([^\]]*)\]', m.group(1)))
+                tbl[key] = [int(v) for v in m.group(2).split(',')]
     bitmap = 0
     payload = b''
     for t, (band, path, sign, rs, nsub) in enumerate(TRK_TYPES):
@@ -332,7 +347,8 @@ def main():
     if a.trk:
         elms.append(trk(a.trk))
 
-    fw = open(a.f, 'rb').read()
+    with open(a.f, 'rb') as fp:
+        fw = fp.read()
     ovl = {k: v for k, v in ((ELM_BB_REG, a.bb_ovl),
                              (ELM_BB_GAIN, a.gain_ovl),
                              (ELM_RADIO_A, a.radio_a_ovl),
@@ -342,7 +358,8 @@ def main():
     fw += b'\0' * (-len(fw) % ELEMENT_ALIGN)
     for e in elms:
         fw += e + b'\0' * (-len(e) % ELEMENT_ALIGN)
-    open(a.o, 'wb').write(fw)
+    with open(a.o, 'wb') as fp:
+        fp.write(fw)
 
 
 if __name__ == '__main__':

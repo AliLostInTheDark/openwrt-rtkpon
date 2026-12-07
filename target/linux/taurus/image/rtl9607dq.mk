@@ -8,7 +8,7 @@ define Device/vsol_hg325ax30
   DEVICE_DTS := rtl9607dq-vsol-hg325ax30
   SOC := rtl9607dq
   DEVICE_PACKAGES := dxs-firmware xpon-agent kmod-rtw89-8852ce kmod-rtw89-8192xbe \
-	rtw89-vsol-hg325ax30 rtl8192xb-firmware wpad-basic-mbedtls \
+	rtw89-vsol-hg325ax30 wpad-basic-mbedtls \
 	kmod-usb3 kmod-usb-dwc3 kmod-usb-ledtrig-usbport
   DEVICE_PACKAGES += fitblk
   DEVICE_COMPAT_VERSION := 2.0

@@ -10,8 +10,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
 diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
 --- a/drivers/net/wireless/realtek/rtw89/core.c
-diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
---- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -15,6 +15,7 @@
  #include "core.h"
@@ -100,12 +98,14 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/Kconfig b/drivers/net/wireless/re
 diff -ruN a/drivers/net/wireless/realtek/rtw89/led.c b/drivers/net/wireless/realtek/rtw89/led.c
 --- a/drivers/net/wireless/realtek/rtw89/led.c
 +++ b/drivers/net/wireless/realtek/rtw89/led.c
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,76 @@
 +// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
 +
++#include <linux/of.h>
 +#include "core.h"
 +#include "debug.h"
 +#include "led.h"
++#include "ps.h"
 +
 +static int rtw89_led_set(struct led_classdev *led,
 +			 enum led_brightness brightness)
@@ -113,7 +113,10 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/led.c b/drivers/net/wireless/real
 +	struct rtw89_dev *rtwdev = container_of(led, struct rtw89_dev, led_cdev);
 +
 +	wiphy_lock(rtwdev->hw->wiphy);
-+	rtwdev->chip->ops->led_set(rtwdev, brightness);
++	if (test_bit(RTW89_FLAG_POWERON, rtwdev->flags)) {
++		rtw89_leave_ps_mode(rtwdev);
++		rtwdev->chip->ops->led_set(rtwdev, brightness);
++	}
 +	wiphy_unlock(rtwdev->hw->wiphy);
 +
 +	return 0;
@@ -136,7 +139,8 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/led.c b/drivers/net/wireless/real
 +	struct led_classdev *led = &rtwdev->led_cdev;
 +	int err;
 +
-+	if (!rtwdev->chip->ops->led_set)
++	if (!rtwdev->chip->ops->led_set ||
++	    !of_property_read_bool(rtwdev->dev->of_node, "realtek,led-gpio8"))
 +		return;
 +
 +	led->brightness_set_blocking = rtw89_led_set;

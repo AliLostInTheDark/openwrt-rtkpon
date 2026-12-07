@@ -78,7 +78,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  static void _rck(struct rtw89_dev *rtwdev, enum rtw89_rf_path path)
  {
  	u32 rf_reg5, rck_val;
-@@ -47,6 +89,425 @@ void rtw8192xb_rck(struct rtw89_dev *rtwdev)
+@@ -47,6 +89,426 @@ void rtw8192xb_rck(struct rtw89_dev *rtwdev)
  		_rck(rtwdev, path);
  }
  
@@ -424,6 +424,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +
 +	_dack_reset(rtwdev, path);
 +
++	dack->msbk_timeout[path] = false;
 +	rtw89_phy_write32_mask(rtwdev, trig, BIT(0), 0x1);
 +	ret = read_poll_timeout_atomic(_check_dack_done, done, done,
 +				       1, 10000, false, rtwdev, s0);
