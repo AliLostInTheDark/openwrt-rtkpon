@@ -27,12 +27,12 @@ start_service() {
 	procd_close_instance
 }
 
-# A stop in the middle of a blink leaves the LED on the none trigger.
+# A stop in the middle of a blink leaves the LED on the timer trigger.
 service_stopped() {
 	local led="$(uci -q get system.led_usb.sysfs)"
 
 	[ -n "$led" ] || return 0
-	grep -q '\[none\]' "/sys/class/leds/$led/trigger" 2>/dev/null &&
+	grep -qE '\[(timer|none)\]' "/sys/class/leds/$led/trigger" 2>/dev/null &&
 		/etc/init.d/led restart
 }
 

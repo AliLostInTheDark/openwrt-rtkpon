@@ -13,7 +13,9 @@ vsol,hg325ax30)
 	;;
 esac
 
-led=/sys/class/leds/green:usb
+led_sysfs="$(uci -q get system.led_usb.sysfs)"
+[ -n "$led_sysfs" ] || led_sysfs="green:usb"
+led="/sys/class/leds/$led_sysfs"
 [ -d "$led" ] || exit 0
 
 case "$ACTION" in
@@ -35,9 +37,13 @@ add)
 remove)
 	[ "$(cat "$led/device_name" 2>/dev/null)" = "$INTERFACE" ] || exit 0
 
-	echo usbport > "$led/trigger" 2>/dev/null || exit 0
-	for port in $(uci -q get system.led_usb.port); do
-		echo 1 > "$led/ports/$port" 2>/dev/null
-	done
+	if [ "$(uci -q get system.led_usb.trigger)" = "usbport" ]; then
+		echo usbport > "$led/trigger" 2>/dev/null || exit 0
+		for port in $(uci -q get system.led_usb.port); do
+			echo 1 > "$led/ports/$port" 2>/dev/null
+		done
+	else
+		/etc/init.d/led restart
+	fi
 	;;
 esac
