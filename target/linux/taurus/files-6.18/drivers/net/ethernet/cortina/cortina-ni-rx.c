@@ -850,7 +850,8 @@ static void cortina_ni_rx_csum(struct cortina_ni_rx *rx, struct sk_buff *skb,
 
 	if (!(skb->dev->features & NETIF_F_RXCSUM) || csum_err ||
 	    eth_hdr(skb)->h_proto != htons(ETH_P_IP) ||
-	    !pskb_may_pull(skb, sizeof(*iph)))
+	    !pskb_may_pull(skb, sizeof(*iph)) ||
+	    skb->len < sizeof(*iph) + sizeof(struct tcphdr))
 		return;
 
 	iph = (const struct iphdr *)skb->data;
@@ -1436,10 +1437,14 @@ static struct napi_struct *cortina_ni_rx_voq_napi(struct cortina_ni_rx *rx,
 static void cortina_ni_rx_rearm(struct cortina_ni *ni)
 {
 	struct cortina_ni_rx *rx = ni->rx;
+	unsigned long flags;
 	unsigned int voq;
 
-	if (napi_is_scheduled(&rx->napi) || napi_is_scheduled(&rx->napi_wan))
+	spin_lock_irqsave(&rx->irq_lock, flags);
+	if (napi_is_scheduled(&rx->napi) || napi_is_scheduled(&rx->napi_wan)) {
+		spin_unlock_irqrestore(&rx->irq_lock, flags);
 		return;
+	}
 
 	for (voq = 1; voq < CA_NI_RX_NUM_IRQS; voq++)
 		if (test_and_clear_bit(voq, &rx->irq_off))
@@ -1450,6 +1455,7 @@ static void cortina_ni_rx_rearm(struct cortina_ni *ni)
 		if (cortina_ni_rx_wptr_voq(ni, voq) != READ_ONCE(rx->rptr[voq]) &&
 		    napi_schedule(cortina_ni_rx_voq_napi(rx, voq)))
 			cortina_ni_rx_irq_set(ni, false);
+	spin_unlock_irqrestore(&rx->irq_lock, flags);
 }
 
 static int cortina_ni_rx_poll(struct napi_struct *napi, int budget)
@@ -1568,19 +1574,26 @@ static void cortina_ni_rx_ind_read(struct cortina_ni *ni, u32 access_reg, unsign
  * itself, except that a LAN port reaches only the LAN ports in lan_fwd (its
  * bridge): misses, own-MAC and non-LAN destinations are unaffected.
  */
-void cortina_ni_l2fe_mmshp_set(struct cortina_ni *ni, unsigned int lspid)
+void cortina_ni_l2fe_mmshp_set_locked(struct cortina_ni *ni, unsigned int lspid)
 {
 	u64 allow = ~0ULL;
+
+	lockdep_assert_held(&ni->l2_lock);
 
 	if (lspid < CA_NI_LAN_PORT_COUNT)
 		allow = (allow & ~GENMASK_ULL(CA_NI_LAN_PORT_COUNT - 1, 0)) |
 			ni->lan_fwd[lspid];
 	allow &= ~BIT_ULL(lspid);
 
-	mutex_lock(&ni->l2_lock);
 	writel(upper_32_bits(allow), ni_base(ni) + CA_NI_L2FE_MMSHP_DATA1);
 	writel(lower_32_bits(allow), ni_base(ni) + CA_NI_L2FE_MMSHP_DATA0);
 	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_MMSHP_ACCESS, lspid);
+}
+
+void cortina_ni_l2fe_mmshp_set(struct cortina_ni *ni, unsigned int lspid)
+{
+	mutex_lock(&ni->l2_lock);
+	cortina_ni_l2fe_mmshp_set_locked(ni, lspid);
 	mutex_unlock(&ni->l2_lock);
 }
 
@@ -5010,6 +5023,7 @@ int cortina_ni_rx_probe(struct cortina_ni *ni)
 	dev_dbg(ni->dev, "RX: steer done\n");
 
 	spin_lock_init(&rx->recycle_lock);
+	spin_lock_init(&rx->irq_lock);
 	netif_napi_add(rx->netdev, &rx->napi, cortina_ni_rx_poll);
 	netif_napi_add(rx->netdev, &rx->napi_wan, cortina_ni_rx_poll_wan);
 

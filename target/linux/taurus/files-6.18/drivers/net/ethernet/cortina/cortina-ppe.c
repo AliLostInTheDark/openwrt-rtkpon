@@ -340,13 +340,18 @@ static int cortina_ppe_fdb_static_add(struct cortina_ppe *ppe, const u8 *mac,
 	u32 d0 = FIELD_PREP(FDB_LPID, ldpid) | FDB_VALID | FDB_STATIC |
 		 FDB_DA_PERMIT | FDB_SA_PERMIT;
 
+	int ret;
+
+	mutex_lock(ppe->l2_lock);
 	writel(0, base + REG_FDB_CMD_RETURN);
 	writel(d3, base + REG_FDB_DATA3);
 	writel(d2, base + REG_FDB_DATA2);
 	writel(d1, base + REG_FDB_DATA1);
 	writel(d0, base + REG_FDB_DATA0);
-	return cortina_ppe_go(ppe, REG_FDB_ACCESS,
-			      HS_ACCESS_GO | FDB_OP_REPLACE, HS_ACCESS_GO);
+	ret = cortina_ppe_go(ppe, REG_FDB_ACCESS,
+			     HS_ACCESS_GO | FDB_OP_REPLACE, HS_ACCESS_GO);
+	mutex_unlock(ppe->l2_lock);
+	return ret;
 }
 
 /* the WAN MAC from the last upstream flow, LAN MAC + 1 until then */
@@ -662,7 +667,8 @@ static int cortina_ppe_entry_add(struct cortina_ppe *ppe,
 
 	base = crc16 & ~(u32)(PPE_HASH_WAYS - 1);
 	for (way = 0; way < PPE_HASH_WAYS; way++)
-		if (ppe->shadow_crc32[base + way] == crc32)
+		if (ppe->flow_by_idx[base + way] &&
+		    ppe->shadow_crc32[base + way] == crc32)
 			return -EEXIST;
 	/*
 	 * entry 0 stays free: its all-zero cache tag aliases an empty way.
@@ -1333,15 +1339,19 @@ static int cortina_ppe_flow_build(struct cortina_ppe *ppe,
 		return -EOPNOTSUPP;
 
 	if (!d->ds) {
+		mutex_lock(ppe->l2_lock);
 		lut = cortina_ni_l2fe_fdb_add_idx(ppe->base, d->dmac,
 						  CA_NI_RX_L3WAN_LDPID);
+		mutex_unlock(ppe->l2_lock);
 		if (lut < 0)
 			return -EOPNOTSUPP;
 	} else {
 		u32 lan_ldpid = 0;
 
+		mutex_lock(ppe->l2_lock);
 		lut = cortina_ni_l2fe_fdb_lookup_idx(ppe->base, d->dmac,
 						     &lan_ldpid);
+		mutex_unlock(ppe->l2_lock);
 		if (lut < 0 || lan_ldpid > PPE_LAN_PORT_LDPID_MAX)
 			return -EOPNOTSUPP;
 		cortina_ppe_set_ds_egress(act, lan_ldpid, d->wan_vid);
@@ -1681,6 +1691,19 @@ static void cortina_ppe_hw_setup(struct cortina_ppe *ppe)
 	ppe->install_ok = true;
 }
 
+static void cortina_ppe_remove(void *data)
+{
+	struct cortina_ppe *ppe = data;
+
+	WRITE_ONCE(cortina_ppe_inst, NULL);
+	unregister_netdevice_notifier(&ppe->ppp_nb);
+	cancel_delayed_work_sync(&ppe->sweep_work);
+	mutex_lock(&ppe->flow_lock);
+	cortina_ppe_flush(ppe, NULL);
+	mutex_unlock(&ppe->flow_lock);
+	rhashtable_destroy(&ppe->flow_table);
+}
+
 int cortina_ppe_probe(struct cortina_ni *ni)
 {
 	struct device *dev = ni->dev;
@@ -1695,6 +1718,7 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 		return -ENOMEM;
 	ppe->dev = dev;
 	ppe->base = ni->win[CA_NI_WIN_NI];
+	ppe->l2_lock = &ni->l2_lock;
 	spin_lock_init(&ppe->reg_lock);
 	mutex_init(&ppe->flow_lock);
 	INIT_LIST_HEAD(&ppe->block_cb_list);
@@ -1740,6 +1764,12 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 
 	ni->ppe = ppe;
 	WRITE_ONCE(cortina_ppe_inst, ppe);
+
+	ret = devm_add_action_or_reset(dev, cortina_ppe_remove, ppe);
+	if (ret) {
+		ni->ppe = NULL;
+		return ret;
+	}
 	return 0;
 
 err_ht:
