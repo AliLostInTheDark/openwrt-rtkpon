@@ -14,7 +14,7 @@ set_default() {
 json_init
 json_load_file /etc/board.json 2>/dev/null
 json_select model 2>/dev/null && json_get_var model name && json_select ..
-mac="$(cat /sys/class/net/br-lan/address 2>/dev/null)"
+mac="$(cat /sys/class/net/br-lan/address /sys/class/net/eth0/address 2>/dev/null | head -n1)"
 serial="$(uci -q get omci.main.serial)"
 
 [ -n "$model" ] && {

@@ -31,6 +31,15 @@ static struct uloop_fd listen4 = { .fd = -1 }, listen6 = { .fd = -1 };
 static char nonce[33];
 static time_t last_accept;
 
+static time_t mono_sec(void)
+{
+	struct timespec ts;
+
+	if (!clock_gettime(CLOCK_MONOTONIC, &ts))
+		return ts.tv_sec;
+	return time(NULL);
+}
+
 static void hex(const unsigned char *in, size_t len, char *out)
 {
 	size_t i;
@@ -134,7 +143,8 @@ static void respond(int fd, const char *status, bool challenge)
 	int n;
 
 	if (challenge) {
-		new_nonce();
+		if (!*nonce)
+			new_nonce();
 		n = snprintf(out, sizeof(out), "HTTP/1.1 %s\r\nWWW-Authenticate: Digest "
 			     "realm=\"" REALM "\", qop=\"auth\", nonce=\"%s\"\r\n"
 			     "Content-Length: 0\r\nConnection: close\r\n\r\n", status, nonce);
@@ -184,11 +194,11 @@ static void serve(int fd)
 		respond(fd, "401 Unauthorized", true);
 		return;
 	}
-	if (time(NULL) - last_accept < MIN_INTERVAL) {
+	if (last_accept && mono_sec() - last_accept < MIN_INTERVAL) {
 		respond(fd, "503 Service Unavailable", false);
 		return;
 	}
-	last_accept = time(NULL);
+	last_accept = mono_sec();
 	new_nonce();			/* a nonce answers one request */
 	respond(fd, "200 OK", false);
 	cwmp_log(LOG_INFO, "connection request accepted");
