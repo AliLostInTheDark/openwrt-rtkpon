@@ -8,8 +8,12 @@
  * Each row is writel(val, pon_window + off); the profile goes through the
  * PSDS indirect port, DATAIN (+0xa0d0) then ACCESS (+0xa0cc).
  */
-struct cg_serdes_row { u16 off; u32 val; u16 delay_us; };
-static const struct cg_serdes_row cg_serdes_gpon[] = {
+#ifndef _CORTINA_GPON_SERDES_H_
+#define _CORTINA_GPON_SERDES_H_
+
+#include "cortina-xpon.h"
+
+static const struct cortina_pon_serdes_row cg_serdes_gpon[] = {
 	{ 0xa0d0, 0x00004802, 0 },
 	{ 0xa0cc, 0xc0000420, 0 },
 	{ 0xa0d0, 0x00000000, 0 },
@@ -331,3 +335,5 @@ static const struct cg_serdes_row cg_serdes_gpon[] = {
 	{ 0xa0d0, 0x00000f0f, 0 },
 	{ 0xa0cc, 0xc00007bf, 0 },
 };
+
+#endif /* _CORTINA_GPON_SERDES_H_ */
