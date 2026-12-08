@@ -469,6 +469,8 @@ void cortina_ni_cpu_fwd_show(struct seq_file *m, struct cortina_ni *ni);
  * always returns NETDEV_TX_OK; errors are counted in @ndev->stats.
  */
 int cortina_ni_qm_voq_admit(unsigned int qm_voq_idx);
+int cortina_ni_shaper_set(void __iomem *base, bool l3, u32 port,
+			  u64 rate_bytes_ps);
 netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 				   struct net_device *ndev, u16 voq);
 
