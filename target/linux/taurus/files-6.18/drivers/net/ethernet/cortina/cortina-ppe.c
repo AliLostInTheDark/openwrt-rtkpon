@@ -1590,6 +1590,42 @@ static int cortina_ppe_setup_block(struct cortina_ppe *ppe,
 	}
 }
 
+/* The shaper follows the data T-CONT: L3 TE port 16 + T-CONT index */
+static int cortina_ppe_wan_shaper_apply(struct cortina_ppe *ppe)
+{
+	u32 tcont = READ_ONCE(ppe->data_tcont);
+	u32 port = tcont ? CA_NI_TE_SHP_WAN_PORT0 + tcont : 0;
+	int ret = 0;
+
+	lockdep_assert_held(&ppe->flow_lock);
+	if (port >= CA_NI_TE_SHP_PORTS)
+		port = 0;
+	if (ppe->wan_shp_port && ppe->wan_shp_port != port)
+		cortina_ni_shaper_set(ppe->base, true, ppe->wan_shp_port, 0);
+	if (port)
+		ret = cortina_ni_shaper_set(ppe->base, true, port, ppe->wan_rate);
+	ppe->wan_shp_port = ret ? 0 : port;
+	return ret;
+}
+
+static int cortina_ppe_wan_tbf(struct cortina_ppe *ppe, struct net_device *dev,
+			       struct tc_tbf_qopt_offload *qopt)
+{
+	int ret;
+
+	if (dev == ppe->ni_dev || qopt->parent != TC_H_ROOT)
+		return -EOPNOTSUPP;
+	if (qopt->command != TC_TBF_REPLACE && qopt->command != TC_TBF_DESTROY)
+		return -EOPNOTSUPP;
+
+	mutex_lock(&ppe->flow_lock);
+	ppe->wan_rate = qopt->command == TC_TBF_REPLACE ?
+			qopt->replace_params.rate.rate_bytes_ps : 0;
+	ret = cortina_ppe_wan_shaper_apply(ppe);
+	mutex_unlock(&ppe->flow_lock);
+	return ret;
+}
+
 /*
  * ndo_setup_tc of the NI netdev (which the DSA LAN ports forward to) and of
  * the GPON WAN netdev: both feed the one engine.
@@ -1606,6 +1642,8 @@ int cortina_ppe_setup_tc(struct net_device *dev, enum tc_setup_type type,
 	case TC_SETUP_BLOCK:
 	case TC_SETUP_FT:
 		return cortina_ppe_setup_block(ppe, dev, type_data);
+	case TC_SETUP_QDISC_TBF:
+		return cortina_ppe_wan_tbf(ppe, dev, type_data);
 	default:
 		return -EOPNOTSUPP;
 	}
@@ -1631,6 +1669,11 @@ void cortina_ppe_wan_path_set(u16 gem_id, u8 tcont_idx)
 	if (!gem_id && READ_ONCE(ppe->pppoe_session)) {
 		mutex_lock(&ppe->flow_lock);
 		cortina_ppe_set_session(ppe, 0);
+		mutex_unlock(&ppe->flow_lock);
+	}
+	if (READ_ONCE(ppe->wan_rate)) {
+		mutex_lock(&ppe->flow_lock);
+		cortina_ppe_wan_shaper_apply(ppe);
 		mutex_unlock(&ppe->flow_lock);
 	}
 }
@@ -1735,8 +1778,10 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 	INIT_LIST_HEAD(&ppe->block_cb_list);
 	INIT_DELAYED_WORK(&ppe->sweep_work, cortina_ppe_sweep_work);
 	ppe->ppp_nb.notifier_call = cortina_ppe_netdev_event;
-	if (ni->tx && ni->tx->netdev)
+	if (ni->tx && ni->tx->netdev) {
+		ppe->ni_dev = ni->tx->netdev;
 		cortina_ppe_router_mac_set(ppe, ni->tx->netdev->dev_addr);
+	}
 
 	ppe->shadow_crc32 = devm_kcalloc(dev, PPE_ENTRIES, sizeof(u32),
 					 GFP_KERNEL);
