@@ -813,6 +813,13 @@ struct cortina_gpon {
 	u8 sn[8];			/* wire order: 4 ASCII vendor-id + 4 VSSN bytes */
 	bool sn_valid;			/* userspace has set sn: ranging may start */
 	bool activated;			/* cg_mac_activate() has run at least once */
+	/*
+	 * cg_reinit_link() stops the PON clock; a GPON MAC access then stalls
+	 * the bus. cg_mac_rd() readers check mac_reset under RCU, the status
+	 * dump (which sleeps) takes reset_lock, and the IRQ is disabled.
+	 */
+	bool mac_reset;
+	struct mutex reset_lock;
 	struct work_struct activate_work;	/* (re)ranging, off the caller's path */
 	struct cortina_epon *epon;		/* 1G EPON mode controller */
 };
@@ -1698,7 +1705,13 @@ static void cg_frame_var_update(struct cortina_gpon *cg)
 
 static inline u32 cg_mac_rd(struct cortina_gpon *cg, u32 off)
 {
-	return readl(cg->mac + off);
+	u32 v = 0;
+
+	rcu_read_lock();
+	if (!READ_ONCE(cg->mac_reset))
+		v = readl(cg->mac + off);
+	rcu_read_unlock();
+	return v;
 }
 
 /*
@@ -1776,8 +1789,17 @@ static void cg_mac_intr_arm(struct cortina_gpon *cg)
  */
 static void cg_reinit_link(struct cortina_gpon *cg)
 {
+	mutex_lock(&cg->reset_lock);
+	if (cg->irq >= 0)
+		disable_irq(cg->irq);
+	WRITE_ONCE(cg->mac_reset, true);
+	synchronize_rcu();
 	cg_glb_reset(cg);
 	cg_psds_init(cg);
+	WRITE_ONCE(cg->mac_reset, false);
+	if (cg->irq >= 0)
+		enable_irq(cg->irq);
+	mutex_unlock(&cg->reset_lock);
 	cg_mac_intr_arm(cg);	/* the GTC reset cleared the MAC int enables */
 	/* sn_lock: cg_mac_activate() programs the identity from cg->sn */
 	mutex_lock(&cg->sn_lock);
@@ -3880,9 +3902,8 @@ static void cg_show_gpon_mib(struct seq_file *m, struct cortina_gpon *cg)
 		   cg_mac_rd(cg, CG_REG_FEC_CORR_BYTES));
 }
 
-static int cg_status_show(struct seq_file *m, void *v)
+static void cg_status_dump(struct cortina_gpon *cg, struct seq_file *m)
 {
-	struct cortina_gpon *cg = m->private;
 	char vendor[5], sn_str[13];
 	u32 onu, alarm;
 
@@ -4063,6 +4084,15 @@ static int cg_status_show(struct seq_file *m, void *v)
 	 * reads
 	 */
 	cg_optic_sample(cg, m);
+}
+
+static int cg_status_show(struct seq_file *m, void *v)
+{
+	struct cortina_gpon *cg = m->private;
+
+	mutex_lock(&cg->reset_lock);
+	cg_status_dump(cg, m);
+	mutex_unlock(&cg->reset_lock);
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(cg_status);
@@ -4743,6 +4773,7 @@ static int cortina_gpon_probe(struct platform_device *pdev)
 	spin_lock_init(&cg->omci_lock);
 	spin_lock_init(&cg->data_lock);
 	mutex_init(&cg->sn_lock);
+	mutex_init(&cg->reset_lock);
 	spin_lock_init(&cg->puc_cnt_lock);
 	/*
 	 * Initialise the event ring and bottom half here rather than in
