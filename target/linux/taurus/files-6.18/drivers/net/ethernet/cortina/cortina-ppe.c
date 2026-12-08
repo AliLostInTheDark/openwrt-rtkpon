@@ -1056,6 +1056,7 @@ struct cortina_ppe_flow_data {
 	u16				rule_vid;	/* VLAN_PUSH */
 	bool				rule_vlan_pop;
 	u16				pppoe_sid;	/* PPPOE_PUSH */
+	u32				priority;	/* PRIORITY: egress cos */
 
 	/* WAN encapsulation, from the rule or the forward path */
 	struct cortina_ppe_wan_encap	wan;
@@ -1214,6 +1215,12 @@ static int cortina_ppe_flow_parse_actions(struct flow_rule *rule,
 		case FLOW_ACTION_VLAN_POP:
 			d->rule_vlan_pop = true;
 			break;
+		case FLOW_ACTION_PRIORITY:
+			/* the 8 VOQs of the egress port, VOQ 7 served first */
+			if (fa->priority > 7)
+				return -EOPNOTSUPP;
+			d->priority = fa->priority;
+			break;
 		default:
 			return -EOPNOTSUPP;
 		}
@@ -1328,6 +1335,10 @@ static int cortina_ppe_flow_build(struct cortina_ppe *ppe,
 	ppe_act_set(act, TTL_DEC, 1);
 	if (d->ds)
 		ppe_act_set(act, TTL_ZERO_DROP, 1);
+	if (d->priority) {
+		ppe_act_set(act, COS_UPDATE_EN, 1);
+		ppe_act_set(act, COS, d->priority);
+	}
 
 	if (!d->dmac_lo || !d->dmac_hi)
 		return -EOPNOTSUPP;
