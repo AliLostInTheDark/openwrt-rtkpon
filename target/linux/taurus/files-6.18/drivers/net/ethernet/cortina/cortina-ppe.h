@@ -90,6 +90,11 @@ struct cortina_ppe {
 	u8			data_tcont;
 	u16			pppoe_session;	/* 0 = IPoE */
 
+	/* GPON upstream shaper (root TBF on the WAN netdev), under flow_lock */
+	struct net_device	*ni_dev;	/* the NI conduit: no TBF there */
+	u64			wan_rate;	/* bytes/s, 0 = off */
+	u32			wan_shp_port;	/* L3 TE port programmed, 0 = none */
+
 	struct {
 		atomic_t installed;
 		atomic_t ds_installed;
