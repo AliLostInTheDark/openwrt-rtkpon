@@ -833,6 +833,33 @@ enum cortina_ni_win {
 #define CA_NI_TE_TE_GLB_CTRL			0x9004	/* phys 0xf4309004; reset 0x00000000 */
 #define  CA_NI_TE_GLB_DEEPQ_VOQ_RDY		GENMASK(15, 8)	/* glb_deepq_voq_rdy_en  */
 #define  CA_NI_TE_GLB_DEEPQ_PORT_RDY		GENMASK(23, 16)	/* glb_deepq_port_rdy_en */
+#define  CA_NI_TE_GLB_SHP_EN			BIT(1)		/* shp_en, off at reset */
+
+/*
+ * Port token-bucket shapers (TBC memories, vendor
+ * aal_l{2,3}_te_shaper_port_tbc_set()). Indirect: DATA0, DATA1, then ACCESS
+ * = access | rbw | port; a read sets access only and waits for it to clear.
+ * Board-mapped: L2 TE port n shapes everything leaving NI port n (switched,
+ * PPE-routed and CPU TX); L3 TE port 16 + T-CONT shapes the GPON upstream.
+ * The L2 TE shp_en is set with L2TM_L2TE_GLB_CTRL at init.
+ */
+#define CA_NI_L2TE_SHP_PORT_TBC_ACCESS		0x2718	/* phys 0xf4302718, 16 ports */
+#define CA_NI_L2TE_SHP_PORT_TBC_DATA1		0x271c
+#define CA_NI_L2TE_SHP_PORT_TBC_DATA0		0x2720
+#define CA_NI_TE_SHP_PORT_TBC_ACCESS		0x9310	/* phys 0xf4309310, 32 ports */
+#define CA_NI_TE_SHP_PORT_TBC_DATA1		0x9314
+#define CA_NI_TE_SHP_PORT_TBC_DATA0		0x9318
+#define  CA_NI_SHP_TBC_ACCESS			BIT(31)
+#define  CA_NI_SHP_TBC_WRITE			BIT(30)		/* rbw */
+#define  CA_NI_SHP_TBC_D0_RATE_K		GENMASK(9, 0)	/* rate = m * 1000 + k kbit/s */
+#define  CA_NI_SHP_TBC_D0_RATE_M		GENMASK(25, 10)
+#define  CA_NI_SHP_TBC_D0_BS_LO			GENMASK(31, 26)	/* bucket size, low 6 bits */
+#define  CA_NI_SHP_TBC_D1_BS_HI			GENMASK(5, 0)
+#define  CA_NI_SHP_TBC_D1_ENB			GENMASK(7, 6)
+#define   CA_NI_SHP_TBC_ENB_SHAPE		2
+#define  CA_NI_SHP_TBC_D1_TBC			GENMASK(29, 9)	/* token count; full at reset */
+#define CA_NI_TE_SHP_WAN_PORT0			16	/* + data T-CONT index */
+#define CA_NI_TE_SHP_PORTS			32
 
 /*
  * TE_CB DQSCH thresholds.  At reset the port high threshold is 0, so the

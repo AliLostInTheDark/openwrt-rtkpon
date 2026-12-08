@@ -1537,6 +1537,58 @@ static void cortina_ni_tx_set_mac(struct cortina_ni *ni,
 		eth_hw_addr_random(ndev);
 }
 
+static DEFINE_SPINLOCK(cortina_ni_shp_lock);	/* TBC indirect access */
+
+/*
+ * Program a port shaper (see CA_NI_L2TE_SHP_PORT_TBC_ACCESS); rate 0 restores
+ * the reset entry, shaper off and bucket full. Only the rate is offloaded.
+ */
+int cortina_ni_shaper_set(void __iomem *base, bool l3, u32 port,
+			  u64 rate_bytes_ps)
+{
+	u32 acc = l3 ? CA_NI_TE_SHP_PORT_TBC_ACCESS : CA_NI_L2TE_SHP_PORT_TBC_ACCESS;
+	u32 d0r = l3 ? CA_NI_TE_SHP_PORT_TBC_DATA0 : CA_NI_L2TE_SHP_PORT_TBC_DATA0;
+	u32 d1r = l3 ? CA_NI_TE_SHP_PORT_TBC_DATA1 : CA_NI_L2TE_SHP_PORT_TBC_DATA1;
+	u64 kbps = div_u64(rate_bytes_ps, 125);
+	u32 mbps = div_u64(kbps, 1000);
+	u32 d0 = 0, d1 = CA_NI_SHP_TBC_D1_TBC, v;
+	unsigned long flags;
+	int ret;
+
+	if (port >= (l3 ? CA_NI_TE_SHP_PORTS : CA_NI_LAN_PORT_COUNT))
+		return -EINVAL;
+	if (mbps > FIELD_MAX(CA_NI_SHP_TBC_D0_RATE_M))
+		return -ERANGE;
+	if (kbps) {
+		/* the vendor's minimum bucket in byte mode: one unit per 512 Mbit/s */
+		u32 bs = max(DIV_ROUND_UP(mbps, 512), 1u);
+
+		d0 = FIELD_PREP(CA_NI_SHP_TBC_D0_RATE_K, kbps - mbps * 1000ULL) |
+		     FIELD_PREP(CA_NI_SHP_TBC_D0_RATE_M, mbps) |
+		     FIELD_PREP(CA_NI_SHP_TBC_D0_BS_LO, bs & 0x3f);
+		d1 |= FIELD_PREP(CA_NI_SHP_TBC_D1_BS_HI, bs >> 6) |
+		      FIELD_PREP(CA_NI_SHP_TBC_D1_ENB, CA_NI_SHP_TBC_ENB_SHAPE);
+	}
+
+	spin_lock_irqsave(&cortina_ni_shp_lock, flags);
+	ret = readl_poll_timeout_atomic(base + acc, v, !(v & CA_NI_SHP_TBC_ACCESS),
+					0, 100);
+	if (!ret) {
+		writel(d0, base + d0r);
+		writel(d1, base + d1r);
+		writel(CA_NI_SHP_TBC_ACCESS | CA_NI_SHP_TBC_WRITE | port, base + acc);
+		/* the L3 TE leaves shaping off globally at reset */
+		if (l3 && kbps) {
+			v = readl(base + CA_NI_TE_TE_GLB_CTRL);
+			if (!(v & CA_NI_TE_GLB_SHP_EN))
+				writel(v | CA_NI_TE_GLB_SHP_EN,
+				       base + CA_NI_TE_TE_GLB_CTRL);
+		}
+	}
+	spin_unlock_irqrestore(&cortina_ni_shp_lock, flags);
+	return ret;
+}
+
 int cortina_ni_tx_probe(struct cortina_ni *ni)
 {
 	struct net_device *ndev;
