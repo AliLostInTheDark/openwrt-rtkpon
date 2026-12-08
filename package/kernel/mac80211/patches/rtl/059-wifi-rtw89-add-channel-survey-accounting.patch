@@ -24,7 +24,20 @@ diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/re
 index cc3c102..a9d7c54 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -7107,6 +7107,8 @@ void rtw89_core_scan_complete(struct rtw89_dev *rtwdev,
+@@ -4030,6 +4030,12 @@ static void rtw89_core_rx_to_mac80211(struct rtw89_dev *rtwdev,
+ 	rtw89_core_update_rx_freq_from_ie(rtwdev, skb_ppdu, rx_status);
+ 	rtw89_core_correct_mcc_chan(rtwdev, desc_info, rx_status, phy_ppdu);
+ 
++	if (unlikely(rx_status->band >= NUM_NL80211_BANDS ||
++		     !rtwdev->hw->wiphy->bands[rx_status->band])) {
++		dev_kfree_skb_any(skb_ppdu);
++		return;
++	}
++
+ 	/* In low power mode, it does RX in thread context. */
+ 	local_bh_disable();
+ 	ieee80211_rx_napi(rtwdev->hw, NULL, skb_ppdu, napi);
+@@ -7110,6 +7116,8 @@ void rtw89_core_scan_complete(struct rtw89_dev *rtwdev,
  				    "scan send null-0 failed: %d\n", ret);
  	}
  
@@ -33,7 +46,7 @@ index cc3c102..a9d7c54 100644
  	rtwdev->scanning = false;
  	rtw89_for_each_active_bb(rtwdev, bb)
  		bb->dig.bypass_dig = true;
-@@ -7855,9 +7857,6 @@ struct rtw89_dev *rtw89_alloc_ieee80211_hw(struct device *device,
+@@ -7858,9 +7866,6 @@ struct rtw89_dev *rtw89_alloc_ieee80211_hw(struct device *device,
  		ops->cancel_remain_on_channel = NULL;
  	}
  

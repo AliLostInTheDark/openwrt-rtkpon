@@ -36,7 +36,7 @@ index 3587921..4934635 100644
  	tx_req.skb = skb;
  	tx_req.vif = vif;
  	tx_req.sta = sta;
-@@ -4883,10 +4886,13 @@ static void rtw89_core_txq_work(struct work_struct *w)
+@@ -4889,10 +4892,13 @@ static void rtw89_core_txq_work(struct work_struct *w)
  	bool reinvoke = false;
  	u8 ac;
  
@@ -51,7 +51,7 @@ index 3587921..4934635 100644
  		/* reinvoke to process the last frame */
  		mod_delayed_work(rtwdev->txq_wq, &rtwdev->txq_reinvoke_work, 1);
  	}
-@@ -6733,6 +6739,7 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
+@@ -6739,6 +6745,7 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
  	rtw89_btc_ntfy_radio_state(rtwdev, BTC_RFCTRL_WL_OFF);
  
  	clear_bit(RTW89_FLAG_RUNNING, rtwdev->flags);
@@ -59,7 +59,7 @@ index 3587921..4934635 100644
  
  	wiphy_work_cancel(wiphy, &rtwdev->c2h_work);
  	wiphy_work_cancel(wiphy, &rtwdev->cancel_6ghz_probe_work);
-@@ -6740,7 +6747,9 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
+@@ -6746,7 +6753,9 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
  	wiphy_work_cancel(wiphy, &btc->arp_notify_work);
  	wiphy_work_cancel(wiphy, &btc->dhcp_notify_work);
  	wiphy_work_cancel(wiphy, &btc->icmp_notify_work);
