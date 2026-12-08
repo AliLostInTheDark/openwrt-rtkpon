@@ -1,0 +1,11 @@
+#!/bin/sh
+# Keep the RFC 9096 prefix history across reboots: the ISP hands out a new
+# delegated prefix on every PPPoE session, and with the history in /tmp the
+# LAN keeps the dead prefix as preferred after a reboot. Written only when
+# the prefix changes.
+[ "$(uci -q get dhcp.odhcpd.piodir)" = /tmp/odhcpd-piodir ] || exit 0
+uci -q batch <<-EOT
+	set dhcp.odhcpd.piodir='/etc/odhcpd/pio'
+	commit dhcp
+EOT
+exit 0
