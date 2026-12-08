@@ -3839,6 +3839,9 @@ static void cg_wan_create(struct cortina_gpon *cg)
 	strscpy(ndev->name, "pon0", sizeof(ndev->name));
 	ndev->netdev_ops = &cg_wan_ops;
 	ndev->ethtool_ops = &cg_wan_ethtool_ops;
+	/* sch_tbf offloads to ndo_setup_tc only with this set */
+	ndev->hw_features |= NETIF_F_HW_TC;
+	ndev->features |= NETIF_F_HW_TC;
 	if (is_valid_ether_addr(cg->wan_addr))
 		eth_hw_addr_set(ndev, cg->wan_addr);
 	else
