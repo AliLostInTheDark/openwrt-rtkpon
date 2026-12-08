@@ -1586,6 +1586,36 @@ static void cg_mac_activate(struct cortina_gpon *cg)
 }
 
 static void cg_led_update(struct cortina_gpon *cg, u8 state);
+static void cg_reinit_link(struct cortina_gpon *cg);
+
+/* How long a re-range keeps the laser dark for the OLT to drop the ONU-ID */
+#define CG_RERANGE_DARK_US	(20 * USEC_PER_SEC)
+
+/*
+ * A new identity on a ranged link. Rewriting the serial number registers
+ * leaves the FSM in O5, and the OLT keeps the ONU-ID bound to the old serial
+ * number, so it never opens the OMCC for the new one. Go dark until the OLT
+ * deactivates the ONU (the event path resets the datapath on the O5 exit),
+ * then range again from a reset MAC, as after a fibre pull.
+ */
+static void cg_rerange(struct cortina_gpon *cg)
+{
+	u8 state = CG_ONU_STATE(readl(cg->mac + CG_REG_GPON_ONU));
+	u32 onu;
+
+	cg_tx_pins(cg, false);
+	if ((state == CG_STATE_OPERATION || state == CG_STATE_POPUP) &&
+	    read_poll_timeout(readl, onu,
+			      CG_ONU_STATE(onu) != CG_STATE_OPERATION &&
+			      CG_ONU_STATE(onu) != CG_STATE_POPUP,
+			      100 * USEC_PER_MSEC, CG_RERANGE_DARK_US, true,
+			      cg->mac + CG_REG_GPON_ONU))
+		dev_warn(cg->dev, "OLT kept the ONU-ID with the laser off - re-ranging anyway\n");
+	/* the O5 exit runs in isr_work; finish it before the MAC is reset */
+	flush_work(&cg->isr_work);
+	cancel_delayed_work_sync(&cg->coldstart_work);
+	cg_reinit_link(cg);
+}
 
 /*
  * Program the identity, start ranging, and check the vendor-id readback against
@@ -1602,7 +1632,10 @@ static void cg_activate_start(struct cortina_gpon *cg)
 	cg_sn_format(cg->sn, sn_str);
 	dev_dbg(cg->dev, "activating with serial number %s\n", sn_str);
 
-	cg_mac_activate(cg);
+	if (cg->activated)
+		cg_rerange(cg);
+	else
+		cg_mac_activate(cg);
 	cg->activated = true;
 
 	vid = readl(cg->mac + CG_REG_VENDOR);
