@@ -30,6 +30,7 @@
 #include <linux/phylink.h>
 #include <linux/platform_device.h>
 #include <net/dsa.h>
+#include <net/pkt_cls.h>
 
 #include "cortina-ni.h"
 #include "cortina-ni-regs.h"
@@ -432,6 +433,29 @@ static int cortina_dsa_port_fdb_dump(struct dsa_switch *ds, int port,
 	return ret;
 }
 
+/* A root TBF caps everything the port sends: switched, PPE-routed, CPU */
+static int cortina_dsa_port_setup_tc(struct dsa_switch *ds, int port,
+				     enum tc_setup_type type, void *type_data)
+{
+	struct tc_tbf_qopt_offload *qopt = type_data;
+	struct cortina_ni *ni = ds->priv;
+	u64 rate = 0;
+
+	if (type != TC_SETUP_QDISC_TBF || qopt->parent != TC_H_ROOT)
+		return -EOPNOTSUPP;
+
+	switch (qopt->command) {
+	case TC_TBF_REPLACE:
+		rate = qopt->replace_params.rate.rate_bytes_ps;
+		fallthrough;
+	case TC_TBF_DESTROY:
+		return cortina_ni_shaper_set(ni->win[CA_NI_WIN_NI], false, port,
+					     rate);
+	default:
+		return -EOPNOTSUPP;
+	}
+}
+
 static const struct dsa_switch_ops cortina_dsa_switch_ops = {
 	.get_tag_protocol	= cortina_dsa_get_tag_protocol,
 	.setup			= cortina_dsa_setup,
@@ -452,6 +476,7 @@ static const struct dsa_switch_ops cortina_dsa_switch_ops = {
 	.port_fdb_del		= cortina_dsa_port_fdb_del,
 	.port_fast_age		= cortina_dsa_port_fast_age,
 	.port_fdb_dump		= cortina_dsa_port_fdb_dump,
+	.port_setup_tc		= cortina_dsa_port_setup_tc,
 };
 
 /*
