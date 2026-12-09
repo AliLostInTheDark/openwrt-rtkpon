@@ -619,7 +619,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	default:
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.c
-@@ -0,0 +1,1880 @@
+@@ -0,0 +1,1889 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Minimal-invasive runtime registration interface and mac80211/rtw89 ABI
@@ -1838,8 +1838,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +
 +void rtw89_wfo_detach(struct rtw89_dev *rtwdev)
 +{
++	struct rtw89_pci *rtwpci = (struct rtw89_pci *)rtwdev->priv;
 +	struct rtw89_wfo *wfo = rtwdev->wfo;
 +	const struct cortina_wfo_backend_ops *ops;
++	unsigned long flags;
 +
 +	if (!wfo)
 +		return;
@@ -1852,6 +1854,13 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +		WRITE_ONCE(wfo->attached, false);
 +		synchronize_rcu();
 +		ops->detach(wfo->wfo_ctx, false);
++
++		/* The cached mask still lacks the RX bits WFO cleared; the next
++		 * start enables it as-is if the backend is gone by then.
++		 */
++		spin_lock_irqsave(&rtwpci->irq_lock, flags);
++		rtw89_chip_config_intr_mask(rtwdev, RTW89_PCI_INTR_MASK_NORMAL);
++		spin_unlock_irqrestore(&rtwpci->irq_lock, flags);
 +	}
 +	mutex_unlock(&wfo->ctrl_mutex);
 +}
