@@ -255,8 +255,10 @@
 			      <0x0 0xb0000000 0x0 0x1000>,
 			      <0x0 0xb0001000 0x0 0x2000>,
 			      <0x0 0xb0300000 0x0 0x100000>,
-			      <0x0 0xf4335000 0x0 0x2000>;
-			reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy";
+			      <0x0 0xf4335000 0x0 0x2000>,
+			      <0x0 0xf432c100 0x0 0x1c>;
+			reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy",
+				    "ddr-atu";
 			realtek,glb = <&glb>;
 			#address-cells = <3>;
 			#size-cells = <2>;
@@ -292,8 +294,10 @@
 			      <0x0 0xa0000000 0x0 0x1000>,
 			      <0x0 0xa0001000 0x0 0x2000>,
 			      <0x0 0xa0300000 0x0 0x100000>,
-			      <0x0 0xf4333000 0x0 0x2000>;
-			reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy";
+			      <0x0 0xf4333000 0x0 0x2000>,
+			      <0x0 0xf432c000 0x0 0x1c>;
+			reg-names = "glbl-regs", "dbi", "config", "iatu", "serdes-phy",
+				    "ddr-atu";
 			realtek,glb = <&glb>;
 			#address-cells = <3>;
 			#size-cells = <2>;
