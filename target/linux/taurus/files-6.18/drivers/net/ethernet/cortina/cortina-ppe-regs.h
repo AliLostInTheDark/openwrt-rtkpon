@@ -163,6 +163,10 @@
 #define PPE_ACT_MCGID_BITS		10
 #define PPE_ACT_MC_SHIFT		18
 #define PPE_ACT_MC_BITS			1
+#define PPE_ACT_MDATA_VLD_SHIFT		19	/* metadata byte for the egress */
+#define PPE_ACT_MDATA_VLD_BITS		1
+#define PPE_ACT_MDATA_SHIFT		20
+#define PPE_ACT_MDATA_BITS		8
 #define PPE_ACT_L3_IF_VLD_SHIFT		28
 #define PPE_ACT_L3_IF_VLD_BITS		1
 #define PPE_ACT_IGR_L3_IF_SHIFT		30
