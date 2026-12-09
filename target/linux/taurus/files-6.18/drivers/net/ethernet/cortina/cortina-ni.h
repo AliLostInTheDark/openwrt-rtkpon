@@ -141,6 +141,7 @@ struct cortina_ni_tx {
 	 * the queue is stopped while a port has too much queued.
 	 */
 	struct hrtimer		pace_timer;	/* wakes the queue when a wire has room */
+	spinlock_t		pace_lock;	/* serializes wire_free[] across TXQs */
 	/* when each wire is idle again, and its speed (0 = no pacing) */
 	ktime_t			wire_free[CA_NI_DSA_USER_PORTS];
 	u32			wire_ps_per_byte[CA_NI_DSA_USER_PORTS];
