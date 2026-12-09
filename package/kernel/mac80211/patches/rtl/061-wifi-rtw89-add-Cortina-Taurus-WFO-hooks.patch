@@ -564,7 +564,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	}
  
  	rtwsta_link->max_agg_wait = link_sta->agg.max_rc_amsdu_len / 1500 - 1;
-+	rtw89_wfo_rate_report(rtwdev, mac_id, ra_report);
++	rtw89_wfo_rate_report(rtwdev, link_sta->sta, mac_id, ra_report);
  }
  
  static void rtw89_phy_c2h_ra_rpt_iter(void *data, struct ieee80211_sta *sta)
@@ -619,7 +619,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	default:
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.c
-@@ -0,0 +1,1890 @@
+@@ -0,0 +1,1884 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Minimal-invasive runtime registration interface and mac80211/rtw89 ABI
@@ -1706,7 +1706,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +int cortina_wfo_register_backend(const struct cortina_wfo_backend_ops *ops)
 +{
 +	struct rtw89_wfo *wfo;
-+	int ret = 0;
 +
 +	if (!ops || ops->abi_version != CORTINA_WFO_ABI_VERSION ||
 +	    !ops->probe_radio || !ops->free_radio || !ops->attach ||
@@ -1728,8 +1727,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +		if (err) {
 +			rtw89_warn(rtwdev, "WFO backend probe failed: %d\n",
 +				   err);
-+			if (!ret)
-+				ret = err;
 +			continue;
 +		}
 +		if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags)) {
@@ -2047,14 +2044,14 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +}
 +EXPORT_SYMBOL_GPL(rtw89_wfo_rx_intr_mask);
 +
-+void rtw89_wfo_rate_report(struct rtw89_dev *rtwdev, u8 macid,
-+			   const struct rtw89_ra_report *report)
++void rtw89_wfo_rate_report(struct rtw89_dev *rtwdev, struct ieee80211_sta *sta,
++			   u8 macid, const struct rtw89_ra_report *report)
 +{
 +	struct rtw89_wfo *wfo = rtwdev->wfo;
 +	const struct cortina_wfo_backend_ops *ops;
 +	void *ctx;
 +	struct cortina_wfo_sta_caps caps = {};
-+	struct ieee80211_sta *sta;
++	struct ieee80211_vif *vif;
 +	bool is_eht = !!(report->txrate.flags & RATE_INFO_FLAGS_EHT_MCS);
 +
 +	if (!wfo || !READ_ONCE(wfo->tx_active) || !macid ||
@@ -2071,11 +2068,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +				 NULL);
 +		goto out;
 +	}
-+	sta = ieee80211_find_sta_by_ifaddr(rtwdev->hw, wfo->peer_addr[macid],
-+					   rtw89_wfo_bssid_arg(wfo->peer_bssid[macid]));
-+	if (!sta)
-+		goto out;
-+	rtw89_wfo_fill_sta_caps(rtwdev, NULL, sta, wfo->peer_bssid[macid], &caps);
++	vif = rtwvif_to_vif_safe(sta_to_rtwsta(sta)->rtwvif);
++	rtw89_wfo_fill_sta_caps(rtwdev, vif, sta, NULL, &caps);
 +	ops->rate_report(ctx, macid, report->hw_rate & 0x1ff, false, &caps);
 +out:
 +	rcu_read_unlock();
@@ -2512,7 +2506,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +#endif
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.h
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,146 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __RTW89_WFO_H__
 +#define __RTW89_WFO_H__
@@ -2553,8 +2547,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +int rtw89_wfo_fallback_tx_fixup(struct sk_buff *skb);
 +int rtw89_wfo_rx_poll(struct rtw89_dev *rtwdev, int budget);
 +void rtw89_wfo_rx_intr_mask(struct rtw89_dev *rtwdev);
-+void rtw89_wfo_rate_report(struct rtw89_dev *rtwdev, u8 macid,
-+			   const struct rtw89_ra_report *report);
++void rtw89_wfo_rate_report(struct rtw89_dev *rtwdev, struct ieee80211_sta *sta,
++			   u8 macid, const struct rtw89_ra_report *report);
 +void rtw89_wfo_ba_session(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
 +			  struct ieee80211_sta *sta,
 +			  struct ieee80211_ampdu_params *params);
@@ -2606,7 +2600,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +static inline int rtw89_wfo_fallback_tx_fixup(struct sk_buff *skb) { return 0; }
 +static inline int rtw89_wfo_rx_poll(struct rtw89_dev *rtwdev, int budget) { return 0; }
 +static inline void rtw89_wfo_rx_intr_mask(struct rtw89_dev *rtwdev) {}
-+static inline void rtw89_wfo_rate_report(struct rtw89_dev *rtwdev, u8 macid,
++static inline void rtw89_wfo_rate_report(struct rtw89_dev *rtwdev,
++					 struct ieee80211_sta *sta, u8 macid,
 +					 const struct rtw89_ra_report *report) {}
 +static inline void rtw89_wfo_ba_session(struct rtw89_dev *rtwdev,
 +					struct ieee80211_vif *vif,
