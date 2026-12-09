@@ -666,6 +666,7 @@ static inline bool cortina_ni_wifi_frame(u32 hdra_lo, u32 meta)
 	case CA_NI_LSPID_WIFI:
 		return true;
 	case CA_NI_LPORT_L3_LAN:
+	case CA_NI_LPORT_L3_LAN_ALT:
 		return FIELD_GET(CA_NI_HDRC_W1_MDATA_SEL, meta) !=
 		       CA_NI_HDRC_W1_MDATA_NONE;
 	default:
