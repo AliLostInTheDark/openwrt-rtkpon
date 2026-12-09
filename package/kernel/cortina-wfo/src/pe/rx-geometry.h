@@ -28,6 +28,8 @@
 /* RX mailbox used only by PE1 to flush PE0 events to the shared soft IRQ. */
 #define RTL_AX_RX_EVENT_CONTEXT 188
 #define RTL_AX_RX_CROSS_TID 192
+/* RX mailbox words 200..208: reorder wait statistics, see wfo_status_show() */
+#define RTL_AX_RX_REORDER_STATS 200
 /* PE1 retains selected MPDUs locally until TXBD credit permits publication. */
 #define RTL_AX_TX_PUBLISH_WRITE 193
 #define RTL_AX_TX_PUBLISH_READ 194

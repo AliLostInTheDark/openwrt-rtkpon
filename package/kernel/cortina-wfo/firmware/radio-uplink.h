@@ -400,7 +400,10 @@ static inline u32 __attribute__((always_inline)) rx_reorder(
 	volatile u32 *bar = (void *)mailbox[2];
 	/* Port0 TSF runs in microseconds. Allow a short RX retry to complete
 	 * before transferring the entire TID to mac80211's reorder queue. */
-	if (search[0] != key) search[2] = bar[0xc438 / 4];
+	if (search[0] != key) {
+		search[2] = bar[0xc438 / 4];
+		mailbox[RTL_AX_RX_REORDER_STATS]++;
+	}
 	u32 scan = search[0] == key ? search[1] : (read + 1) & 255;
 	search[0] = key;
 	sync();
@@ -421,7 +424,10 @@ static inline u32 __attribute__((always_inline)) rx_reorder(
 		u32 wd = *(u32 *)(buffer + 4);
 		if (!rx_needs_arm_barrier(buffer, wd)) continue;
 		u32 prefix[10], bytes, macid;
-		if (!rx_frame(mailbox, buffer, &wire, &bytes, &macid, prefix)) return 0;
+		if (!rx_frame(mailbox, buffer, &wire, &bytes, &macid, prefix)) {
+			mailbox[RTL_AX_RX_REORDER_STATS + 8]++;
+			return 0;
+		}
 		u8 *frame = (u8 *)prefix + ((u32)wire & 3);
 		u32 same_tid = macid == (order >> 16) &&
 			(frame[24] & 15) == ((order >> 12) & 15);
@@ -438,10 +444,20 @@ static inline u32 __attribute__((always_inline)) rx_reorder(
 			search[1] = scan;
 			return 1;
 		}
-		if (!owner) return 0;
+		if (!owner) {
+			mailbox[RTL_AX_RX_REORDER_STATS + 8]++;
+			return 0;
+		}
 		*status = owner;
 		mailbox[191]++;
-		if (same_tid) return 1;
+		if (same_tid) {
+			/* The missing MPDU arrived: bucket the wait in TSF us. */
+			u32 waited = bar[0xc438 / 4] - search[2];
+			mailbox[RTL_AX_RX_REORDER_STATS + 1]++;
+			mailbox[RTL_AX_RX_REORDER_STATS + 2 + (waited >= 1000) +
+				(waited >= 4000) + (waited >= 16000)]++;
+			return 1;
+		}
 		mailbox[RTL_AX_RX_CROSS_TID]++;
 	}
 	search[1] = scan;
@@ -456,11 +472,13 @@ static inline u32 __attribute__((always_inline)) rx_reorder(
 	/* Finish PE0's known capture batch before giving an SN gap to ARM.
 	 * A full work ring must fall back so ARM can release its head.
 	 * 2.4G HE20/HT20 air retries take longer than 5G HE160. */
-	return ((write + 1) & 255) != mailbox[RTL_AX_RX_WORK_READ] &&
+	u32 hold = ((write + 1) & 255) != mailbox[RTL_AX_RX_WORK_READ] &&
 		(write != mailbox[RTL_AX_RX_WORK_WRITE] ||
 		 mailbox[81] != mailbox[RTL_AX_RX_HW_PRODUCER] ||
 		 (u32)(bar[0xc438 / 4] - search[2]) <
 		 (mailbox[2] == 0xb2000000 ? 16000 : 4000));
+	if (!hold) mailbox[RTL_AX_RX_REORDER_STATS + 7]++;
+	return hold;
 }
 
 static void __attribute__((noinline)) rx_status_poll(volatile u32 *mailbox)
