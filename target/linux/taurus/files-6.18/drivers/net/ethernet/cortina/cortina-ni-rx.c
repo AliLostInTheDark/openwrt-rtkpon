@@ -205,6 +205,17 @@ static int cortina_ni_rx_push_buf(struct cortina_ni *ni, u32 eqid, u32 pa,
 	return -EBUSY;
 }
 
+/* push a buffer of another pool through the doorbell NAPI recycles into */
+int cortina_ni_rx_pool_push(struct cortina_ni *ni, u32 eqid, u32 pa)
+{
+	int ret;
+
+	spin_lock_bh(&ni->rx->recycle_lock);
+	ret = cortina_ni_rx_push_buf(ni, eqid, pa, CA_NI_RX_PUSH_TIMEOUT_US);
+	spin_unlock_bh(&ni->rx->recycle_lock);
+	return ret;
+}
+
 /* ------------------------------------------------------------------ */
 /* CPU-pool buffers                                                    */
 /* ------------------------------------------------------------------ */
@@ -1089,6 +1100,7 @@ static u32 cortina_ni_rx_frame(struct cortina_ni *ni, struct napi_struct *napi,
 	u32 swid = FIELD_GET(CA_NI_RX_DESC_SWID, desc);
 	u32 base = lower_32_bits(rx->cpu_dram_dma);
 	u32 hdra_hi = 0, hdra_lo = 0, off_in_region, buf_max;
+	u32 meta = 0;	/* HEADER_CPU metadata word */
 	u32 rpa;	/* the PA to hand back, or 0 if this buffer is not ours */
 	struct sk_buff *skb;
 	bool pp_buf = false;
@@ -1277,6 +1289,18 @@ have_buf:
 	 * the router still reaches gpon0.  L3_WAN is a WAN-only lspid and this
 	 * is gated on the armed engine.
 	 */
+	if (!swid && (hdra_hi & CA_NI_HDRA_W0_CPU_FLG))
+		meta = get_unaligned_be32(buf + CA_NI_RX_HDRA_OFF + 12);
+	if (unlikely(!swid && cortina_ni_wifi_frame(hdra_lo, meta))) {
+		skb = cortina_ni_rx_skb(rx, napi, buf, pp_buf, off, len, &rpa);
+		if (unlikely(!skb)) {
+			rx->drop_nobuf++;
+			return rpa;
+		}
+		cortina_ni_wifi_rx(ni, napi, skb, meta);
+		return rpa;
+	}
+
 	if (unlikely(!swid)) {
 		/* shared with the chain path, see cortina_ni_rx_wan_dest() */
 		bool is_l3wan = false;
@@ -1539,7 +1563,7 @@ static int cortina_ni_rx_ple_dft_fwd(struct cortina_ni *ni, u32 lspid,
  * Bounded and non-fatal.
  */
 
-static void cortina_ni_rx_ind_store(struct cortina_ni *ni, u32 access_reg, unsigned int idx)
+void cortina_ni_rx_ind_store(struct cortina_ni *ni, u32 access_reg, unsigned int idx)
 {
 	void __iomem *acc = ni_base(ni) + access_reg;
 	u32 v;
@@ -3160,8 +3184,7 @@ static void cortina_ni_rx_eq_commit(struct cortina_ni *ni)
  * (aal_l3qm_set_epp_axi_attrib): write DATA0, trigger ACCESS = GO|write|ADDR,
  * then poll GO (bit31) clear, bounded.  A timeout is logged and skipped.
  */
-static void cortina_ni_rx_set_axi_attrib(struct cortina_ni *ni, u32 entry,
-					 u32 data0)
+void cortina_ni_rx_set_axi_attrib(struct cortina_ni *ni, u32 entry, u32 data0)
 {
 	u32 acc;
 	int i;

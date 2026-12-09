@@ -118,6 +118,8 @@ static const struct ca_ni_stat_grp cortina_ni_stat_grps[] = {
 	{ "rx_pon_wan_l3_miss_frames",	1, CA_ST_RX_U64, S_RX(wan_l3_frames) },
 	{ "rx_deepq_frames",		1, CA_ST_RX_U64, S_RX(dq_frames) },
 	{ "rx_deepq_sram_segs",		1, CA_ST_RX_U64, S_RX(dq_sram_segs) },
+	{ "rx_wifi_frames",		1, CA_ST_RX_U64, S_RX(wifi_frames) },
+	{ "rx_wifi_drops",		1, CA_ST_RX_U64, S_RX(wifi_drops) },
 	{ "rx_drop_no_sop",		1, CA_ST_RX_U64, S_RX(drop_nosop) },
 	{ "rx_drop_bad_paddr",		1, CA_ST_RX_U64, S_RX(drop_badpa) },
 	{ "rx_drop_bad_len",		1, CA_ST_RX_U64, S_RX(drop_len) },

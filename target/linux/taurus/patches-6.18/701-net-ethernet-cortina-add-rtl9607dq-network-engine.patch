@@ -10,7 +10,7 @@ Index: linux-6.18.60/drivers/net/ethernet/cortina/Kconfig
 ===================================================================
 --- linux-6.18.60.orig/drivers/net/ethernet/cortina/Kconfig
 +++ linux-6.18.60/drivers/net/ethernet/cortina/Kconfig
-@@ -20,4 +20,47 @@ config GEMINI_ETHERNET
+@@ -20,4 +20,55 @@ config GEMINI_ETHERNET
  	help
  	  This driver supports StorLink SL351x (Gemini) dual Gigabit Ethernet.
  
@@ -37,6 +37,14 @@ Index: linux-6.18.60/drivers/net/ethernet/cortina/Kconfig
 +	  Use the L3 forwarding engine of the network engine as a netfilter
 +	  flowtable hardware offload backend.
 +
++config CORTINA_NI_WIFI
++	bool "Wi-Fi offload support"
++	depends on CORTINA_NI
++	help
++	  Give the Wi-Fi offload packet engines (cortina-wfo) a QM CPU port
++	  and an uplink DMA ring per radio, so offloaded Wi-Fi traffic is
++	  exchanged with the network engine without the CPU.
++
 +config CORTINA_GPON
 +	tristate "Realtek RTL9607DQ GPON MAC support"
 +	depends on OF && HAS_IOMEM
@@ -62,7 +70,7 @@ Index: linux-6.18.60/drivers/net/ethernet/cortina/Makefile
 ===================================================================
 --- linux-6.18.60.orig/drivers/net/ethernet/cortina/Makefile
 +++ linux-6.18.60/drivers/net/ethernet/cortina/Makefile
-@@ -2,3 +2,14 @@
+@@ -2,3 +2,15 @@
  # Makefile for the Cortina Gemini network device drivers.
  
  obj-$(CONFIG_GEMINI_ETHERNET) += gemini.o
@@ -70,6 +78,7 @@ Index: linux-6.18.60/drivers/net/ethernet/cortina/Makefile
 +cortina_ni-y := cortina-ni.o cortina-ni-tx.o cortina-ni-rx.o cortina-ni-ethtool.o
 +cortina_ni-$(CONFIG_CORTINA_NI_DSA) += cortina-ni-dsa.o
 +cortina_ni-$(CONFIG_CORTINA_NI_FLOWOFFLOAD) += cortina-ppe.o cortina-ppe-debugfs.o
++cortina_ni-$(CONFIG_CORTINA_NI_WIFI) += cortina-ni-wifi.o
 +
 +obj-$(CONFIG_CORTINA_GPON) += cortina_gpon.o
 +cortina_gpon-y := cortina-gpon.o cortina-gpon-bosa.o cortina-i2c.o

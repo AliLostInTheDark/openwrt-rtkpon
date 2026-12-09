@@ -10,11 +10,13 @@
 #ifndef _CORTINA_NI_H
 #define _CORTINA_NI_H
 
+#include <linux/bitfield.h>
 #include <linux/hrtimer.h>
 #include <linux/netdevice.h>
 #include <linux/phylink.h>
 #include <linux/phy.h>
 #include <linux/regmap.h>
+#include <linux/soc/cortina/cortina-wifi.h>
 #include <linux/spinlock.h>
 #include <linux/timer.h>
 #include <linux/types.h>
@@ -366,6 +368,29 @@ struct cortina_ni_rx {
 	 */
 	u64			dq_frames;
 	u64			dq_sram_segs;	/* descriptors read from NE SRAM */
+	/* Wi-Fi uplink frames punted by the forwarding engine */
+	u64			wifi_frames;
+	u64			wifi_drops;	/* no running netdev for the port */
+};
+
+/*
+ * One Wi-Fi offload radio (cortina-ni-wifi.c): the empty-buffer pool and
+ * CPU-EPP rings of its QM CPU port, and its DMA-LSO uplink ring. Allocated and
+ * programmed on the first attach and kept, as the QM may still hold buffers
+ * of the pool after a detach.
+ */
+#define CA_NI_WIFI_RADIOS	2
+#define CA_NI_WIFI_CHUNKS	10	/* 256-buffer chunks of the largest pool */
+
+struct cortina_ni_wifi_radio {
+	void		*chunk[CA_NI_WIFI_CHUNKS];
+	dma_addr_t	chunk_dma[CA_NI_WIFI_CHUNKS];
+	void		*epp;
+	dma_addr_t	epp_dma;
+	void		*uplink;
+	dma_addr_t	uplink_dma;
+	bool		pool_ready;
+	bool		active;
 };
 
 struct cortina_ni {
@@ -388,6 +413,12 @@ struct cortina_ni {
 	u64			nihv_total[CA_NI_NIHV_CNT_COUNT];
 	/* debugfs root (the "ethtool -d" decode map); NULL without debugfs */
 	struct dentry		*dbgfs;
+
+#if IS_ENABLED(CONFIG_CORTINA_NI_WIFI)
+	struct mutex		wifi_lock;	/* wifi_dev updates, the radios */
+	struct net_device __rcu	*wifi_dev[CORTINA_WIFI_IDS + 1];
+	struct cortina_ni_wifi_radio wifi_radio[CA_NI_WIFI_RADIOS];
+#endif
 
 #if IS_ENABLED(CONFIG_CORTINA_NI_DSA)
 	/* DSA, see cortina-ni-dsa.c */
@@ -602,6 +633,52 @@ static inline void cortina_ppe_wan_path_set(u16 gem_id, u8 tcont_idx)
 {
 }
 #endif
+/* RX helpers shared with cortina-ni-wifi.c */
+void cortina_ni_rx_ind_store(struct cortina_ni *ni, u32 access_reg,
+			     unsigned int idx);
+void cortina_ni_rx_set_axi_attrib(struct cortina_ni *ni, u32 entry, u32 data0);
+int cortina_ni_rx_pool_push(struct cortina_ni *ni, u32 eqid, u32 pa);
+
+/*
+ * Wi-Fi offload (cortina-ni-wifi.c). An uplink frame the forwarding engine
+ * punts carries lspid CA_NI_LSPID_WIFI and its Wi-Fi port in the HEADER_CPU
+ * metadata; _rx() consumes it. One sent to the router MAC passes the L3FE,
+ * which rewrites lspid to L3_LAN but keeps the metadata.
+ */
+#if IS_ENABLED(CONFIG_CORTINA_NI_WIFI)
+void cortina_ni_wifi_init(struct cortina_ni *ni);
+void cortina_ni_wifi_rx(struct cortina_ni *ni, struct napi_struct *napi,
+			struct sk_buff *skb, u32 meta);
+
+static inline bool cortina_ni_wifi_frame(u32 hdra_lo, u32 meta)
+{
+	switch (FIELD_GET(CA_NI_HDRA_W1_LSPID, hdra_lo)) {
+	case CA_NI_LSPID_WIFI:
+		return true;
+	case CA_NI_LPORT_L3_LAN:
+		return FIELD_GET(CA_NI_HDRC_W1_MDATA_SEL, meta) !=
+		       CA_NI_HDRC_W1_MDATA_NONE;
+	default:
+		return false;
+	}
+}
+#else
+static inline void cortina_ni_wifi_init(struct cortina_ni *ni)
+{
+}
+
+static inline void cortina_ni_wifi_rx(struct cortina_ni *ni,
+				      struct napi_struct *napi,
+				      struct sk_buff *skb, u32 meta)
+{
+}
+
+static inline bool cortina_ni_wifi_frame(u32 hdra_lo, u32 meta)
+{
+	return false;
+}
+#endif
+
 void cortina_ni_rx_open(struct cortina_ni *ni);
 void cortina_ni_rx_stop(struct cortina_ni *ni);
 void cortina_ni_rx_link_up(struct cortina_ni *ni);	/* phylib link-up hook */
