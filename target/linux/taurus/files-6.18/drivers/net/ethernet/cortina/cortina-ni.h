@@ -569,6 +569,8 @@ void cortina_ppe_router_mac_set(struct cortina_ppe *ppe, const u8 *mac);
 int cortina_ppe_intf_add(struct cortina_ppe *ppe, const u8 *lan_mac);
 /* classifier rows and field CAMs of the stock firmware (RX classifier init) */
 int cortina_ppe_cls_stock_load(void __iomem *base);
+int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
+				const u8 *addr, unsigned int ldpid);
 /**
  * cortina_ppe_active() - whether the flow engine is up
  *
@@ -622,6 +624,13 @@ static inline int cortina_ppe_intf_add(struct cortina_ppe *ppe,
 static inline int cortina_ppe_cls_stock_load(void __iomem *base)
 {
 	return 0;
+}
+
+static inline int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe,
+					      struct net_device *dev,
+					      const u8 *addr, unsigned int ldpid)
+{
+	return -EOPNOTSUPP;
 }
 
 static inline bool cortina_ppe_active(void)
