@@ -1289,6 +1289,7 @@ static int wfo_rx_context_start(struct wfo_pe *pe)
 	}
 	memset(pe->rx.memory + RTL_AX_RX_WORK_STATUS, 0, 0x800);
 	memset(pe->rx.memory + RTL_AX_RX_REORDER_SEARCH, 0, 12);
+	memset(mailbox + RTL_AX_RX_REORDER_STATS * 4, 0, 9 * 4);
 	for (i = RTL_AX_RX_WORK_WRITE; i <= RTL_AX_RX_WORK_READ; i++)
 		put_unaligned_le32(0, mailbox + i * 4);
 	for (i = 0; i < 2; i++) {
@@ -4365,6 +4366,17 @@ static int wfo_status_show(void *wfo_ctx, struct seq_file *m)
 			   pe_rx_mb_read(pe, 111 * 4),
 			   pe_rx_mb_read(pe, 113 * 4),
 			   pe_rx_mb_read(pe, 121 * 4));
+		seq_printf(m, "pe0_reorder: holes=%u filled=%u (<1ms %u, <4ms %u, <16ms %u, >=16ms %u) to_host=%u (timeout %u, other %u)\n",
+			   pe_rx_mb_read(pe, RTL_AX_RX_REORDER_STATS * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 1) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 2) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 3) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 4) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 5) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 7) * 4) +
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 8) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 7) * 4),
+			   pe_rx_mb_read(pe, (RTL_AX_RX_REORDER_STATS + 8) * 4));
 		seq_printf(m, "pe0_fault: cause=%08x epc=%08x badvaddr=%08x\n",
 			   pe_rx_mb_read(pe, 20), pe_rx_mb_read(pe, 24),
 			   pe_rx_mb_read(pe, 28));
