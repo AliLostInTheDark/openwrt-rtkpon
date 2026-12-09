@@ -2248,6 +2248,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_LPORT_CPU_7		0x17
 #define CA_NI_LPORT_L3_WAN		0x18
 #define CA_NI_LPORT_L3_LAN		0x19
+/* lspid seen on Wi-Fi uplink frames punted to CPU_0, with the Wi-Fi port in MDATA */
+#define CA_NI_LPORT_L3_LAN_ALT		0x1a
 #define CA_NI_LPORT_MC			0x1b
 #define CA_NI_LPORT_GEM_FIRST		0x20	/* 0x20-0x3f = PON LLID/GEM + CPU-MQ */
 
