@@ -850,9 +850,11 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 		if (dsa_dest < CA_NI_DSA_USER_PORTS &&
 		    READ_ONCE(tx->wire_ps_per_byte[dsa_dest])) {
 			ktime_t now = ktime_get();
-			ktime_t free = tx->wire_free[dsa_dest];
+			ktime_t free;
 			s64 backlog;
 
+			spin_lock(&tx->pace_lock);
+			free = tx->wire_free[dsa_dest];
 			if (ktime_before(free, now))
 				free = now;
 			free = ktime_add_ns(free,
@@ -860,11 +862,11 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 							skb->len - CA_NI_DSA_TAG_LEN,
 							ETH_ZLEN) +
 						  CA_NI_TX_WIRE_OVERHEAD) *
-					    tx->wire_ps_per_byte[dsa_dest] / 1000);
+					    READ_ONCE(tx->wire_ps_per_byte[dsa_dest]) / 1000);
 			tx->wire_free[dsa_dest] = free;
 
 			/*
-			 * This frame goes out; stop the queue once the port
+			 * This frame goes out; stop the queues once the port
 			 * has more than CA_NI_TX_PACE_NS queued.
 			 */
 			backlog = ktime_to_ns(ktime_sub(free, now));
@@ -876,6 +878,7 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 							  CA_NI_TX_PACE_WAKE_NS),
 					      HRTIMER_MODE_REL);
 			}
+			spin_unlock(&tx->pace_lock);
 		}
 
 		skb_pull(skb, CA_NI_DSA_TAG_LEN);
@@ -909,19 +912,18 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 	}
 
 	/*
-	 * Packet order: eth0 is a single-queue netdev, so it feeds exactly one
-	 * ring. The engine fetches VP rings independently, so spreading one
-	 * flow over several rings (the vendor's per-CPU VP choice) reorders it
-	 * on the wire, which TCP treats as loss. The qdisc already serialises
-	 * xmit, and q->lock only guards against the reclaim timer. eth0 has its
-	 * own ring, leaving txq[0] to the PON paths.
+	 * Packet order: eth0 exposes CA_NI_TX_NUM_VPS software queues (for
+	 * multi-core qdiscs such as cake_mq with 1:1 XPS), but all of them
+	 * feed one hardware ring under q->lock. The engine fetches VP rings
+	 * independently, so spreading one flow over several rings reorders it
+	 * on the wire, which TCP treats as loss. eth0 keeps its own ring,
+	 * leaving txq[0] to the PON paths.
 	 */
 	q = &tx->txq[CA_NI_TX_ETH_RING];
 
 	/*
 	 * Egress port set for this frame, computed before the ring check
-	 * because a flood needs one descriptor per port. The qdisc serialises
-	 * this single-queue netdev, so the plain counters need no atomics.
+	 * because a flood needs one descriptor per port.
 	 */
 	/*
 	 * With DSA each frame goes to exactly one port; the bridge replicates
@@ -1625,6 +1627,7 @@ int cortina_ni_tx_probe(struct cortina_ni *ni)
 	ni->tx = tx;
 
 	timer_setup(&tx->reclaim_timer, cortina_ni_tx_reclaim_timer, 0);
+	spin_lock_init(&tx->pace_lock);
 	hrtimer_setup(&tx->pace_timer, cortina_ni_tx_pace_timer, CLOCK_MONOTONIC,
 		      HRTIMER_MODE_REL);
 	INIT_WORK(&tx->announce_work, cortina_ni_tx_announce);
