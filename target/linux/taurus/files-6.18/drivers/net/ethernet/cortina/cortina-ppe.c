@@ -902,14 +902,14 @@ static int cortina_ppe_arm_ds(struct cortina_ppe *ppe)
  * tagged WAN the tag is stripped (vlan_vld with zero tags).
  */
 static void cortina_ppe_set_ds_egress(struct cortina_ppe_act *act,
-				      u32 lan_ldpid, u16 vid)
+				      u32 lan_ldpid, u16 vid, bool deepq)
 {
 	ppe_act_set(act, MRR_VLD, 1);
 	ppe_act_set(act, MCGID, PPE_LAN_EGR_MCGID(lan_ldpid));
 	ppe_act_set(act, DPID_VLD, 1);
 	ppe_act_set(act, PERMIT, 1);
 	ppe_act_set(act, DPID_PRI, 1);
-	ppe_act_set(act, DEEPQ, 1);
+	ppe_act_set(act, DEEPQ, deepq);
 	ppe_act_set(act, CHK_MSK_PTR, PPE_MASK_5TUPLE);
 	ppe_act_set(act, CACHE_CTRL, 1);
 	ppe_act_set(act, L3_IF_VLD, 1);
@@ -1062,6 +1062,8 @@ struct cortina_ppe_flow_data {
 	struct cortina_ppe_wan_encap	wan;
 	u16				wan_vid;
 	bool				wan_pppoe;
+
+	struct cortina_ppe_wifi_peer	*wifi_peer;
 };
 
 /* match keys: 5-tuple, and the direction from the ingress device */
@@ -1302,6 +1304,101 @@ static int cortina_ppe_flow_wan_encap(struct cortina_ppe *ppe,
 	return 0;
 }
 
+static struct cortina_ppe_wifi_peer *
+cortina_ppe_wifi_peer_find(struct cortina_ppe *ppe, struct net_device *dev,
+			   const u8 *addr)
+{
+	struct cortina_ppe_wifi_peer *peer;
+
+	list_for_each_entry(peer, &ppe->wifi_peers, list)
+		if (peer->dev == dev && ether_addr_equal(peer->addr, addr))
+			return peer;
+	return NULL;
+}
+
+/*
+ * DS to a client of an offloaded radio: egress to the radio's QM CPU port,
+ * with the Wi-Fi port number as metadata for the packet engine. Only for a
+ * client whose route the packet engine has armed; the rest stay in software.
+ */
+static int cortina_ppe_set_wifi_egress(struct cortina_ppe *ppe,
+				       struct cortina_ppe_act *act,
+				       struct cortina_ppe_flow_data *d)
+{
+	struct cortina_ppe_wifi_peer *peer;
+	int id, lut;
+
+	id = cortina_ni_wifi_id(ppe->dev, d->odev);
+	if (id <= 0)
+		return -EOPNOTSUPP;
+	peer = cortina_ppe_wifi_peer_find(ppe, d->odev, d->dmac);
+	if (!peer)
+		return -EOPNOTSUPP;
+
+	mutex_lock(ppe->l2_lock);
+	lut = cortina_ni_l2fe_fdb_lookup_idx(ppe->base, d->dmac, NULL);
+	mutex_unlock(ppe->l2_lock);
+	if (lut < 0)
+		return -EOPNOTSUPP;
+
+	cortina_ppe_set_ds_egress(act, peer->ldpid, d->wan_vid, false);
+	ppe_act_set(act, MDATA_VLD, 1);
+	ppe_act_set(act, MDATA, id);
+	d->wifi_peer = peer;
+	return lut;
+}
+
+/*
+ * Set (@ldpid != 0) or clear the route of Wi-Fi client @addr of @dev, or of
+ * every client of @dev when @addr is NULL. The flows to a client are removed
+ * on any change: its next frames take the software path, which offloads the
+ * flow again with the new route.
+ *
+ * A routed client's uplink enters the L2FE on lspid 0x12, a CPU lport whose
+ * ldpid lands on a QM CPU port nobody polls. A static FDB entry on CPU port 0
+ * keeps the L2FE from learning the client there.
+ */
+int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
+				const u8 *addr, unsigned int ldpid)
+{
+	struct cortina_ppe_wifi_peer *peer, *tmp;
+	u32 idx;
+
+	mutex_lock(&ppe->flow_lock);
+	list_for_each_entry_safe(peer, tmp, &ppe->wifi_peers, list) {
+		if (peer->dev != dev || (addr && !ether_addr_equal(peer->addr, addr)))
+			continue;
+		for (idx = 0; idx < PPE_ENTRIES; idx++) {
+			struct cortina_ppe_flow *e = ppe->flow_by_idx[idx];
+
+			if (e && e->wifi_peer == peer)
+				cortina_ppe_flow_free(ppe, e);
+		}
+		mutex_lock(ppe->l2_lock);
+		cortina_ni_l2fe_fdb_del(ppe->base, peer->addr);
+		mutex_unlock(ppe->l2_lock);
+		list_del(&peer->list);
+		kfree(peer);
+	}
+	if (addr && ldpid) {
+		peer = kzalloc(sizeof(*peer), GFP_KERNEL);
+		if (!peer) {
+			mutex_unlock(&ppe->flow_lock);
+			return -ENOMEM;
+		}
+		peer->dev = dev;
+		ether_addr_copy(peer->addr, addr);
+		peer->ldpid = ldpid;
+		list_add_tail(&peer->list, &ppe->wifi_peers);
+		mutex_lock(ppe->l2_lock);
+		if (cortina_ni_l2fe_fdb_replace(ppe->base, addr, CA_NI_LDPID_CPU0))
+			dev_warn(ppe->dev, "wifi: no FDB entry for %pM\n", addr);
+		mutex_unlock(ppe->l2_lock);
+	}
+	mutex_unlock(&ppe->flow_lock);
+	return 0;
+}
+
 /* the action entry, and the WAN MAC and FDB next hop it refers to */
 static int cortina_ppe_flow_build(struct cortina_ppe *ppe,
 				  struct cortina_ppe_flow_data *d,
@@ -1358,6 +1455,10 @@ static int cortina_ppe_flow_build(struct cortina_ppe *ppe,
 		mutex_unlock(ppe->l2_lock);
 		if (lut < 0)
 			return -EOPNOTSUPP;
+	} else if (IS_ENABLED(CONFIG_CORTINA_NI_WIFI) && d->odev->ieee80211_ptr) {
+		lut = cortina_ppe_set_wifi_egress(ppe, act, d);
+		if (lut < 0)
+			return lut;
 	} else {
 		u32 lan_ldpid = 0;
 
@@ -1367,7 +1468,7 @@ static int cortina_ppe_flow_build(struct cortina_ppe *ppe,
 		mutex_unlock(ppe->l2_lock);
 		if (lut < 0 || lan_ldpid > PPE_LAN_PORT_LDPID_MAX)
 			return -EOPNOTSUPP;
-		cortina_ppe_set_ds_egress(act, lan_ldpid, d->wan_vid);
+		cortina_ppe_set_ds_egress(act, lan_ldpid, d->wan_vid, true);
 	}
 	ppe_act_set(act, MAC_DA_IDX, lut);
 	ppe_act_set(act, MAC_DA_IDX_VLD, 1);
@@ -1392,6 +1493,7 @@ static int cortina_ppe_flow_commit(struct cortina_ppe *ppe,
 	flow->tuple = d->tuple;
 	flow->pppoe_sid = d->pppoe_sid;
 	flow->ds = d->ds;
+	flow->wifi_peer = d->wifi_peer;
 
 	err = cortina_ppe_entry_add(ppe, &d->tuple, act, &flow->hash_idx,
 				    &flow->crc16);
@@ -1787,6 +1889,7 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 	spin_lock_init(&ppe->reg_lock);
 	mutex_init(&ppe->flow_lock);
 	INIT_LIST_HEAD(&ppe->block_cb_list);
+	INIT_LIST_HEAD(&ppe->wifi_peers);
 	INIT_DELAYED_WORK(&ppe->sweep_work, cortina_ppe_sweep_work);
 	ppe->ppp_nb.notifier_call = cortina_ppe_netdev_event;
 	if (ni->tx && ni->tx->netdev) {

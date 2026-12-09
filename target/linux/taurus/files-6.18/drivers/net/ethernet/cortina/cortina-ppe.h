@@ -44,6 +44,14 @@ struct cortina_ppe_tuple {
 };
 
 /* one offloaded direction of a flowtable flow: one hash entry */
+/* a Wi-Fi client the packet engines carry, and its radio's QM CPU port */
+struct cortina_ppe_wifi_peer {
+	struct list_head	list;
+	struct net_device	*dev;		/* compared only */
+	u8			addr[ETH_ALEN];
+	u8			ldpid;
+};
+
 struct cortina_ppe_flow {
 	struct rhash_head	node;
 	unsigned long		cookie;
@@ -54,6 +62,7 @@ struct cortina_ppe_flow {
 	unsigned long		last_hit;
 	bool			ds;
 	struct flow_block	*block;		/* compared only */
+	struct cortina_ppe_wifi_peer *wifi_peer;	/* DS to a Wi-Fi client */
 };
 
 struct cortina_ppe {
@@ -76,6 +85,7 @@ struct cortina_ppe {
 
 	struct rhashtable	flow_table;
 	struct list_head	block_cb_list;
+	struct list_head	wifi_peers;	/* under flow_lock */
 	struct delayed_work	sweep_work;
 	struct notifier_block	ppp_nb;
 

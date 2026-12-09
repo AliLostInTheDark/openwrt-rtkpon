@@ -489,6 +489,8 @@ void cortina_ni_wifi_detach(struct device *dev, struct net_device *netdev)
 	mutex_unlock(&ni->wifi_lock);
 	if (!id)
 		return;
+	if (ni->ppe)
+		cortina_ppe_wifi_peer_route(ni->ppe, netdev, NULL, 0);
 	/* no NAPI poll still delivers to it */
 	synchronize_net();
 	dev_put(netdev);
@@ -504,10 +506,15 @@ int cortina_ni_wifi_id(struct device *dev, struct net_device *netdev)
 }
 EXPORT_SYMBOL_GPL(cortina_ni_wifi_id);
 
+/* @destination is the radio's QM CPU port ldpid, 0 to remove the route */
 int cortina_ni_wifi_peer_route(struct device *dev, struct net_device *netdev,
 			       const u8 *addr, unsigned int destination)
 {
-	return destination ? -EOPNOTSUPP : 0;
+	struct cortina_ni *ni = dev_get_drvdata(dev);
+
+	if (!ni->ppe)
+		return destination ? -EOPNOTSUPP : 0;
+	return cortina_ppe_wifi_peer_route(ni->ppe, netdev, addr, destination);
 }
 EXPORT_SYMBOL_GPL(cortina_ni_wifi_peer_route);
 
