@@ -49,8 +49,12 @@
 /* The RTL9607DQ has six port MAC blocks (0-5); 0xa928 is not a seventh. */
 #define CA_NI_RX_PORT_COUNT		6
 
-/* Consumed CPU-pool buffers held back before they are posted again. */
-#define CA_NI_RX_DEFER_KEEP		256
+/*
+ * Consumed CPU-pool buffers held back before they are posted again.  The pool
+ * is only 512 buffers per EQ; holding 256 back left a burst of ~130 uplink
+ * frames with no free buffer (qm_drop_no_buffer) and stalled TCP.
+ */
+#define CA_NI_RX_DEFER_KEEP		32
 
 /* Deep-queue trigger dbuf_dpid of ARB_CTRL, as stock (0x89c71c82). */
 #define CA_NI_L2FE_ARB_DBUF_DPID_VAL	0x08
