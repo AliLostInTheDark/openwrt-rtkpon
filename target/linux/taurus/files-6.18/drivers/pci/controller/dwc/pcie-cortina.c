@@ -26,6 +26,7 @@
 #include <linux/pci.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
+#include <linux/sizes.h>
 
 #include "pcie-designware.h"
 
@@ -83,6 +84,30 @@
 #define  SERDES_STATUS_BER_NOTIFY	BIT(0)
 
 #define CA_PCIE_MAX_LANES		2
+
+/*
+ * AXI address translator between the controller and DDR (vendor "coherent
+ * ATU"). Inputs and outputs count 64 KiB pages; an address no enabled entry
+ * matches passes through unchanged.
+ */
+#define CA_ATU_CTRL			0x00
+#define  CA_ATU_CTRL_IDX		GENMASK(29, 24)
+#define  CA_ATU_CTRL_READ		BIT(30)
+#define  CA_ATU_CTRL_WRITE		BIT(31)
+#define CA_ATU_INPUT			0x04
+#define CA_ATU_MASK			0x08
+#define CA_ATU_OUTPUT			0x0c
+#define CA_ATU_ACE_CFG			0x10
+#define  CA_ATU_ACE_ARPROT		GENMASK(2, 0)
+#define  CA_ATU_ACE_AWPROT		GENMASK(6, 4)
+#define  CA_ATU_ACE_USER_EN		BIT(24)
+#define  CA_ATU_ACE_PROT_EN		BIT(25)
+#define  CA_ATU_ACE_CACHE_EN		BIT(26)
+#define CA_ATU_ARUSER			0x14
+#define CA_ATU_AWUSER			0x18
+#define CA_ATU_DDR_ALIAS_ENTRY		2
+#define CA_ATU_DDR_ALIAS_BASE		SZ_2G
+#define CA_ATU_DDR_ALIAS_SIZE		SZ_512M
 
 /* Mux and power bits of one SerDes lane in GLB_PHY_CONTROL/ISO_POWER_CTRL */
 struct cortina_pcie_lane {
@@ -156,6 +181,7 @@ struct cortina_pcie {
 	phys_addr_t dbi_start;
 	phys_addr_t dbi_end;
 	phys_addr_t iatu_start;
+	void __iomem *ddr_atu;
 };
 
 #define to_cortina_pcie(x)	container_of((x), struct cortina_pcie, pci)
@@ -275,6 +301,37 @@ static void cortina_pcie_setup_windows(struct cortina_pcie *cp)
 	cortina_glue_writel(cp, cp->dbi_end, CA_PCIE_CFG_END_ADDR);
 	cortina_glue_writel(cp, cp->iatu_start & CA_PCIE_IATU_BASE_MASK,
 			    CA_PCIE_IATU_BASE_ADDR);
+}
+
+/*
+ * Alias bus 0x80000000..0x9fffffff to DDR 0..512 MiB, bypassing the CCI.
+ * The Wi-Fi offload firmware on the packet engines places radio DMA rings
+ * there; every other inbound address keeps the identity path.
+ */
+static int cortina_pcie_setup_ddr_alias(struct cortina_pcie *cp)
+{
+	u32 ctrl;
+
+	if (!cp->ddr_atu)
+		return 0;
+
+	writel(CA_ATU_DDR_ALIAS_BASE / SZ_64K, cp->ddr_atu + CA_ATU_INPUT);
+	writel(~(CA_ATU_DDR_ALIAS_SIZE / SZ_64K - 1), cp->ddr_atu + CA_ATU_MASK);
+	writel(0, cp->ddr_atu + CA_ATU_OUTPUT);
+	writel(FIELD_PREP(CA_ATU_ACE_ARPROT, 2) | FIELD_PREP(CA_ATU_ACE_AWPROT, 2) |
+	       CA_ATU_ACE_USER_EN | CA_ATU_ACE_PROT_EN | CA_ATU_ACE_CACHE_EN,
+	       cp->ddr_atu + CA_ATU_ACE_CFG);
+	writel(0, cp->ddr_atu + CA_ATU_ARUSER);
+	writel(0, cp->ddr_atu + CA_ATU_AWUSER);
+
+	ctrl = readl(cp->ddr_atu + CA_ATU_CTRL);
+	ctrl &= ~(CA_ATU_CTRL_IDX | CA_ATU_CTRL_READ);
+	ctrl |= BIT(CA_ATU_DDR_ALIAS_ENTRY) | CA_ATU_CTRL_WRITE |
+		FIELD_PREP(CA_ATU_CTRL_IDX, CA_ATU_DDR_ALIAS_ENTRY);
+	writel(ctrl, cp->ddr_atu + CA_ATU_CTRL);
+
+	return readl_poll_timeout(cp->ddr_atu + CA_ATU_CTRL, ctrl,
+				  !(ctrl & CA_ATU_CTRL_WRITE), 1, 100000);
 }
 
 static enum dw_pcie_ltssm cortina_pcie_get_ltssm(struct dw_pcie *pci)
@@ -530,6 +587,9 @@ static int cortina_pcie_host_init(struct dw_pcie_rp *pp)
 
 	cortina_pcie_host_reset(cp);
 	cortina_pcie_setup_windows(cp);
+	ret = cortina_pcie_setup_ddr_alias(cp);
+	if (ret)
+		return ret;
 
 	ret = cortina_pcie_init_intx(cp);
 	if (ret)
@@ -589,6 +649,13 @@ static int cortina_pcie_parse_dt(struct platform_device *pdev,
 	pci->atu_phys_addr = res->start;
 	pci->atu_size = resource_size(res);
 	cp->iatu_start = res->start;
+
+	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "ddr-atu");
+	if (res) {
+		cp->ddr_atu = devm_ioremap_resource(dev, res);
+		if (IS_ERR(cp->ddr_atu))
+			return PTR_ERR(cp->ddr_atu);
+	}
 
 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "serdes-phy");
 	cp->serdes = devm_ioremap_resource(dev, res);
