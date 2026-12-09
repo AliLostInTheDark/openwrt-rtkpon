@@ -50,7 +50,7 @@ define FeedSourcesAppendAPK
 ( \
   echo '# This file is auto-generated and build-specific, any changes will be intentionally lost in sysupgrade.'; \
   echo '# Add your custom feeds to /etc/apk/repositories.d/customfeeds.list'; \
-  echo '%U/targets/%S/packages/packages.adb'; \
+  $(if $(filter taurus,$(BOARD)),,echo '%U/targets/%S/packages/packages.adb';) \
   $(strip $(if $(CONFIG_PER_FEED_REPO), \
 	echo '%U/packages/%A/base/packages.adb'; \
 	$(if $(CONFIG_BUILDBOT), \
