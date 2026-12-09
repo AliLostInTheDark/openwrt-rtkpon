@@ -824,6 +824,33 @@ enum cortina_ni_win {
 #define CA_NI_TE_CB_CTRL		0x950c
 #define  CA_NI_TE_CB_CTRL_SCAN_EN	BIT(31)
 
+/* TE credit-based admission: EQ, port and VOQ buffer thresholds */
+#define CA_NI_TE_CB_EQ_PROFILE_THRSH(n)	(0x9560 + (n) * 4)	/* n = EQ profile */
+#define  CA_NI_TE_CB_EQ_TH1		GENMASK(29, 16)
+#define  CA_NI_TE_CB_EQ_TH0		GENMASK(13, 0)
+#define CA_NI_TE_CB_PORT_THRSH_PROFILE(n)	(0x9580 + (n) * 4)
+#define  CA_NI_TE_CB_PORT_HTH		GENMASK(29, 16)
+#define  CA_NI_TE_CB_PORT_LTH		GENMASK(13, 0)
+#define CA_NI_TE_CB_PORT_GRPTHRSH_PROFILE(n)	(0x9590 + (n) * 4)
+#define  CA_NI_TE_CB_PORT_GRPHTH	GENMASK(29, 16)
+#define  CA_NI_TE_CB_PORT_GRPLTH	GENMASK(13, 0)
+#define CA_NI_TE_CB_PORT_THRSH_SELECT0	0x95a0	/* 2 bits per port */
+#define CA_NI_TE_CB_PORT_FREECNT_ACCESS	0x95a8
+#define CA_NI_TE_CB_PORT_FREECNT_DATA	0x95ac
+#define  CA_NI_TE_CB_FREECNT_CNT1_MSB	BIT(30)
+#define  CA_NI_TE_CB_FREECNT_CNT1	GENMASK(29, 16)
+#define  CA_NI_TE_CB_FREECNT_CNT0_MSB	BIT(14)
+#define  CA_NI_TE_CB_FREECNT_CNT0	GENMASK(13, 0)
+#define CA_NI_TE_CB_VOQ_THRSH_PROFILE_ACCESS	0x95b0
+#define CA_NI_TE_CB_VOQ_THRSH_PROFILE_DATA2	0x95b4
+#define CA_NI_TE_CB_VOQ_THRSH_PROFILE_DATA1	0x95b8
+#define  CA_NI_TE_CB_VOQ_D1_PRVT	GENMASK(31, 24)
+#define CA_NI_TE_CB_VOQ_THRSH_PROFILE_DATA0	0x95bc
+#define  CA_NI_TE_CB_VOQ_D0_HTH		GENMASK(27, 14)
+#define  CA_NI_TE_CB_VOQ_D0_LTH		GENMASK(13, 0)
+#define CA_NI_TE_CB_VOQ_THRSH_SELECT_ACCESS	0x95c0
+#define CA_NI_TE_CB_VOQ_THRSH_SELECT_DATA	0x95c4
+
 /*
  * TE_TE_GLB_CTRL: the deep-queue scheduler (DQSCH) global dequeue-ready
  * enables, glb_deepq_voq_rdy_en and glb_deepq_port_rdy_en, both set to 0xff
@@ -1101,6 +1128,7 @@ enum cortina_ni_win {
 #define CA_DMA_LSO_VP_COUNT		12
 #define CA_DMA_LSO_VP_CONTROL(vp)	(0x100 + (vp) * CA_DMA_LSO_VP_STRIDE)
 #define  CA_DMA_LSO_VP_TXQ_ALL_EN	GENMASK(7, 0)	/* txq0..7 enable */
+#define  CA_DMA_LSO_VP_TXQ_EN(q)	BIT(q)
 #define CA_DMA_LSO_VP_BD_ACCESS(vp)	(0x104 + (vp) * CA_DMA_LSO_VP_STRIDE)
 #define  CA_DMA_LSO_BD_ACCESS_TXQ	GENMASK(2, 0)
 #define  CA_DMA_LSO_BD_ACCESS_WRITE	BIT(30)		/* rbw: 1 = write */
@@ -1161,6 +1189,7 @@ enum cortina_ni_win {
  */
 #define CA_NI_XRAM_LSPID		0x11
 
+#define CA_DMA_LSO_VP_INT_EN(vp)	(0x164 + (vp) * CA_DMA_LSO_VP_STRIDE)
 #define CA_DMA_LSO_VP_MISC_INT(vp)	(0x168 + (vp) * CA_DMA_LSO_VP_STRIDE)
 #define CA_DMA_LSO_VP_MISC_FBM_TIMEOUT	BIT(24)
 #define CA_DMA_LSO_VP_MISC_L2TE_TE_BP	BIT(25)
@@ -1365,6 +1394,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  */
 /* AAL_LPORT_L3_WAN; DS RX lspid after L3FE miss-punt */
 #define CA_NI_LSPID_L3_WAN		0x18
+/* Wi-Fi uplink from the packet engines (DMA-LSO VP 9 + radio) */
+#define CA_NI_LSPID_WIFI		0x12
 #define CA_NI_PON_DATA_LDPID(tcont)	(0x20 + (tcont))
 
 /*
@@ -1956,6 +1987,14 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define  CA_NI_HDRA_W1_LDPID		GENMASK(8, 3)
 #define  CA_NI_HDRA_W1_COS		GENMASK(2, 0)
 #define CA_NI_RX_HDR_CPU_LEN		8
+/*
+ * word 1 of HEADER_CPU = get_unaligned_be32(buf + 0x4c): the metadata byte
+ * the forwarding engine stamps (a Wi-Fi uplink frame's port number), valid
+ * unless the selector is 0xf
+ */
+#define  CA_NI_HDRC_W1_MDATA_SEL	GENMASK(11, 8)
+#define  CA_NI_HDRC_W1_MDATA_NONE	0xf
+#define  CA_NI_HDRC_W1_MDATA		GENMASK(7, 0)
 
 /*
  * buffer size pushed to the pool (2048 frame + 64 headroom + 16 headers) and
