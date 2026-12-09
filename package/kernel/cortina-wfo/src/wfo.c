@@ -692,6 +692,30 @@ static int wfo_ni_wifi_id(struct wfo_pe *pe, struct net_device *netdev)
 #endif
 }
 
+/* registers @netdev with the NI on first use, so its uplink can be tagged */
+static int wfo_ni_wifi_attach(struct wfo_pe *pe, struct net_device *netdev)
+{
+#if IS_ENABLED(CONFIG_CORTINA_NI_WIFI)
+	if (!pe->ni_dev || !netdev)
+		return -ENODEV;
+	return cortina_ni_wifi_attach(pe->ni_dev, netdev);
+#else
+	return -ENODEV;
+#endif
+}
+
+static void wfo_vif_clear(struct wfo_pe *pe, struct wfo_pe_vif_slot *slot)
+{
+	if (slot->netdev) {
+#if IS_ENABLED(CONFIG_CORTINA_NI_WIFI)
+		if (pe->ni_dev)
+			cortina_ni_wifi_detach(pe->ni_dev, slot->netdev);
+#endif
+		dev_put(slot->netdev);
+	}
+	memset(slot, 0, sizeof(*slot));
+}
+
 static void wfo_dma_pause(struct wfo_pe *pe)
 {
 	wfo_write32_set(pe, R_AX_HAXI_DMA_STOP1,
@@ -1104,7 +1128,7 @@ static struct wfo_pe_vif_slot *wfo_vif_upsert(struct wfo_pe *pe,
 	slot->iftype = iftype;
 	if (addr)
 		ether_addr_copy(slot->addr, addr);
-	wid = wfo_ni_wifi_id(pe, slot->netdev);
+	wid = wfo_ni_wifi_attach(pe, slot->netdev);
 	slot->wifi_id = wid > 0 ? wid : 0;
 	wfo_vif_refresh_default(pe);
 	return slot;
@@ -1114,11 +1138,8 @@ static void wfo_vifs_release(struct wfo_pe *pe)
 {
 	unsigned int i;
 
-	for (i = 0; i < ARRAY_SIZE(pe->vifs); i++) {
-		if (pe->vifs[i].netdev)
-			dev_put(pe->vifs[i].netdev);
-		memset(&pe->vifs[i], 0, sizeof(pe->vifs[i]));
-	}
+	for (i = 0; i < ARRAY_SIZE(pe->vifs); i++)
+		wfo_vif_clear(pe, &pe->vifs[i]);
 	pe->uplink_default_wifi_id = 0;
 }
 
@@ -3814,11 +3835,8 @@ static void wfo_vif_down(void *wfo_ctx,
 	}
 
 	vslot = wfo_vif_find(pe, vif->netdev, vif->addr);
-	if (vslot) {
-		if (vslot->netdev)
-			dev_put(vslot->netdev);
-		memset(vslot, 0, sizeof(*vslot));
-	}
+	if (vslot)
+		wfo_vif_clear(pe, vslot);
 	wfo_vif_refresh_default(pe);
 	if (pe->tx.memory && vif->iftype == CORTINA_WFO_IFTYPE_AP &&
 	    ether_addr_equal(pe->tx.memory + PE_PROBE_MAILBOX + 64,
