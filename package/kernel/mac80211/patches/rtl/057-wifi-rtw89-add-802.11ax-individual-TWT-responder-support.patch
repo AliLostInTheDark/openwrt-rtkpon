@@ -339,7 +339,7 @@ index 2589c44..10d1ce5 100644
  		ret = rtw89_core_sta_link_disassoc(rtwdev, rtwvif_link, rtwsta_link);
  		if (ret)
  			return ret;
-@@ -2031,6 +2032,134 @@ static void rtw89_ops_rfkill_poll(struct ieee80211_hw *hw)
+@@ -2031,6 +2032,130 @@ static void rtw89_ops_rfkill_poll(struct ieee80211_hw *hw)
  	rtw89_core_rfkill_poll(rtwdev, false);
  }
  
@@ -392,13 +392,6 @@ index 2589c44..10d1ce5 100644
 +
 +	exp = FIELD_GET(IEEE80211_TWT_REQTYPE_WAKE_INT_EXP, req_type);
 +
-+	if (!(twt->control & IEEE80211_TWT_CONTROL_WAKE_DUR_UNIT) &&
-+	    twt_agrt->min_twt_dur < RTW89_MIN_TWT_DUR) {
-+		setup_cmd = TWT_SETUP_CMD_DICTATE;
-+		twt_agrt->min_twt_dur = RTW89_MIN_TWT_DUR;
-+		goto out;
-+	}
-+
 +	table_id = ffz(rtwdev->twt_table_mask);
 +	flowid = ffz(rtwsta_link->twt_flowid_mask);
 +	if (table_id >= RTW89_MAX_TWT_AGRT || flowid >= RTW89_MAX_TWT_AGRT)
@@ -421,7 +414,10 @@ index 2589c44..10d1ce5 100644
 +	flow->mac_id = rtwsta_link->mac_id;
 +	flow->port = rtwvif_link->port;
 +	flow->mac_idx = rtwvif_link->mac_idx;
++	/* Accept the STA's duration as is; the firmware needs at least the minimum, and a longer AP wake window is harmless. */
 +	flow->duration = twt_agrt->min_twt_dur;
++	if (!(twt->control & IEEE80211_TWT_CONTROL_WAKE_DUR_UNIT))
++		flow->duration = max_t(u8, flow->duration, RTW89_MIN_TWT_DUR);
 +	flow->mantissa = le16_to_cpu(twt_agrt->mantissa);
 +	flow->exp = exp;
 +	flow->wake_dur_unit = !!(twt->control & IEEE80211_TWT_CONTROL_WAKE_DUR_UNIT);
