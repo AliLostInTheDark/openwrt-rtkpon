@@ -661,7 +661,7 @@ static enum hrtimer_restart cortina_ni_tx_pace_timer(struct hrtimer *timer)
 	struct cortina_ni_tx *tx = container_of(timer, struct cortina_ni_tx,
 						pace_timer);
 
-	netif_wake_queue(tx->netdev);
+	netif_tx_wake_all_queues(tx->netdev);
 	return HRTIMER_NORESTART;
 }
 
@@ -683,9 +683,9 @@ static void cortina_ni_tx_reclaim_timer(struct timer_list *t)
 		spin_unlock_bh(&q->lock);
 	}
 
-	if (freed && netif_queue_stopped(tx->netdev) &&
+	if (freed && __netif_subqueue_stopped(tx->netdev, 0) &&
 	    !hrtimer_active(&tx->pace_timer))
-		netif_wake_queue(tx->netdev);
+		netif_tx_wake_all_queues(tx->netdev);
 	if (pending)
 		mod_timer(&tx->reclaim_timer,
 			  jiffies + CA_NI_RECLAIM_INTERVAL);
@@ -741,7 +741,7 @@ static netdev_tx_t cortina_ni_lan_jumbo_tx(struct cortina_ni *ni,
 		cortina_ni_tx_reclaim_q(ni, q);
 		if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + 2) {
 			tx->tx_busy++;
-			netif_stop_queue(ndev);
+			netif_tx_stop_all_queues(ndev);
 			mod_timer(&tx->reclaim_timer,
 				  jiffies + CA_NI_RECLAIM_INTERVAL);
 			spin_unlock(&q->lock);
@@ -870,7 +870,7 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 			backlog = ktime_to_ns(ktime_sub(free, now));
 			if (backlog > CA_NI_TX_PACE_NS) {
 				tx->tx_paced++;
-				netif_stop_queue(ndev);
+				netif_tx_stop_all_queues(ndev);
 				hrtimer_start(&tx->pace_timer,
 					      ns_to_ktime(backlog -
 							  CA_NI_TX_PACE_WAKE_NS),
@@ -947,7 +947,7 @@ static netdev_tx_t cortina_ni_start_xmit(struct sk_buff *skb,
 		if (cortina_ni_txq_free_desc(q) <
 		    CA_NI_TX_RESERVE_DESC + nports) {
 			tx->tx_busy++;
-			netif_stop_queue(ndev);
+			netif_tx_stop_all_queues(ndev);
 			mod_timer(&tx->reclaim_timer,
 				  jiffies + CA_NI_RECLAIM_INTERVAL);
 			spin_unlock(&q->lock);
@@ -1450,13 +1450,18 @@ static int cortina_ni_open(struct net_device *ndev)
 {
 	struct cortina_ni *ni = *(struct cortina_ni **)netdev_priv(ndev);
 
+	unsigned int cpu;
+
 	/*
 	 * eth0 is the DSA conduit: it has no PHY of its own; the user ports
 	 * report their link through phylink
 	 */
 	netif_carrier_on(ndev);
 	cortina_ni_rx_open(ni);	/* NAPI + RX IRQ + port RXMAC on */
-	netif_start_queue(ndev);
+	for_each_possible_cpu(cpu)
+		netif_set_xps_queue(ndev, cpumask_of(cpu),
+				    cpu % ndev->real_num_tx_queues);
+	netif_tx_start_all_queues(ndev);
 	return 0;
 }
 
@@ -1466,7 +1471,7 @@ static int cortina_ni_stop(struct net_device *ndev)
 	struct cortina_ni_tx *tx = ni->tx;
 	int i;
 
-	netif_stop_queue(ndev);
+	netif_tx_stop_all_queues(ndev);
 	cortina_ni_rx_stop(ni);	/* RXMAC off, IRQ masked, NAPI off */
 	if (tx->phydev) {
 		phy_stop(tx->phydev);
@@ -1605,7 +1610,8 @@ int cortina_ni_tx_probe(struct cortina_ni *ni)
 	if (ret)
 		return dev_err_probe(ni->dev, ret, "no 32-bit DMA\n");
 
-	ndev = devm_alloc_etherdev(ni->dev, sizeof(struct cortina_ni *));
+	ndev = devm_alloc_etherdev_mqs(ni->dev, sizeof(struct cortina_ni *),
+				       num_possible_cpus(), 1);
 	if (!ndev)
 		return -ENOMEM;
 	SET_NETDEV_DEV(ndev, ni->dev);

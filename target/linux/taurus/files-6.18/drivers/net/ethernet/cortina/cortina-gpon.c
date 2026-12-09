@@ -3658,18 +3658,22 @@ static void cg_intr_teardown(struct cortina_gpon *cg)
 static int cg_wan_open(struct net_device *ndev)
 {
 	struct cortina_gpon *cg = cg_singleton;
+	unsigned int cpu;
 
 	if (cg && cg->data_installed)
 		netif_carrier_on(ndev);
 	else
 		netif_carrier_off(ndev);
-	netif_start_queue(ndev);
+	for_each_possible_cpu(cpu)
+		netif_set_xps_queue(ndev, cpumask_of(cpu),
+				    cpu % ndev->real_num_tx_queues);
+	netif_tx_start_all_queues(ndev);
 	return 0;
 }
 
 static int cg_wan_stop(struct net_device *ndev)
 {
-	netif_stop_queue(ndev);
+	netif_tx_stop_all_queues(ndev);
 	return 0;
 }
 
@@ -3833,7 +3837,7 @@ static void cg_wan_create(struct cortina_gpon *cg)
 {
 	struct net_device *ndev;
 
-	ndev = alloc_etherdev(0);
+	ndev = alloc_etherdev_mqs(0, num_possible_cpus(), 1);
 	if (!ndev)
 		return;
 	strscpy(ndev->name, "pon0", sizeof(ndev->name));
