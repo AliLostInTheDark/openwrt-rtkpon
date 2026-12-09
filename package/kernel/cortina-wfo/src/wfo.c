@@ -470,20 +470,15 @@ static inline void pe_rx_mb_write(struct wfo_pe *pe, unsigned int byte_off,
 	put_unaligned_le32(value, pe_rx_mb(pe) + byte_off);
 }
 
-/*
- * PE0 parks every captured buffer until the host drains it, so drain latency
- * beyond ~10 ms runs the RX ring dry (RDU). Keep the drain off CPU 2, which
- * services the NI RX0 NAPI.
- */
 static inline int wfo_work_cpu(void)
 {
-	return cpu_online(3) ? 3 : WORK_CPU_UNBOUND;
+	return cpu_online(2) ? 2 : WORK_CPU_UNBOUND;
 }
 
 static void wfo_pe_wake(struct wfo_pe *pe)
 {
 	if (READ_ONCE(pe->running))
-		mod_delayed_work_on(wfo_work_cpu(), system_highpri_wq, &pe->work, 0);
+		mod_delayed_work_on(wfo_work_cpu(), system_wq, &pe->work, 0);
 }
 
 /* Shared dual-radio SOFT1 (event) / SOFT0 (fault) interrupt controller */
@@ -1497,7 +1492,7 @@ resume:
 		pe->uplink_forwarded_seen = forwarded;
 	mutex_unlock(&pe->uplink_lock);
 	if (retry && READ_ONCE(pe->running))
-		queue_delayed_work_on(wfo_work_cpu(), system_highpri_wq, &pe->work, 1);
+		queue_delayed_work_on(wfo_work_cpu(), system_wq, &pe->work, 1);
 }
 
 static void wfo_uplink_seed(struct wfo_pe *pe,
@@ -1886,7 +1881,7 @@ static void wfo_pe_work(struct work_struct *work)
 	more |= (pe_tx_mb_read(pe, 292) & (WFO_PE_RX_ENTRIES - 1)) !=
 		(pe_tx_mb_read(pe, 296) & (WFO_PE_RX_ENTRIES - 1));
 	if (more && READ_ONCE(pe->running))
-		mod_delayed_work_on(wfo_work_cpu(), system_highpri_wq, &pe->work, 0);
+		mod_delayed_work_on(wfo_work_cpu(), system_wq, &pe->work, 0);
 }
 
 static void wfo_tx_activity(struct wfo_pe *pe, unsigned int macid)
