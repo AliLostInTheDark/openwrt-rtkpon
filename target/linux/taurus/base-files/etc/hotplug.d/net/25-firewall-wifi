@@ -1,0 +1,22 @@
+#!/bin/sh
+
+[ "$ACTION" = add ] || exit 0
+case "$INTERFACE" in
+	wl*-ap*) ;;
+	*) exit 0 ;;
+esac
+
+[ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ] || exit 0
+/etc/init.d/firewall enabled || exit 0
+
+(
+	i=0
+	while [ "$i" -lt 20 ]; do
+		[ -e "/sys/class/net/$INTERFACE/master" ] && break
+		sleep 1
+		i=$((i + 1))
+	done
+	[ -e "/sys/class/net/$INTERFACE/master" ] || exit 0
+	logger -t firewall "Reloading firewall due to Wi-Fi AP $INTERFACE joining bridge"
+	fw4 -q reload
+) &
