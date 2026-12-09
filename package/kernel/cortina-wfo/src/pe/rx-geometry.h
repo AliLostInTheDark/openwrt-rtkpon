@@ -30,6 +30,16 @@
 #define RTL_AX_RX_CROSS_TID 192
 /* RX mailbox words 200..208: reorder wait statistics, see wfo_status_show() */
 #define RTL_AX_RX_REORDER_STATS 200
+/*
+ * RX mailbox words 220..234, pe0_rej in pe_status: why a data frame left the
+ * PE fast path.  1 crypto flags, 2 frame control, 3 fragment, 4 unknown
+ * station, 5 station not admitted, 6 peer config, 7 direction, 8 addresses,
+ * 9 key id, 10 too short, 12 not TCP/UDP or group address, 13 bad A-MSDU,
+ * 14 NI back-pressure by the CPU EPP ring gate (ni_busy counts the VP ring
+ * cause only; the total is ni_busy + word 14).
+ */
+#define RTL_AX_RX_REJECT_STATS 220
+#define RTL_AX_RX_REJECT_COUNT 15
 /* PE1 retains selected MPDUs locally until TXBD credit permits publication. */
 #define RTL_AX_TX_PUBLISH_WRITE 193
 #define RTL_AX_TX_PUBLISH_READ 194
