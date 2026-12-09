@@ -4068,7 +4068,7 @@ static void *wfo_probe_radio(const struct cortina_wfo_radio_info *info,
 		hw_caps->max_tx_fragments = is_5g ?
 					    WFO_PE_TX_MAX_DMA_SEGMENTS + 1 :
 					    WFO_PE_TX_WP_ADDRESS_MAX - 1;
-		hw_caps->max_rx_agg_subframes = is_5g ? 256 : 0;
+		hw_caps->max_rx_agg_subframes = 0;
 		hw_caps->tx_sk_pacing_shift = is_5g ? 5 : 0;
 	}
 
