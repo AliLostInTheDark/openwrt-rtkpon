@@ -619,7 +619,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	default:
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.c
-@@ -0,0 +1,1889 @@
+@@ -0,0 +1,1890 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Minimal-invasive runtime registration interface and mac80211/rtw89 ABI
@@ -1570,6 +1570,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +		hw->netdev_features |= NETIF_F_SG;
 +	if (caps->netdev_ip_csum)
 +		hw->netdev_features |= NETIF_F_IP_CSUM;
++	hw->netdev_features |= NETIF_F_HW_TC;
 +	if (caps->max_tx_fragments)
 +		hw->max_tx_fragments = caps->max_tx_fragments;
 +	if (caps->max_rx_agg_subframes)
