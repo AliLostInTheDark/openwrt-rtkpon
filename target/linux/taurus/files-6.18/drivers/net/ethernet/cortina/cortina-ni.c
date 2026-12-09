@@ -328,6 +328,7 @@ static int cortina_ni_probe(struct platform_device *pdev)
 	 */
 	spin_lock_init(&ni->nihv_lock);
 	mutex_init(&ni->l2_lock);
+	cortina_ni_wifi_init(ni);
 	platform_set_drvdata(pdev, ni);
 
 	/* may defer (nvmem on flash): look it up before touching the hardware */
