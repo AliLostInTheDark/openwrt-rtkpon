@@ -5,6 +5,8 @@
 #define RX_ARM_DONE BIT(30)
 #define RX_NI_PENDING BIT(31)
 #define RX_MPDU_BATCH 32
+/* Count why a frame left the PE fast path; see wfo_status_show() pe0_rej. */
+#define RX_REJECT(n) (mailbox[RTL_AX_RX_REJECT_STATS + (n)]++)
 /* Transient return value only; never stored as payload ownership. */
 #define RX_NI_BUSY BIT(29)
 
@@ -93,12 +95,12 @@ static u32 __attribute__((section(".rxq"), noinline, minsize)) rx_frame(
 	if ((buffer[offset] & 0x0c) != 0x08) return 0;
 	*length = 1;
 	u32 crypto = *(u32 *)(buffer + 16);
-	if (!(crypto & BIT(2)) || crypto & (BIT(1) | BIT(9) | BIT(10))) return 0;
+	if (!(crypto & BIT(2)) || crypto & (BIT(1) | BIT(9) | BIT(10))) { *length = 2; return 0; }
 	u8 *data = rx_prefix(prefix, buffer + offset, 10);
 	u32 fc = data[0] | (u32)data[1] << 8;
 	/* Check the DS direction against the admitted peer after MACID lookup. */
-	if ((fc & 0x44ff) != 0x4088) return 0;
-	if (data[22] & 15) return 0;
+	if ((fc & 0x44ff) != 0x4088) { *length = 3; return 0; }
+	if (data[22] & 15) { *length = 4; return 0; }
 	u8 *memory = uncached(mailbox[187]);
 	u8 *states = uncached(mailbox[106]);
 	u32 macid = 128;
@@ -109,17 +111,17 @@ static u32 __attribute__((section(".rxq"), noinline, minsize)) rx_frame(
 		u8 *address = memory + 0xe400 + id * 8;
 		if (rx_address_equal(data + 10, (const u32 *)address)) { macid = id; break; }
 	}
-	if (macid >= 128) return 0;
-	if (!*(volatile u32 *)(memory + 0x11a00 + macid * 4)) return 0;
+	if (macid >= 128) { *length = 5; return 0; }
+	if (!*(volatile u32 *)(memory + 0x11a00 + macid * 4)) { *length = 6; return 0; }
 	u32 config = *(u32 *)(states + RX_PEER_CONFIG + macid * 4);
-	if (!(config & BIT(31))) return 0;
+	if (!(config & BIT(31))) { *length = 7; return 0; }
 	u32 client = !!(*(u32 *)(memory + 0xd000 + macid * 32 + 16) & BIT(23));
-	if ((fc & 0x0300) != (client ? 0x0200 : 0x0100)) return 0;
+	if ((fc & 0x0300) != (client ? 0x0200 : 0x0100)) { *length = 8; return 0; }
 	u8 *peer = memory + 0xe400 + macid * 8;
 	const u32 *ap = (const u32 *)(memory + RTL_AX_TX_PEER_BSSID + macid * 8);
 	if (!(ap[0] | (ap[1] & 65535)) ||
 	    !rx_address_equal(data + 4, ap) ||
-	    !rx_address_equal(data + 10, (const u32 *)peer)) return 0;
+	    !rx_address_equal(data + 10, (const u32 *)peer)) { *length = 9; return 0; }
 	u32 header = fc & 0x80 ? 26 : 24;
 	if (fc & 0x8000) header += 4;
 	/* mac80211 handles PS transitions and trigger-enabled U-APSD frames. */
@@ -130,8 +132,8 @@ static u32 __attribute__((section(".rxq"), noinline, minsize)) rx_frame(
 		mailbox[121]++;
 		return 0;
 	}
-	if (data[header + 3] != (0x20 | (config & 3) << 6)) return 0;
-	if (bytes < header + 28) return 0;
+	if (data[header + 3] != (0x20 | (config & 3) << 6)) { *length = 10; return 0; }
+	if (bytes < header + 28) { *length = 11; return 0; }
 	*frame = buffer + offset; *length = bytes; *station = macid;
 	return header;
 }
@@ -244,7 +246,10 @@ static u32 __attribute__((section(".rxq"), noinline)) rx_uplink(
 	u32 prefix[10], sub_prefix[9];
 	u8 *wire; u32 length = 0, macid;
 	u32 header = rx_frame(mailbox, buffer, &wire, &length, &macid, prefix);
-	if (!header) { if (length) mailbox[107]++; return 0; }
+	if (!header) {
+		if (length) { mailbox[107]++; RX_REJECT(length - 1); }
+		return 0;
+	}
 	u8 *frame = (u8 *)prefix + ((u32)wire & 3);
 	u32 client = !!(frame[1] & 2);
 	u32 tid = frame[24] & 15, amsdu = frame[24] & 0x80;
@@ -294,7 +299,7 @@ static u32 __attribute__((section(".rxq"), noinline)) rx_uplink(
 		/* LLC + IPv4 + UDP is 36 bytes, producing a 42-byte NI frame. */
 		const u8 *destination = frame + (client ? 4 : 16);
 		if (body < 36 || body + 6 > 2048 || (destination[0] & 1) ||
-		    !rx_protocol(rx_prefix(sub_prefix, data, 5))) return 0;
+		    !rx_protocol(rx_prefix(sub_prefix, data, 5))) { RX_REJECT(12); return 0; }
 		u8 *addresses = (u8 *)plan[0].addresses;
 		header_copy(addresses, destination, 6);
 		header_copy(addresses + 6, frame + (client ? 16 : 10), 6);
@@ -302,16 +307,16 @@ static u32 __attribute__((section(".rxq"), noinline)) rx_uplink(
 	} else {
 		frames = 0;
 		while (offset < body) {
-			if (body - offset < 14) return 0;
+			if (body - offset < 14) { RX_REJECT(13); return 0; }
 			if (frames == available) {
 				mailbox[111]++;
 				return available == 63 ? 0 : RX_NI_BUSY;
 			}
 			u8 *sub = rx_prefix(sub_prefix, data + offset, 9);
 			u32 bytes = (u32)sub[12] << 8 | sub[13];
-			if (bytes < 36 || bytes + 6 > 2048 || bytes > body - offset - 14 || (sub[0] & 1) || !rx_protocol(sub + 14)) return 0;
+			if (bytes < 36 || bytes + 6 > 2048 || bytes > body - offset - 14 || (sub[0] & 1) || !rx_protocol(sub + 14)) { RX_REJECT(13); return 0; }
 			/* Three-address STA receives sources behind the AP, addressed to self. */
-			if (client ? !mac_equal(sub, frame + 4) : !mac_equal(sub + 6, frame + 10)) return 0;
+			if (client ? !mac_equal(sub, frame + 4) : !mac_equal(sub + 6, frame + 10)) { RX_REJECT(13); return 0; }
 			plan[frames].addresses[0] = ((const struct packed_word *)sub)->value;
 			plan[frames].addresses[1] = ((const struct packed_word *)(sub + 4))->value;
 			plan[frames].addresses[2] = ((const struct packed_word *)(sub + 8))->value;
@@ -320,7 +325,7 @@ static u32 __attribute__((section(".rxq"), noinline)) rx_uplink(
 			offset += bytes + 14;
 			if (offset != body) offset = (offset + 3) & ~3U;
 		}
-		if (offset != body) return 0;
+		if (offset != body) { RX_REJECT(13); return 0; }
 	}
 	/* A protocol exception must reach ARM before later TIDs can run. */
 	if (out_of_order) {
@@ -329,7 +334,7 @@ static u32 __attribute__((section(".rxq"), noinline)) rx_uplink(
 	}
 	if (rx_cpu_epp_peak(ni) + ((write - read) & RTL_AX_NI_TX_MASK) + frames > RTL_QM_EPP_GATE &&
 	    !rx_epp_retry(mailbox, ni, write, frames)) {
-		mailbox[111]++;
+		RX_REJECT(14);
 		return RX_NI_BUSY;
 	}
 	u32 config = *(u32 *)(states + RX_PEER_CONFIG + macid * 4);
