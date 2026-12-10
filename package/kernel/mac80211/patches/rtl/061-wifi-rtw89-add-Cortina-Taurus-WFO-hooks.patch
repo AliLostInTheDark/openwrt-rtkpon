@@ -619,7 +619,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	default:
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.c
-@@ -0,0 +1,1884 @@
+@@ -0,0 +1,1900 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Minimal-invasive runtime registration interface and mac80211/rtw89 ABI
@@ -661,6 +661,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	struct ieee80211_key_conf __rcu *keys[CORTINA_WFO_MAX_MACIDS];
 +	u8 peer_addr[CORTINA_WFO_MAX_MACIDS][ETH_ALEN];
 +	u8 peer_bssid[CORTINA_WFO_MAX_MACIDS][ETH_ALEN];
++	DECLARE_BITMAP(authorized, CORTINA_WFO_MAX_MACIDS);
 +};
 +
 +static DEFINE_MUTEX(rtw89_wfo_mutex);
@@ -1679,8 +1680,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +{
 +	struct rtw89_wfo_sta_replay *rs = data;
 +	struct rtw89_sta *rtwsta = sta_to_rtwsta(sta);
++	struct rtw89_wfo *wfo = rs->rtwdev->wfo;
++	struct ieee80211_key_conf *key;
 +	struct ieee80211_vif *vif;
-+	unsigned int macid;
++	unsigned int macid, tid;
 +
 +	if (!rtwsta->rtwvif)
 +		return;
@@ -1689,6 +1692,17 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +		return;
 +	vif = rtwvif_to_vif(rtwsta->rtwvif);
 +	rtw89_wfo_sta_add(rs->rtwdev, vif, sta);
++	/* A reloaded backend has not seen the authorization or the key */
++	if (test_bit(macid, wfo->authorized))
++		rtw89_wfo_sta_assoc(rs->rtwdev, vif, sta, true);
++	key = rcu_dereference_protected(wfo->keys[macid],
++					lockdep_is_held(&rs->rtwdev->hw->wiphy->mtx));
++	if (key)
++		rtw89_wfo_key(rs->rtwdev, vif, sta, key, true);
++	/* Nor the BA sessions: tear them down so both sides set them up again */
++	ieee80211_stop_rx_ba_session(vif, 0xffff, sta->addr);
++	for (tid = 0; tid < IEEE80211_NUM_TIDS; tid++)
++		ieee80211_stop_tx_ba_session(sta, tid);
 +	rs->count++;
 +}
 +
@@ -2313,6 +2327,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	rcu_assign_pointer(wfo->keys[macid], NULL);
 +	eth_zero_addr(wfo->peer_addr[macid]);
 +	eth_zero_addr(wfo->peer_bssid[macid]);
++	clear_bit(macid, wfo->authorized);
 +	mutex_unlock(&wfo->ctrl_mutex);
 +
 +	if (had_key)
@@ -2375,6 +2390,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	mutex_lock(&wfo->ctrl_mutex);
 +	ether_addr_copy(wfo->peer_addr[macid], caps.addr);
 +	ether_addr_copy(wfo->peer_bssid[macid], caps.bssid);
++	assign_bit(macid, wfo->authorized, associated);
 +	ops = rcu_dereference_protected(wfo->ops,
 +					lockdep_is_held(&wfo->ctrl_mutex));
 +	if (ops && wfo->wfo_ctx && READ_ONCE(wfo->tx_active) && ops->sta_assoc)
