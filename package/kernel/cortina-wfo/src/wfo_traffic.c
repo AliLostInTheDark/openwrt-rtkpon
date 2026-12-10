@@ -12,10 +12,6 @@
 #include "wfo.h"
 
 /* A-MSDU policy word in WFO_TX_PEER_AMSDU */
-#define WFO_AMSDU_BYTES			GENMASK(15, 0)
-#define WFO_AMSDU_NUM			GENMASK(23, 16)
-#define WFO_AMSDU_BATCH			BIT(24)
-#define WFO_AMSDU_SHORT_TIMER		BIT(25)
 #define WFO_AMSDU_LIMIT			GENMASK(31, 26)
 
 #define WFO_EDCA(txop, cwmax, cwmin, aifs) \
