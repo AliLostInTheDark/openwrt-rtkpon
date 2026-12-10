@@ -1261,14 +1261,6 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_AXI_REO_SLOT_COUNT		5
 #define CA_AXI_REO_SLOT_VAL		0xf
 /*
- * L3FE AXI read-reorder channel (AXI ID 2 -> 8) at window + 0x480 (phys
- * 0xf432d480), alongside the NI channels above.  Without it the L3FE cannot
- * fetch frames from memory.  Each channel has 7 registers: ORIG (+0), NEW
- * (+4), TOP (+8), MASK (+c), NEW0 (+10) and 0xFFFFFFFF at +0x18/+0x24.
- * ORIG_ID axi_id[3:0]; NEW_ID axi_id[3:0] + valid[31]; TOP_ADDR/MASK
- * id[31:0].
- */
-/*
  * RMU AXI read/write reorder channels, and their registers relative to a
  * channel.  Without them the RMU dequeue DMA never completes and a CPU frame
  * reaches the QM but is never admitted.
@@ -1276,6 +1268,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_AXI_REO_RD		0x000
 #define CA_NI_AXI_REO_WR		0x400
 #define CA_NI_AXI_REO_WR1		0x480	/* second write channel */
+#define CA_NI_AXI_REO_L3FE		0x2080
 #define  CA_NI_AXI_REO_ORIG_ID		0x00
 #define  CA_NI_AXI_REO_NEW_ID		0x04
 #define  CA_NI_AXI_REO_TOP_ADDR0	0x08
@@ -1283,20 +1276,6 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define  CA_NI_AXI_REO_NEW_ID0		0x10
 #define  CA_NI_AXI_REO_ID_VALID		BIT(31)
 #define  CA_NI_AXI_REO_DDR_ALIAS	0x10000000u	/* top address and mask */
-#define CA_NI_L3FE_AXI_REO_ORIG_ID	0x480
-#define  CA_NI_L3FE_AXI_REO_ORIG_ID_VAL	0x00000002u	/* axi_id=2 */
-#define CA_NI_L3FE_AXI_REO_NEW_ID	0x484
-#define  CA_NI_L3FE_AXI_REO_NEW_ID_VAL	0x80000008u	/* axi_id=8, valid */
-#define CA_NI_L3FE_AXI_REO_TOP_ADDR	0x488
-#define  CA_NI_L3FE_AXI_REO_TOP_ADDR_VAL	0x10000000u
-#define CA_NI_L3FE_AXI_REO_TOP_ADDR_MASK 0x48c
-#define  CA_NI_L3FE_AXI_REO_TOP_ADDR_MASK_VAL 0x10000000u
-#define CA_NI_L3FE_AXI_REO_NEW_ID0	0x490
-#define  CA_NI_L3FE_AXI_REO_NEW_ID0_VAL	0x80000009u	/* axi_id=9, valid */
-#define CA_NI_L3FE_AXI_REO_RD18		0x498		/* +0x18 = 0xFFFFFFFF (per channel) */
-#define  CA_NI_L3FE_AXI_REO_RD18_VAL	0xFFFFFFFFu
-#define CA_NI_L3FE_AXI_REO_RD24		0x4a4		/* +0x24 = 0xFFFFFFFF (per channel) */
-#define  CA_NI_L3FE_AXI_REO_RD24_VAL	0xFFFFFFFFu
 
 /*
  * --- TX descriptor (8 bytes, little-endian, in coherent memory) ---

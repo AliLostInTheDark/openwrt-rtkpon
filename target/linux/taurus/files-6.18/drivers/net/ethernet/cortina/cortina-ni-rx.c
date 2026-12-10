@@ -2850,40 +2850,6 @@ static void cortina_ni_rx_l3fe_glb_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_L3FE_GLB_LDPID_REMAP_VAL1));
 }
 
-/*
- * L3FE AXI read-reorder channel (vendor aal_l3fe_axi_reo_init, the last step
- * of aal_l3fe_init), at AXI-REO window + 0x2080.  Without it the L3FE cannot
- * fetch a frame from memory.  The values are the SDK's.
- */
-static void cortina_ni_rx_l3fe_axi_reo_init(struct cortina_ni *ni)
-{
-	void __iomem *reo = ni->win[CA_NI_WIN_AXI_REO];
-
-	if (!reo) {
-		dev_warn(ni->dev, "RX: L3FE AXI-REO window (idx %d) not mapped\n",
-			 CA_NI_WIN_AXI_REO);
-		return;
-	}
-	writel(CA_NI_L3FE_AXI_REO_ORIG_ID_VAL, reo + CA_NI_L3FE_AXI_REO_ORIG_ID);
-	writel(CA_NI_L3FE_AXI_REO_NEW_ID_VAL, reo + CA_NI_L3FE_AXI_REO_NEW_ID);
-	writel(CA_NI_L3FE_AXI_REO_TOP_ADDR_VAL, reo + CA_NI_L3FE_AXI_REO_TOP_ADDR);
-	writel(CA_NI_L3FE_AXI_REO_TOP_ADDR_MASK_VAL,
-	       reo + CA_NI_L3FE_AXI_REO_TOP_ADDR_MASK);
-	writel(CA_NI_L3FE_AXI_REO_NEW_ID0_VAL, reo + CA_NI_L3FE_AXI_REO_NEW_ID0);
-	writel(CA_NI_L3FE_AXI_REO_RD18_VAL, reo + CA_NI_L3FE_AXI_REO_RD18);
-	writel(CA_NI_L3FE_AXI_REO_RD24_VAL, reo + CA_NI_L3FE_AXI_REO_RD24);
-
-	dev_dbg(ni->dev,
-		"l3fe-axi-reo (win10+0x480, abs 0xf432d480): orig=0x%08x new=0x%08x top=0x%08x mask=0x%08x new0=0x%08x +18=0x%08x +24=0x%08x (want 2/8|/1e8/1e8-mask/9|/FFFFFFFF x2)\n",
-		readl(reo + CA_NI_L3FE_AXI_REO_ORIG_ID),
-		readl(reo + CA_NI_L3FE_AXI_REO_NEW_ID),
-		readl(reo + CA_NI_L3FE_AXI_REO_TOP_ADDR),
-		readl(reo + CA_NI_L3FE_AXI_REO_TOP_ADDR_MASK),
-		readl(reo + CA_NI_L3FE_AXI_REO_NEW_ID0),
-		readl(reo + CA_NI_L3FE_AXI_REO_RD18),
-		readl(reo + CA_NI_L3FE_AXI_REO_RD24));
-}
-
 static void cortina_ni_rx_cls_init(struct cortina_ni *ni)
 {
 	unsigned int e, i;
@@ -3026,7 +2992,6 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 	cortina_ni_rx_l3fe_specpkt_init(ni);
 
 	/* the L3FE's own AXI read-reorder channel, last as in aal_l3fe_init */
-	cortina_ni_rx_l3fe_axi_reo_init(ni);
 
 	/*
 	 * L3-CLS CPU-trap rows; run after the L2FE/MC setup so they override
@@ -3826,6 +3791,7 @@ static const struct {
 	{ CA_NI_AXI_REO_RD, 15, 12, 13 },	/* deep-queue read */
 	{ CA_NI_AXI_REO_WR, 4, 12, 13 },	/* deep-queue write */
 	{ CA_NI_AXI_REO_WR1, 2, 8, 9 },		/* EPP write */
+	{ CA_NI_AXI_REO_L3FE, 15, 8, 9 },	/* L3FE, as the stock aal_l3fe_init() */
 };
 
 static void cortina_ni_rx_axi_reo_init(struct cortina_ni *ni)
