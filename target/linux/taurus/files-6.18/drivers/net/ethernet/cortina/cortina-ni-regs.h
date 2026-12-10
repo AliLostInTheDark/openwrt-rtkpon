@@ -2281,7 +2281,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  * ingress classifier if its ILPB profile enables igr_cls_lookup_en and sets
  * how many entries to walk from cls_start.  On the eth lports D1 =
  * 0x80800dcb = INIT | STAMOVE | CLS_EN | (6 << 9).  Never set CLS_EN on the
- * CPU lports 0x10-0x17: it drops BM_RX and diverts upstream OMCI.
+ * host CPU lports: it drops BM_RX and diverts upstream OMCI.  The Wi-Fi
+ * uplink lport 0x12 carries only packet-engine frames and needs it.
  */
 #define CA_NI_L2FE_ILPB_D1_CLS_EN	BIT(23)		/* igr_cls_lookup_en */
 #define CA_NI_L2FE_ILPB_D1_CLS_LEN	GENMASK(14, 9)	/* entries to walk */
