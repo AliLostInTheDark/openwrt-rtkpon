@@ -196,6 +196,9 @@
 #define  WFO_PS_GRANT			1	/* generation of the host grant */
 #define  WFO_PS_ACK			2	/* last consumed version */
 #define  WFO_PS_FLAGS			3
+#define   WFO_PS_FL_EOSP		WFO_BIT(0)
+#define   WFO_PS_FL_MORE		WFO_BIT(1)
+#define   WFO_PS_FL_TIDS		WFO_GENMASK(23, 16)
 #define WFO_TX_SEQ			0x10000	/* per (macid, tid) */
 #define WFO_TX_PEER_STATE		0x11000
 #define  WFO_TX_PEER_STATE_BYTES	0xc00

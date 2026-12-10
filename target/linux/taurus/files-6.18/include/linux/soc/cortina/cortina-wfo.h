@@ -20,7 +20,7 @@ struct net_device;
 struct seq_file;
 struct sk_buff;
 
-#define CORTINA_WFO_ABI_VERSION	0x00010000U
+#define CORTINA_WFO_ABI_VERSION	0x00010001U
 #define CORTINA_WFO_MAX_MACIDS		128U
 #define CORTINA_WFO_MAX_TIDS		8U
 #define CORTINA_WFO_MAX_VIFS		16U
@@ -197,6 +197,9 @@ struct cortina_wfo_host_ops {
 	void (*replay_state)(void *host_ctx);
 	void (*rx_shortcut_rate)(void *host_ctx, const u8 *sta_addr,
 				 const u8 *bssid, u8 macid, u32 rx_wd1);
+	/* end the PS service period, with a QoS Null for U-APSD */
+	void (*sta_eosp)(void *host_ctx, const u8 *sta_addr,
+			 const u8 *bssid, bool send_nullfunc, u8 tid);
 };
 
 struct cortina_wfo_radio_info {
@@ -251,6 +254,10 @@ struct cortina_wfo_backend_ops {
 			 const struct cortina_wfo_vif_info *vif);
 	void (*conf_tx)(void *wfo_ctx, u16 ac, u32 val);
 	int (*status_show)(void *wfo_ctx, struct seq_file *m);
+	bool (*release_buffered_frames)(void *wfo_ctx, u8 macid, u16 tids,
+					int num_frames, bool is_uapsd,
+					bool more_data);
+	bool (*has_buffered_frames)(void *wfo_ctx, u8 macid, u16 tids);
 };
 
 int cortina_wfo_register_backend(const struct cortina_wfo_backend_ops *ops);
