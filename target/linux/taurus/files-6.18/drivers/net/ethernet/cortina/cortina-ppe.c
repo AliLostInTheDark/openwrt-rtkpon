@@ -1355,8 +1355,10 @@ static int cortina_ppe_set_wifi_egress(struct cortina_ppe *ppe,
  * flow again with the new route.
  *
  * A routed client's uplink enters the L2FE on lspid 0x12, a CPU lport whose
- * ldpid lands on a QM CPU port nobody polls. A static FDB entry on CPU port 0
- * keeps the L2FE from learning the client there.
+ * ldpid lands on a QM CPU port nobody polls. A static FDB entry on the radio's
+ * port keeps the L2FE from learning the client there, and bridges LAN frames
+ * to the client straight to the packet engine, which finds the peer by the
+ * destination address.
  */
 int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
 				const u8 *addr, unsigned int ldpid)
@@ -1391,7 +1393,7 @@ int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
 		peer->ldpid = ldpid;
 		list_add_tail(&peer->list, &ppe->wifi_peers);
 		mutex_lock(ppe->l2_lock);
-		if (cortina_ni_l2fe_fdb_replace(ppe->base, addr, CA_NI_LDPID_CPU0))
+		if (cortina_ni_l2fe_fdb_replace(ppe->base, addr, ldpid))
 			dev_warn(ppe->dev, "wifi: no FDB entry for %pM\n", addr);
 		mutex_unlock(ppe->l2_lock);
 	}
