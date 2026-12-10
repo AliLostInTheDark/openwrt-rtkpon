@@ -196,6 +196,7 @@ static void wfo_reset_state(struct wfo_radio *r)
 	wfo_peers_reset(r);
 	bitmap_zero(r->preload_peers, WFO_MACIDS);
 	bitmap_zero(r->sp_peers, WFO_MACIDS);
+	bitmap_zero(r->ps_peers, WFO_MACIDS);
 	r->bfee_active = false;
 	memset(&r->traffic.wmm, 0, sizeof(r->traffic.wmm));
 	r->traffic.peer = 0;
