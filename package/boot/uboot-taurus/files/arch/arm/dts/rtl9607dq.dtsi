@@ -47,6 +47,7 @@
 		      <0x0 0xf4600000 0x1000>,
 		      <0x0 0xf4320000 0x400>,
 		      <0x0 0xf433a000 0x2000>;
+		reg-names = "ni", "mdio", "xram", "gphy", "glb", "sgmii-pcs";
 		status = "disabled";
 
 		mdio: mdio {
