@@ -1,0 +1,208 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] net: phy: realtek: add the RTL8221B-VB-CG
+
+The RTL8221B is a 2.5G PHY with a clause 22 MDIO interface. Reach VEND2
+through the paged registers and the other MMDs through the MMD
+indirection registers, set the SerDes to 2500base-x with rate matching
+as Linux does, and read the resolved speed from PHYSR.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/drivers/net/phy/realtek.c
++++ b/drivers/net/phy/realtek.c
+@@ -68,6 +68,31 @@
+ #define RMSR_TX_TIMING_MASK		GENMASK(11, 8)
+ #define RMSR_TX_TIMING_VAL		0x5
+ 
++#define RTL822X_PAGE_SELECT			0x1f
++
++#define RTL822X_VND1_SERDES_OPTION		0x697a
++#define RTL822X_VND1_SERDES_OPTION_MODE_MASK	GENMASK(5, 0)
++#define RTL822X_VND1_SERDES_OPTION_MODE_2500BASEX	2
++
++#define RTL822X_VND1_SERDES_CMD			0x7587
++#define RTL822X_VND1_SERDES_CMD_WRITE		BIT(1)
++#define RTL822X_VND1_SERDES_CMD_BUSY		BIT(0)
++#define RTL822X_VND1_SERDES_ADDR		0x7588
++#define RTL822X_VND1_SERDES_ADDR_AUTONEG	0x2
++#define RTL822X_VND1_SERDES_INBAND_DISABLE	0x71d0
++#define RTL822X_VND1_SERDES_DATA		0x7589
++
++#define RTL8221B_VND2_PHYCR1			0xa430
++#define RTL8221B_PHYCR1_ALDPS_EN		BIT(2)
++#define RTL8221B_PHYCR1_ALDPS_XTAL_OFF_EN	BIT(12)
++#define RTL8221B_PHYCR1_PHYAD_0_EN		BIT(13)
++
++#define RTL822X_VND2_PHYSR			0xa434
++#define RTL822X_PHYSR_DUPLEX			BIT(3)
++#define RTL822X_PHYSR_SPEED_MASK		(GENMASK(10, 9) | GENMASK(5, 4))
++
++#define RTL822X_VND2_AN_10GBT_CTRL		0xa5d4
++
+ static int rtl8211f_phy_extread(struct phy_device *phydev, int addr,
+ 				int devaddr, int regnum)
+ {
+@@ -460,6 +485,145 @@
+ };
+ 
+ /* Support for RTL8201F PHY */
++static int rtl822x_read_page(struct phy_device *phydev)
++{
++	return phy_read(phydev, MDIO_DEVAD_NONE, RTL822X_PAGE_SELECT);
++}
++
++static int rtl822x_write_page(struct phy_device *phydev, int page)
++{
++	return phy_write(phydev, MDIO_DEVAD_NONE, RTL822X_PAGE_SELECT, page);
++}
++
++/*
++ * On a clause 22 bus the VEND2 registers are reached through the paged
++ * registers 0x10-0x17, the other MMDs through the MMD indirection registers.
++ */
++static int rtl822x_read_mmd(struct phy_device *phydev, int devad, int reg)
++{
++	int oldpage, ret = 0;
++
++	if (devad != MDIO_MMD_VEND2) {
++		phy_mmd_start_indirect(phydev, devad, reg);
++		return phy_read(phydev, MDIO_DEVAD_NONE, MII_MMD_DATA);
++	}
++
++	oldpage = phy_select_page(phydev, reg >> 4);
++	if (oldpage >= 0)
++		ret = phy_read(phydev, MDIO_DEVAD_NONE,
++			       0x10 + ((reg & 0xf) >> 1));
++
++	return phy_restore_page(phydev, oldpage, ret);
++}
++
++static int rtl822x_write_mmd(struct phy_device *phydev, int devad, int reg,
++			     u16 val)
++{
++	int oldpage, ret = 0;
++
++	if (devad != MDIO_MMD_VEND2) {
++		phy_mmd_start_indirect(phydev, devad, reg);
++		return phy_write(phydev, MDIO_DEVAD_NONE, MII_MMD_DATA, val);
++	}
++
++	oldpage = phy_select_page(phydev, reg >> 4);
++	if (oldpage >= 0)
++		ret = phy_write(phydev, MDIO_DEVAD_NONE,
++				0x10 + ((reg & 0xf) >> 1), val);
++
++	return phy_restore_page(phydev, oldpage, ret);
++}
++
++static int rtl822x_serdes_write(struct phy_device *phydev, u16 reg, u16 val)
++{
++	int i, cmd;
++
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, RTL822X_VND1_SERDES_ADDR, reg);
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, RTL822X_VND1_SERDES_DATA, val);
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, RTL822X_VND1_SERDES_CMD,
++		      RTL822X_VND1_SERDES_CMD_WRITE |
++		      RTL822X_VND1_SERDES_CMD_BUSY);
++
++	for (i = 0; i < 100; i++) {
++		cmd = phy_read_mmd(phydev, MDIO_MMD_VEND1,
++				   RTL822X_VND1_SERDES_CMD);
++		if (cmd < 0)
++			return cmd;
++		if (!(cmd & RTL822X_VND1_SERDES_CMD_BUSY))
++			return 0;
++		mdelay(1);
++	}
++
++	return -ETIMEDOUT;
++}
++
++/*
++ * 2500base-x towards the MAC; the PHY rate-matches the lower copper speeds
++ * with pause frames, so the MAC side always runs at 2.5G. The SerDes option
++ * sequence is the one of rtl822xb_config_init() in Linux.
++ */
++static int rtl8221b_config(struct phy_device *phydev)
++{
++	int ret;
++
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x75f3, 0);
++	phy_modify_mmd(phydev, MDIO_MMD_VEND1, RTL822X_VND1_SERDES_OPTION,
++		       RTL822X_VND1_SERDES_OPTION_MODE_MASK,
++		       RTL822X_VND1_SERDES_OPTION_MODE_2500BASEX);
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x6a04, 0x0503);
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x6f10, 0xd455);
++	phy_write_mmd(phydev, MDIO_MMD_VEND1, 0x6f11, 0x8020);
++
++	phy_clear_bits_mmd(phydev, MDIO_MMD_VEND2, RTL8221B_VND2_PHYCR1,
++			   RTL8221B_PHYCR1_ALDPS_EN |
++			   RTL8221B_PHYCR1_ALDPS_XTAL_OFF_EN |
++			   RTL8221B_PHYCR1_PHYAD_0_EN);
++
++	/* the MAC takes the link from the PHY, no in-band status */
++	ret = rtl822x_serdes_write(phydev, RTL822X_VND1_SERDES_ADDR_AUTONEG,
++				   RTL822X_VND1_SERDES_INBAND_DISABLE);
++	if (ret)
++		return ret;
++
++	phy_modify_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_AN_10GBT_CTRL,
++		       MDIO_AN_10GBT_CTRL_ADV2_5G | MDIO_AN_10GBT_CTRL_ADV5G |
++		       MDIO_AN_10GBT_CTRL_ADV10G, MDIO_AN_10GBT_CTRL_ADV2_5G);
++
++	return genphy_restart_aneg(phydev);
++}
++
++static int rtl822x_startup(struct phy_device *phydev)
++{
++	int ret, physr;
++
++	ret = genphy_update_link(phydev);
++	if (ret)
++		return ret;
++
++	physr = phy_read_mmd(phydev, MDIO_MMD_VEND2, RTL822X_VND2_PHYSR);
++	if (physr < 0)
++		return physr;
++
++	phydev->duplex = physr & RTL822X_PHYSR_DUPLEX ? DUPLEX_FULL :
++							DUPLEX_HALF;
++	switch (physr & RTL822X_PHYSR_SPEED_MASK) {
++	case 0x0000:
++		phydev->speed = SPEED_10;
++		break;
++	case 0x0010:
++		phydev->speed = SPEED_100;
++		break;
++	case 0x0020:
++		phydev->speed = SPEED_1000;
++		break;
++	case 0x0210:
++		phydev->speed = SPEED_2500;
++		break;
++	}
++
++	return 0;
++}
++
+ U_BOOT_PHY_DRIVER(rtl8201f) = {
+ 	.name = "RealTek RTL8201F 10/100Mbps Ethernet",
+ 	.uid = 0x1cc816,
+@@ -470,3 +634,17 @@
+ 	.startup = &genphy_startup,
+ 	.shutdown = &genphy_shutdown,
+ };
++
++U_BOOT_PHY_DRIVER(rtl8221b) = {
++	.name = "RealTek RTL8221B-VB-CG",
++	.uid = 0x1cc849,
++	.mask = 0xffffff,
++	.features = PHY_GBIT_FEATURES,
++	.config = &rtl8221b_config,
++	.startup = &rtl822x_startup,
++	.shutdown = &genphy_shutdown,
++	.read_mmd = &rtl822x_read_mmd,
++	.write_mmd = &rtl822x_write_mmd,
++	.read_page = &rtl822x_read_page,
++	.write_page = &rtl822x_write_page,
++};
