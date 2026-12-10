@@ -202,6 +202,7 @@
 #define CG_REG_PFRAG0		0x01c
 #define CG_REG_PFRAG1		0x020
 #define CG_REG_PFRAG2		0x024
+#define CG_REG_PLOAMU		0x078	/* sn_rdm_dly, AES key_pointer[24], req_key_mask[25] */
 #define CG_REG_ALARM		0x07c	/* LOS/LOF alarm bits (live levels) */
 
 /*
@@ -1519,32 +1520,13 @@ static void cg_mac_activate(struct cortina_gpon *cg)
 	cg_puc_init(cg);
 
 	/*
-	 * Set GPON MAC configuration registers to the vendor firmware values.
-	 * Ranging state (onu_ctl/onu_cfg), the registration password, indirect
-	 * access latches and counters are not included.
+	 * The remaining GPON MAC values of the stock firmware: frame_var 0x40,
+	 * the dumped PLOAMU word (not written by stock code; [inf] a live value)
+	 * and the MAC control word.
 	 */
-	{
-		static const struct { u16 off; u32 val; } stockmac[] = {
-			{ 0x00c, 0x00000040 },
-			{ 0x078, 0x00000060 },
-			{ 0x084, 0x00000000 },
-			{ 0x08c, 0x00000000 },
-			{ 0x09c, 0x00000103 },
-			{ 0x0fc, 0x12409c00 },
-			{ 0x170, 0x0000000f },
-			{ 0x174, 0x000000e1 },
-			{ 0x1c4, 0x1f400000 },
-			{ 0xe14, 0x00000002 },
-		};
-		unsigned int i;
-
-		for (i = 0; i < ARRAY_SIZE(stockmac); i++)
-			writel(stockmac[i].val, mac + stockmac[i].off);
-		dev_dbg(cg->dev,
-			"GPON MAC set to vendor config; 170=%08x 174=%08x 09c=%08x 0fc=%08x\n",
-			readl(mac + 0x170), readl(mac + 0x174),
-			readl(mac + 0x09c), readl(mac + 0x0fc));
-	}
+	writel(0x40, mac + CG_REG_US);
+	writel(0x60, mac + CG_REG_PLOAMU);
+	writel(0x1f400000, mac + CG_REG_GPON_MAC_CTRL);
 	/*
 	 * Registration password, written with the serial number before
 	 * onu_ctl.en, since the OLT may request it during ranging. Skipped when
