@@ -2533,45 +2533,66 @@ static void cortina_ni_rx_cb_thrsh_init(struct cortina_ni *ni)
 }
 
 /*
- * L2TM deep-queue per-VoQ admission thresholds.
- *
- * The direct per-profile thresholds are set in cortina_ni_rx_cb_thrsh_init().
- * This covers the two indexed per-VoQ profile tables, written through the
- * ACCESS/DATA protocol:
- *   DQSCH VOQ  ACCESS 0x2e70 / DATA  0x2e74   - stock 0x00700070 (lo = hi = 112)
- *   CB    VOQ  ACCESS 0x2da0 / DATA1 0x2da4   - stock 0x0FFFFFFF
- *                            DATA0 0x2da8     - stock 0xFFFFFFFF
- * The DQSCH entries get the permissive 0x7fff7fff, much deeper than stock.
- * The CB entries keep the stock values: 0x7fff7fff there drops bursts that
- * the L3FE forwards to a LAN port, such as bridged Wi-Fi to LAN at line rate.
- *
- * Only deep-queue traffic is governed by these: HW-offloaded upstream flows
- * when the data T-CONT is <= 7 (CN_L3E_PON_DEEPQ_TCONT_MAX), offloaded
- * downstream flows with hw_ds_deepq=1, and frames trapped to the CPU.
- * CPU-forwarded upstream frames never set deep_q.
- *
- * The active values and a live readback are printed in the "deepq-thrsh"
- * line of /proc/net/cortina_ni_rx.
+ * Only deep-queue traffic is governed by the per-VoQ tables below: offloaded
+ * upstream flows when the data T-CONT is <= 7 (CN_L3E_PON_DEEPQ_TCONT_MAX),
+ * offloaded downstream flows with hw_ds_deepq=1, and frames trapped to the
+ * CPU.  CPU-forwarded upstream frames never set deep_q.
  */
 
 /*
- * Write the current parameter values into all 8 entries of both per-VoQ
- * threshold profile tables (DQSCH @0x2e70/0x2e74 and CB @0x2da0/0x2da4/0x2da8).
+ * The CB VoQ profiles and selects of the stock aal_l2_tm_cb_init() with the
+ * values of its default_scfg.txt: queue 0 of a port may hold 512 buffers,
+ * queues 1-7 128, and the L3 ports (L3QM 8, L3WAN 10, L3LAN 13), which carry
+ * the CPU and the L3FE-forwarded traffic, are not limited.
  */
-static void cortina_ni_rx_deepq_thrsh_program(struct cortina_ni *ni)
+enum { CB_VOQ_PROF_Q0, CB_VOQ_PROF_Q1_7, CB_VOQ_PROF_OFF };
+
+static const struct {
+	u16 lth;
+	u16 hth;
+} cortina_ni_cb_voq_prof[] = {
+	[CB_VOQ_PROF_Q0]	= { 256, 512 },
+	[CB_VOQ_PROF_Q1_7]	= { 64, 128 },
+	[CB_VOQ_PROF_OFF]	= { CA_NI_L2TM_CB_THRSH_OFF, CA_NI_L2TM_CB_THRSH_OFF },
+};
+
+static void cortina_ni_rx_cb_voq_init(struct cortina_ni *ni)
 {
-	unsigned int i;
+	void __iomem *base = ni_base(ni);
+	unsigned int i, port, prof;
 
 	for (i = 0; i < CA_NI_L2TM_DEEPQ_VOQ_ENTRIES; i++) {
-		writel(CA_NI_L2TM_DEEPQ_PROFILE_PERMISSIVE,
-		       ni_base(ni) + CA_NI_L2TM_DQSCH_VOQ_THRSH_DATA);
-		cortina_ni_rx_ind_store(ni, CA_NI_L2TM_DQSCH_VOQ_THRSH_ACCESS, i);
+		prof = min_t(unsigned int, i, CB_VOQ_PROF_OFF);
 
-		writel(CA_NI_L2TM_CB_VOQ_THRSH_STOCK1,
-		       ni_base(ni) + CA_NI_L2TM_CB_VOQ_THRSH_DATA1);
-		writel(CA_NI_L2TM_CB_VOQ_THRSH_STOCK0,
-		       ni_base(ni) + CA_NI_L2TM_CB_VOQ_THRSH_DATA0);
+		writel(FIELD_PREP(CA_NI_L2TM_CB_VOQ_D1_GRP_HTH_HI,
+				  CA_NI_L2TM_CB_THRSH_OFF >> 2) |
+		       FIELD_PREP(CA_NI_L2TM_CB_VOQ_D1_GRP_LTH,
+				  CA_NI_L2TM_CB_THRSH_OFF),
+		       base + CA_NI_L2TM_CB_VOQ_THRSH_DATA1);
+		writel(FIELD_PREP(CA_NI_L2TM_CB_VOQ_D0_LTH,
+				  cortina_ni_cb_voq_prof[prof].lth) |
+		       FIELD_PREP(CA_NI_L2TM_CB_VOQ_D0_HTH,
+				  cortina_ni_cb_voq_prof[prof].hth) |
+		       FIELD_PREP(CA_NI_L2TM_CB_VOQ_D0_GRP_HTH_LO,
+				  CA_NI_L2TM_CB_THRSH_OFF & 3),
+		       base + CA_NI_L2TM_CB_VOQ_THRSH_DATA0);
 		cortina_ni_rx_ind_store(ni, CA_NI_L2TM_CB_VOQ_THRSH_ACCESS, i);
+
+		/* the deep-queue profiles stay permissive */
+		writel(CA_NI_L2TM_DEEPQ_PROFILE_PERMISSIVE,
+		       base + CA_NI_L2TM_DQSCH_VOQ_THRSH_DATA);
+		cortina_ni_rx_ind_store(ni, CA_NI_L2TM_DQSCH_VOQ_THRSH_ACCESS, i);
+	}
+
+	for (i = 0; i < CA_NI_L2TM_CB_VOQS; i++) {
+		port = i / 8;
+		if (port == 8 || port == 10 || port == 13)
+			prof = CB_VOQ_PROF_OFF;
+		else
+			prof = i % 8 ? CB_VOQ_PROF_Q1_7 : CB_VOQ_PROF_Q0;
+
+		writel(prof, base + CA_NI_L2TM_CB_VOQ_SEL_DATA);
+		cortina_ni_rx_ind_store(ni, CA_NI_L2TM_CB_VOQ_SEL_ACCESS, i);
 	}
 }
 
@@ -2641,11 +2662,10 @@ static void cortina_ni_rx_deepq_sched_init(struct cortina_ni *ni)
 	}
 
 	/*
-	 * (3) the two indexed per-VOQ profile tables (8 entries each).  A zero
-	 * profile drops everything.  Table A = DQSCH VOQ (0x2e74/0x2e70),
-	 * table B = CB VOQ (0x2da4+0x2da8/0x2da0).
+	 * (3) the per-VoQ profile tables and the CB VoQ profile selects.  A zero
+	 * profile drops everything.
 	 */
-	cortina_ni_rx_deepq_thrsh_program(ni);
+	cortina_ni_rx_cb_voq_init(ni);
 
 	/*
 	 * (4) ARB_CTRL.dbuf_sel (bit1) = 1 so a PDPID-8 frame takes the
