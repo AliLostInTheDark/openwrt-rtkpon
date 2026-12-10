@@ -2524,7 +2524,7 @@ static void cortina_ni_rx_cb_thrsh_init(struct cortina_ni *ni)
 
 	ni_rmw(ni, CA_NI_L2TE_GLB_CTRL, 0, CA_NI_L2TE_GLB_FEATURE_EN);
 	writel(CB_THRSH(16, 512), base + CA_NI_L2TM_CB_PORT_THRSH0);
-	writel(CB_THRSH(32, 3616), base + CA_NI_L2TM_CB_GLB_THRSH);
+	writel(CB_THRSH(32, 4096), base + CA_NI_L2TM_CB_GLB_THRSH);
 	writel(CB_THRSH(16, 32), base + CA_NI_L2TM_CB_GLB_PRI_THRSH0);
 	writel(CB_THRSH(256, 3072), base + CA_NI_L2TM_CB_SRC_PORT_THRSH0);
 	writel(CB_THRSH(272, 640), base + CA_NI_L2TM_CB_SRC0_PRI_THRSH0);
