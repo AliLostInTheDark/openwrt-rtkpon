@@ -463,11 +463,26 @@ static const struct { u8 sel, idx; u32 w[PP_CAM_WORDS]; } cam_stock[] = {
 #define PPE_MASK5_W2			0xff3fd100u
 #define PPE_MASK5_W3			0xffffffffu
 
+/*
+ * Entry 9 is entry 8 with the L4 ports excluded (their range bits stay
+ * clear) and the MAC SA (mask bits 110-115) and DA (120-125) included, a
+ * bit per byte, as found with the SWO engine against captured frames. An
+ * entry is one host pair and IP protocol, whatever the ports.
+ */
+#define PPE_MASK_BRIDGE			9
+#define PPE_MASK_BRIDGE_W0		0xfbffffffu
+#define PPE_MASK_BRIDGE_W1		0x827ff7ffu
+#define PPE_MASK_BRIDGE_W3		0xc0f03fffu
+
+static_assert(!(PPE_MASK_BRIDGE_W0 & BIT(PPE_MASK_L4_SP_LSB - 1)));
+static_assert(!(PPE_MASK_BRIDGE_W1 &
+		BIT(PPE_MASK_L4_SP_LSB + PPE_MASK_L4_PORT_BITS - 1 - 32)));
+
 static_assert((PPE_MASK5_W0 & GENMASK(31, PPE_MASK_L4_DP_LSB)) == 0);
 static_assert((PPE_MASK5_W1 &
 	       GENMASK(PPE_MASK_L4_SP_LSB + PPE_MASK_L4_PORT_BITS - 1 - 32, 0)) == 0);
 
-static const u32 ppe_mask_lo[9][4] = {
+static const u32 ppe_mask_lo[10][4] = {
 	{ 0x000003ff, 0x0221f000, 0x15001402, 0xc0f03fe1 },
 	{ 0xffffffff, 0x027fffff, 0x1f403000, 0xc0f01fe1 },
 	{ 0xffffffff, 0x027fffff, 0xff3ff002, 0xffffffff },
@@ -477,9 +492,11 @@ static const u32 ppe_mask_lo[9][4] = {
 	{ 0xffffffff, 0x027fffff, 0xff7ff000, 0xffffffff },
 	{ 0x000003ff, 0x0221f000, 0x15001402, 0xc0f03fe1 },
 	{ PPE_MASK5_W0, PPE_MASK5_W1, PPE_MASK5_W2, PPE_MASK5_W3 },
+	{ PPE_MASK_BRIDGE_W0, PPE_MASK_BRIDGE_W1, PPE_MASK5_W2,
+	  PPE_MASK_BRIDGE_W3 },
 };
 
-static const u32 ppe_mask_hi[9][4] = {
+static const u32 ppe_mask_hi[10][4] = {
 	{ 0xffff807f, 0xffffffff, 0xfeffffff, 0xffffffff },
 	{ 0xffff807f, 0xffffffff, 0xfeffffff, 0xffffffff },
 	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
@@ -489,12 +506,13 @@ static const u32 ppe_mask_hi[9][4] = {
 	{ 0xffffffff, 0xffffffff, 0xfefffeff, 0xffffffff },
 	{ 0x007f807f, 0xff800000, 0xfeffffff, 0xffffffff },
 	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
+	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
 };
 
 /* hash profile INI, tuple and T0 action registers as stock programs them */
 static const u32 ppe_profile_regs[][2] = {
 	{ 0x3700, 0x00000001 }, { 0x3724, 0x06140000 }, { 0x3728, 0x06000000 },
-	{ 0x372c, 0x00000001 }, { 0x3730, 0x00000001 }, { 0x3750, 0x06140000 },
+	{ 0x372c, 0x00000002 }, { 0x3730, 0x00000001 }, { 0x3750, 0x06140000 },
 	{ 0x3754, 0x06000000 },
 	{ 0x3758, 0x00004012 }, { 0x375c, 0x00000002 }, { 0x3760, 0x00000103 },
 	{ 0x377c, 0x06140000 }, { 0x3780, 0x06000000 },

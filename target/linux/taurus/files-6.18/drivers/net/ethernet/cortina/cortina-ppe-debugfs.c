@@ -32,7 +32,12 @@ static int cortina_ppe_entries_show(struct seq_file *m, void *private)
 			continue;
 
 		act = ppe->act_tbl + (size_t)idx * PPE_ACT_BYTES;
-		if (e->tuple.ipv6)
+		if (e->tuple.bridge)
+			seq_printf(m, "%05u BR %pM>%pM %pI4h->%pI4h proto %u port %u",
+				   idx, e->tuple.smac, e->tuple.dmac,
+				   &e->tuple.sip, &e->tuple.dip, e->tuple.proto,
+				   e->lan_ldpid);
+		else if (e->tuple.ipv6)
 			seq_printf(m, "%05u %s %s [%pI6c]:%u->[%pI6c]:%u",
 				   idx, e->ds ? "DS" : "US",
 				   e->tuple.proto == IPPROTO_TCP ? "tcp" : "udp",
