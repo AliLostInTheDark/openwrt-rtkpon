@@ -529,26 +529,26 @@
 #define CG_REG_DS_PKT_CRC	0x06c	/* DS packets failing CRC */
 #define CG_REG_DS_UNDERSIZE	0x070	/* DS undersized packets */
 #define CG_REG_DS_OVERSIZE	0x074	/* DS oversized packets */
-#define CG_REG_SUPERFRAME	0x0fc	/* 125 us superframe counter */
-/* upstream OMCC frames, GPON MAC side; not validated against vendor firmware */
+#define CG_REG_SUPERFRAME	0x0dc	/* 125 us superframe counter */
+/* upstream OMCC frames, GPON MAC side */
 #define CG_REG_US_OMCC_CNT	0x1e0
 /*
  * b0 = PUCIF hang latched, b5:1 = T-CONT id that hung. Read only: clearing it
  * (by writing 0) would modify upstream state.
  */
 #define CG_REG_PUCIF_PROTECT	0xe14
-#define CG_REG_O5		0x1a8	/* O5-related count (semantics unknown) */
-#define CG_REG_GEM_FRAG_DROP	0x1ac	/* DS GEM fragments dropped */
-#define CG_REG_GEM_1BITERR	0x1b0	/* GEM header 1-bit errors (corrected) */
-#define CG_REG_GEM_2BITERR	0x1b4	/* GEM header 2-bit errors */
-#define CG_REG_GEM_UNCORR	0x1b8	/* GEM header uncorrectable errors */
-#define CG_REG_BWMAP_DROP	0x1bc	/* upstream BWmap entries dropped */
-#define CG_REG_OMCI_CRC		0x1c0	/* DS OMCI CRC failures */
-#define CG_REG_PLEND_ERR	0x1c4	/* PLend field errors */
-#define CG_REG_PLEND_BITERR	0x1c8	/* PLend bit errors */
-#define CG_REG_DS_ASMBL_DROP	0x1cc	/* DS reassembly-FIFO drops */
-#define CG_REG_BWMAP_UNCORR	0x1f8	/* BWmap uncorrectable bit errors */
-#define CG_REG_BWMAP_CORR	0x1fc	/* BWmap corrected bit errors */
+#define CG_REG_O5		0x188	/* O5-related count (semantics unknown) */
+#define CG_REG_GEM_FRAG_DROP	0x18c	/* DS GEM fragments dropped */
+#define CG_REG_GEM_1BITERR	0x190	/* GEM header 1-bit errors (corrected) */
+#define CG_REG_GEM_2BITERR	0x194	/* GEM header 2-bit errors */
+#define CG_REG_GEM_UNCORR	0x198	/* GEM header uncorrectable errors */
+#define CG_REG_BWMAP_DROP	0x19c	/* upstream BWmap entries dropped */
+#define CG_REG_OMCI_CRC		0x1a0	/* DS OMCI CRC failures */
+#define CG_REG_PLEND_ERR	0x1a4	/* PLend field errors */
+#define CG_REG_PLEND_BITERR	0x1a8	/* PLend bit errors */
+#define CG_REG_DS_ASMBL_DROP	0x1ac	/* DS reassembly-FIFO drops */
+#define CG_REG_BWMAP_UNCORR	0x1d8	/* BWmap uncorrectable bit errors */
+#define CG_REG_BWMAP_CORR	0x1dc	/* BWmap corrected bit errors */
 /*
  * FEC block. Whether these counters clear on read is not known, so they are
  * reported raw.
