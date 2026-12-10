@@ -760,8 +760,16 @@ enum cortina_ni_win {
 #define CA_NI_L2TM_CB_ABR_CTRL		0x2eec	/* 0x88000200 */
 #define  CA_NI_L2TM_CB_ABR_CTRL_STOCK	0x88000200u	/* bit31 = ABR deep-q arbiter enable */
 #define  CA_NI_L2TM_DEEPQ_PROFILE_PERMISSIVE 0x7fff7fffu /* permissive VOQ profile threshold */
-#define  CA_NI_L2TM_CB_VOQ_THRSH_STOCK1	0x0fffffffu	/* CB VOQ profile reset values */
-#define  CA_NI_L2TM_CB_VOQ_THRSH_STOCK0	0xffffffffu
+/* CB VoQ profile: DATA0 = lth, hth, group hth[1:0]; DATA1 = group hth[14:2], group lth */
+#define  CA_NI_L2TM_CB_VOQ_D0_LTH	GENMASK(14, 0)
+#define  CA_NI_L2TM_CB_VOQ_D0_HTH	GENMASK(29, 15)
+#define  CA_NI_L2TM_CB_VOQ_D0_GRP_HTH_LO	GENMASK(31, 30)
+#define  CA_NI_L2TM_CB_VOQ_D1_GRP_HTH_HI	GENMASK(12, 0)
+#define  CA_NI_L2TM_CB_VOQ_D1_GRP_LTH	GENMASK(27, 13)
+#define  CA_NI_L2TM_CB_THRSH_OFF	0x7fff
+#define CA_NI_L2TM_CB_VOQ_SEL_ACCESS	0x2dac	/* CB_VOQ_PROFILE_SEL_MEM_ACCESS */
+#define CA_NI_L2TM_CB_VOQ_SEL_DATA	0x2db0
+#define CA_NI_L2TM_CB_VOQS		128	/* 16 ports x 8 queues */
 #define  CA_NI_L2TM_DEEPQ_ACC_POLL	10000u		/* busy-poll cap for the indexed GO bit */
 /*
  * DQSCH output static config (0x2f00/04/08), the deep-queue dequeue ->
