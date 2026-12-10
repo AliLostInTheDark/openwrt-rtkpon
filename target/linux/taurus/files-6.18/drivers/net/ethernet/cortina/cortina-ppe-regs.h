@@ -14,6 +14,8 @@
 
 /* main hash */
 #define REG_HS_PROFILE_TUPLE0(p)	(0x3704 + (p) * 0x2c)
+#define REG_HS_PROFILE_TUPLE1(p)	(0x3708 + (p) * 0x2c)
+#define   HS_TUPLE_PRI			GENMASK(10, 8)
 #define REG_HS_HASH_INI			0x3834
 #define REG_HS_BA_MH1			0x3838	/* key table, phys[39:32] */
 #define REG_HS_BA_MH0			0x383c	/* key table, phys[31:0] */
@@ -141,6 +143,10 @@
 #define HDRI_IP_VER_BITS		1
 #define HDRI_IP_VLD_SHIFT		510
 #define HDRI_IP_VLD_BITS		1
+#define HDRI_MAC_SA_SHIFT		614
+#define HDRI_MAC_SA_BITS		48
+#define HDRI_MAC_DA_SHIFT		672
+#define HDRI_MAC_DA_BITS		48
 #define HDRI_T2_CTRL_SHIFT		961	/* profile stamp */
 #define HDRI_T2_CTRL_BITS		4
 
