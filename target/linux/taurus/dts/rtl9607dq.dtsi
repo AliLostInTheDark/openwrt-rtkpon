@@ -124,9 +124,10 @@
 
 		/*
 		 * 333, 500 and 1000 MHz share the 1000 MHz CPLL of the speed strap and
-		 * differ only in the Cortex divider (3, 2, 1), so a change never relocks
-		 * the CPLL, which has no lock status bit. The CPU rail is fixed at 1.0 V
-		 * (vdd_cpu in the board DTS).
+		 * differ only in the Cortex divider (3, 2, 1). 1100 and 1200 MHz are
+		 * the top strap rates: moving to or from them relocks the CPLL, which
+		 * the clock driver does with the other cores stopped. The CPU rail is
+		 * fixed at 1.0 V (vdd_cpu in the board DTS).
 		 */
 		opp-333333333 {
 			opp-hz = /bits/ 64 <333333333>;
@@ -144,6 +145,18 @@
 			opp-hz = /bits/ 64 <1000000000>;
 			opp-microvolt = <1000000>;
 			clock-latency-ns = <100000>;
+		};
+
+		opp-1100000000 {
+			opp-hz = /bits/ 64 <1100000000>;
+			opp-microvolt = <1000000>;
+			clock-latency-ns = <2100000>;
+		};
+
+		opp-1200000000 {
+			opp-hz = /bits/ 64 <1200000000>;
+			opp-microvolt = <1000000>;
+			clock-latency-ns = <2100000>;
 		};
 	};
 
