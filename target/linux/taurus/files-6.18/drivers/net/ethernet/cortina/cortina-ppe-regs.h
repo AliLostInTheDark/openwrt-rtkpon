@@ -147,8 +147,6 @@
 #define HDRI_MAC_SA_BITS		48
 #define HDRI_MAC_DA_SHIFT		672
 #define HDRI_MAC_DA_BITS		48
-#define HDRI_T2_CTRL_SHIFT		961	/* profile stamp */
-#define HDRI_T2_CTRL_BITS		4
 
 /*
  * Action entry, normal mode (groups 18 + 20): 256 bits, LSB first. Each field
