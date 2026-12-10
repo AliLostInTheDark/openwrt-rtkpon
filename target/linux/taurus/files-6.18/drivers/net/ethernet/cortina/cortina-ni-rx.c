@@ -1683,11 +1683,15 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 			d1 |= CA_NI_L2FE_ILPB_D1_STAMOVE;
 		/*
 		 * Open the CLE_IGR classifier window on the ETH ingress lports
-		 * 0..6 only (setting it on the CPU lports is harmful, see
-		 * CA_NI_L2FE_ILPB_D1_CLS_EN).  It is set here because steer_init
-		 * re-runs on every link change and rewrites ILPB_DATA1 whole.
+		 * 0..6 and the Wi-Fi uplink lport only (setting it on the other
+		 * CPU lports is harmful, see CA_NI_L2FE_ILPB_D1_CLS_EN).  The
+		 * classifier stamps the routed hash profile, so without it Wi-Fi
+		 * uplink misses every offloaded flow.  It is set here because
+		 * steer_init re-runs on every link change and rewrites
+		 * ILPB_DATA1 whole.
 		 */
-		if (i <= CA_NI_LPORT_ETH_NI6)
+		if (i <= CA_NI_LPORT_ETH_NI6 ||
+		    (IS_ENABLED(CONFIG_CORTINA_NI_WIFI) && i == CA_NI_LSPID_WIFI))
 			d1 |= CA_NI_L2FE_ILPB_D1_CLS_EN |
 			      FIELD_PREP(CA_NI_L2FE_ILPB_D1_CLS_LEN,
 					 CA_NI_L2FE_ILPB_D1_CLS_LEN_VAL);
