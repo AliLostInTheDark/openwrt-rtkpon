@@ -99,9 +99,14 @@ static void wfo_radio_event(struct wfo_radio *r)
 	if (!tx_event || !READ_ONCE(r->running))
 		return;
 
-	/* Frames held for a dozing peer went out through the NI */
+	/*
+	 * Frames held for a dozing peer went out through the NI, or the PE
+	 * queued one for it: it raises an event when a TIM changes, but
+	 * publishes the TIM through its cache, so recount PS_PENDING instead.
+	 */
 	sent = wfo_pe1_rd(r, WFO_TXM_NI_SENT);
 	if (sent != r->tx.ni_sent_seen ||
+	    !bitmap_empty(r->ps_peers, WFO_MACIDS) ||
 	    !bitmap_empty(r->sp_peers, WFO_MACIDS)) {
 		r->tx.ni_sent_seen = sent;
 		queue_work_on(wfo_work_cpu(), system_wq, &r->ps_work);
