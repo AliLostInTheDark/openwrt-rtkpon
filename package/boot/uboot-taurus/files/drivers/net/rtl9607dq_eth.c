@@ -118,31 +118,6 @@
 #define  PCS_LP_INBAND_DISABLE	0x71d0
 #define PCS_LANE_2G5		0x1400
 
-/* RTL8221B PHY on the 2.5G port */
-#define RTL_VEND1		30
-#define RTL_VEND2		31
-#define RTL_PAGE_SELECT		0x1f
-#define RTL_VEND1_SERDES_OPTION	0x697a
-#define  RTL_SERDES_OPTION_MODE	GENMASK(5, 0)
-#define  RTL_SERDES_2500BASEX	2	/* 2500base-x, the PHY rate-matches */
-#define RTL_VEND1_SERDES_CMD	0x7587
-#define  RTL_SERDES_CMD_BUSY	BIT(0)
-#define  RTL_SERDES_CMD_WRITE	BIT(1)
-#define RTL_VEND1_SERDES_ADDR	0x7588
-#define RTL_VEND1_SERDES_DATA	0x7589
-#define RTL_SERDES_ADDR_AUTONEG	0x2
-#define RTL_VEND2_PHYCR1	0xa430
-#define  RTL_PHYCR1_ALDPS_EN	BIT(2)
-#define  RTL_PHYCR1_ALDPS_XTAL	BIT(12)
-#define  RTL_PHYCR1_PHYAD_0_EN	BIT(13)
-#define RTL_PHYSR		0x1a	/* clause 22 register */
-#define  RTL_PHYSR_DUPLEX	BIT(3)
-#define  RTL_PHYSR_SPEED	(GENMASK(5, 4) | GENMASK(10, 9))
-#define RTL_VEND2_AN_10GBT_CTRL	0xa5d4
-#define  RTL_AN_ADV_2_5G	BIT(7)
-#define  RTL_AN_ADV_5G		BIT(8)
-#define  RTL_AN_ADV_10G		BIT(12)
-
 #define MAX_PORTS		6
 #define LINK_SCAN_MS		5000
 
@@ -166,6 +141,7 @@ struct ni_priv {
 	int num_ports;
 	int active;
 	u8 rx_buf[2048] __aligned(8);
+	u8 tx_buf[2048] __aligned(8);
 };
 
 static u32 ni_rd(struct ni_priv *priv, u32 off)
@@ -229,52 +205,15 @@ static int ni_raw_write(struct ni_priv *priv, int addr, int reg, u16 val)
 	return ni_ext_mdio_xfer(priv, addr, reg, val, false);
 }
 
-/* VEND2 of the RTL822x is reached through the paged registers 0x10-0x17 */
-static int ni_vend2_xfer(struct ni_priv *priv, int addr, int reg, u16 val,
-			 bool read)
-{
-	int page = reg >> 4;
-	int preg = 0x10 + ((reg & 0xf) >> 1);
-	int old, ret;
-
-	old = ni_raw_read(priv, addr, RTL_PAGE_SELECT);
-	if (old < 0)
-		return old;
-	ret = ni_raw_write(priv, addr, RTL_PAGE_SELECT, page);
-	if (ret)
-		return ret;
-
-	ret = read ? ni_raw_read(priv, addr, preg) :
-		     ni_raw_write(priv, addr, preg, val);
-
-	ni_raw_write(priv, addr, RTL_PAGE_SELECT, old);
-	return ret;
-}
-
-/* other MMDs go through the clause 22 indirection registers 13 and 14 */
-static int ni_mmd_xfer(struct ni_priv *priv, int addr, int devad, int reg,
-		       u16 val, bool read)
-{
-	ni_raw_write(priv, addr, MII_MMD_CTRL, devad);
-	ni_raw_write(priv, addr, MII_MMD_DATA, reg);
-	ni_raw_write(priv, addr, MII_MMD_CTRL, 0x4000 | devad);
-
-	return read ? ni_raw_read(priv, addr, MII_MMD_DATA) :
-		      ni_raw_write(priv, addr, MII_MMD_DATA, val);
-}
-
 static int ni_mdio_read(struct mii_dev *bus, int addr, int devad, int reg)
 {
 	struct ni_priv *priv = bus->priv;
 
-	if (devad == MDIO_DEVAD_NONE)
-		return ni_raw_read(priv, addr, reg);
-	if (ni_gphy_addr(addr))
+	/* clause 22 only, the PHY drivers reach the MMDs through it */
+	if (devad != MDIO_DEVAD_NONE)
 		return -EOPNOTSUPP;
-	if (devad == RTL_VEND2)
-		return ni_vend2_xfer(priv, addr, reg, 0, true);
 
-	return ni_mmd_xfer(priv, addr, devad, reg, 0, true);
+	return ni_raw_read(priv, addr, reg);
 }
 
 static int ni_mdio_write(struct mii_dev *bus, int addr, int devad, int reg,
@@ -282,17 +221,13 @@ static int ni_mdio_write(struct mii_dev *bus, int addr, int devad, int reg,
 {
 	struct ni_priv *priv = bus->priv;
 
-	if (devad == MDIO_DEVAD_NONE)
-		return ni_raw_write(priv, addr, reg, val);
-	if (ni_gphy_addr(addr))
+	if (devad != MDIO_DEVAD_NONE)
 		return -EOPNOTSUPP;
-	if (devad == RTL_VEND2)
-		return ni_vend2_xfer(priv, addr, reg, val, false);
 
-	return ni_mmd_xfer(priv, addr, devad, reg, val, false);
+	return ni_raw_write(priv, addr, reg, val);
 }
 
-/* port 4 SerDes lane and the RTL8221B behind it */
+/* port 4 SerDes lane towards the RTL8221B */
 
 static void ni_rmw32(void __iomem *reg, u32 clr, u32 set)
 {
@@ -335,89 +270,6 @@ static void ni_sds_up(struct ni_priv *priv)
 
 	/* the PHY reports the link, the PCS must not wait for in-band words */
 	writel(PCS_LP_INBAND_DISABLE, priv->pcs + PCS_LP_AUTONEG);
-}
-
-static int rtl8221b_mmd_modify(struct ni_priv *priv, int addr, int devad,
-			       int reg, u16 clr, u16 set)
-{
-	int val = ni_mdio_read(priv->bus, addr, devad, reg);
-
-	if (val < 0)
-		return val;
-
-	return ni_mdio_write(priv->bus, addr, devad, reg, (val & ~clr) | set);
-}
-
-static int rtl8221b_serdes_write(struct ni_priv *priv, int addr, u16 reg,
-				 u16 val)
-{
-	struct mii_dev *bus = priv->bus;
-	int i, cmd;
-
-	ni_mdio_write(bus, addr, RTL_VEND1, RTL_VEND1_SERDES_ADDR, reg);
-	ni_mdio_write(bus, addr, RTL_VEND1, RTL_VEND1_SERDES_DATA, val);
-	ni_mdio_write(bus, addr, RTL_VEND1, RTL_VEND1_SERDES_CMD,
-		      RTL_SERDES_CMD_WRITE | RTL_SERDES_CMD_BUSY);
-
-	for (i = 0; i < 100; i++) {
-		cmd = ni_mdio_read(bus, addr, RTL_VEND1, RTL_VEND1_SERDES_CMD);
-		if (cmd >= 0 && !(cmd & RTL_SERDES_CMD_BUSY))
-			return 0;
-		mdelay(1);
-	}
-
-	return -ETIMEDOUT;
-}
-
-/* 2500base-x towards the SoC with pause based rate matching */
-static void rtl8221b_init(struct ni_priv *priv, int addr)
-{
-	struct mii_dev *bus = priv->bus;
-
-	ni_mdio_write(bus, addr, RTL_VEND1, 0x75f3, 0);
-	rtl8221b_mmd_modify(priv, addr, RTL_VEND1, RTL_VEND1_SERDES_OPTION,
-			    RTL_SERDES_OPTION_MODE, RTL_SERDES_2500BASEX);
-	ni_mdio_write(bus, addr, RTL_VEND1, 0x6a04, 0x0503);
-	ni_mdio_write(bus, addr, RTL_VEND1, 0x6f10, 0xd455);
-	ni_mdio_write(bus, addr, RTL_VEND1, 0x6f11, 0x8020);
-	rtl8221b_mmd_modify(priv, addr, RTL_VEND2, RTL_VEND2_PHYCR1,
-			    RTL_PHYCR1_ALDPS_EN | RTL_PHYCR1_ALDPS_XTAL |
-			    RTL_PHYCR1_PHYAD_0_EN, 0);
-	rtl8221b_serdes_write(priv, addr, RTL_SERDES_ADDR_AUTONEG,
-			      PCS_LP_INBAND_DISABLE);
-
-	rtl8221b_mmd_modify(priv, addr, RTL_VEND2, RTL_VEND2_AN_10GBT_CTRL,
-			    RTL_AN_ADV_2_5G | RTL_AN_ADV_5G | RTL_AN_ADV_10G,
-			    RTL_AN_ADV_2_5G);
-
-	ni_mdio_write(bus, addr, MDIO_DEVAD_NONE, MII_BMCR,
-		      BMCR_ANENABLE | BMCR_ANRESTART);
-}
-
-static void rtl8221b_read_speed(struct ni_priv *priv, struct ni_port *port)
-{
-	int physr = ni_mdio_read(priv->bus, port->phy_addr, MDIO_DEVAD_NONE,
-				 RTL_PHYSR);
-
-	if (physr < 0)
-		return;
-
-	port->phydev->duplex = physr & RTL_PHYSR_DUPLEX ? DUPLEX_FULL :
-							  DUPLEX_HALF;
-	switch (physr & RTL_PHYSR_SPEED) {
-	case 0x0000:
-		port->phydev->speed = SPEED_10;
-		break;
-	case 0x0010:
-		port->phydev->speed = SPEED_100;
-		break;
-	case 0x0020:
-		port->phydev->speed = SPEED_1000;
-		break;
-	case 0x0210:
-		port->phydev->speed = SPEED_2500;
-		break;
-	}
 }
 
 /* port handling */
@@ -486,8 +338,6 @@ static int ni_start(struct udevice *dev)
 	}
 
 	phy_startup(port->phydev);
-	if (port->ext)
-		rtl8221b_read_speed(priv, port);
 	printf("%s: %s, %dMbps %s duplex\n", dev->name, port->label,
 	       port->phydev->speed,
 	       port->phydev->duplex == DUPLEX_HALF ? "half" : "full");
@@ -596,7 +446,7 @@ static int ni_recv(struct udevice *dev, int flags, uchar **packetp)
 static int ni_send(struct udevice *dev, void *packet, int length)
 {
 	struct ni_priv *priv = dev_get_priv(dev);
-	static u8 pkt_buf[2048] __aligned(8);
+	u8 *pkt_buf = priv->tx_buf;
 	u32 hw_rd, sw_wr, word, hdr, i, fcs;
 	u32 *data = (u32 *)pkt_buf;
 	u32 len, valid_bytes, next_link;
@@ -613,7 +463,7 @@ static int ni_send(struct udevice *dev, void *packet, int length)
 	len = length;
 	if ((len + 4) % 8)
 		len += 8 - (len + 4) % 8;
-	memset(pkt_buf, 0, sizeof(pkt_buf));
+	memset(pkt_buf, 0, sizeof(priv->tx_buf));
 	memcpy(&pkt_buf[HEADER_A_SIZE], packet, length);
 	if (len + 4 < 64)
 		len = 60;
@@ -650,29 +500,28 @@ static int ni_send(struct udevice *dev, void *packet, int length)
 static int ni_connect_ports(struct udevice *dev)
 {
 	struct ni_priv *priv = dev_get_priv(dev);
-	int i, val;
+	int i;
 
 	for (i = 0; i < priv->num_ports; i++) {
 		struct ni_port *port = &priv->ports[i];
 
 		port->phydev = phy_connect(priv->bus, port->phy_addr, dev,
-					   PHY_INTERFACE_MODE_GMII);
+					   port->ext ? PHY_INTERFACE_MODE_2500BASEX :
+						       PHY_INTERFACE_MODE_GMII);
 		if (!port->phydev) {
 			printf("%s: no PHY at address %u\n", dev->name,
 			       port->phy_addr);
 			return -ENODEV;
 		}
 
-		phy_config(port->phydev);
-		val = phy_read(port->phydev, MDIO_DEVAD_NONE, MII_BMCR);
-		phy_write(port->phydev, MDIO_DEVAD_NONE, MII_BMCR,
-			  val & ~BMCR_PDOWN);
-
 		if (port->ext) {
 			ni_sds_power_on(priv);
 			ni_sds_up(priv);
-			rtl8221b_init(priv, port->phy_addr);
 		}
+
+		phy_clear_bits(port->phydev, MDIO_DEVAD_NONE, MII_BMCR,
+			       BMCR_PDOWN);
+		phy_config(port->phydev);
 	}
 
 	return 0;
@@ -742,12 +591,12 @@ static int ni_of_to_plat(struct udevice *dev)
 	struct ni_priv *priv = dev_get_priv(dev);
 	ofnode node;
 
-	priv->ni = dev_remap_addr_index(dev, 0);
-	priv->mdio = dev_remap_addr_index(dev, 1);
-	priv->xram = dev_remap_addr_index(dev, 2);
-	priv->gphy = dev_remap_addr_index(dev, 3);
-	priv->glb = dev_remap_addr_index(dev, 4);
-	priv->pcs = dev_remap_addr_index(dev, 5);
+	priv->ni = dev_remap_addr_name(dev, "ni");
+	priv->mdio = dev_remap_addr_name(dev, "mdio");
+	priv->xram = dev_remap_addr_name(dev, "xram");
+	priv->gphy = dev_remap_addr_name(dev, "gphy");
+	priv->glb = dev_remap_addr_name(dev, "glb");
+	priv->pcs = dev_remap_addr_name(dev, "sgmii-pcs");
 	if (!priv->ni || !priv->mdio || !priv->xram || !priv->gphy ||
 	    !priv->glb || !priv->pcs)
 		return -EINVAL;
