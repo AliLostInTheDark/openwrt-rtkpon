@@ -529,7 +529,6 @@ static int cortina_ppe_key_hash(struct cortina_ppe *ppe,
 	}
 	ppe_hdri_set(hdri, IP_PROTO, t->proto);
 	ppe_hdri_set(hdri, IP_VLD, 1);
-	ppe_hdri_set(hdri, T2_CTRL, PPE_PROFILE_ROUTED);
 	bitmap_to_arr32(words, hdri, HDRI_BITS);
 
 	spin_lock_irqsave(&ppe->reg_lock, flags);
