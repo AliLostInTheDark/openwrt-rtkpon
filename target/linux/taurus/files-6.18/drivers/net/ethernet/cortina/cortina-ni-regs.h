@@ -749,6 +749,8 @@ enum cortina_ni_win {
 #define CA_NI_L2TM_CB_ABR_CTRL		0x2eec	/* 0x88000200 */
 #define  CA_NI_L2TM_CB_ABR_CTRL_STOCK	0x88000200u	/* bit31 = ABR deep-q arbiter enable */
 #define  CA_NI_L2TM_DEEPQ_PROFILE_PERMISSIVE 0x7fff7fffu /* permissive VOQ profile threshold */
+#define  CA_NI_L2TM_CB_VOQ_THRSH_STOCK1	0x0fffffffu	/* CB VOQ profile reset values */
+#define  CA_NI_L2TM_CB_VOQ_THRSH_STOCK0	0xffffffffu
 #define  CA_NI_L2TM_DEEPQ_ACC_POLL	10000u		/* busy-poll cap for the indexed GO bit */
 /*
  * DQSCH output static config (0x2f00/04/08), the deep-queue dequeue ->

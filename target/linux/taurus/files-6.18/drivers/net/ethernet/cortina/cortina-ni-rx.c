@@ -2578,8 +2578,9 @@ static const struct { u16 off; u32 val; } cortina_ni_deepq_cb_cfg_validated[] = 
  *   DQSCH VOQ  ACCESS 0x2e70 / DATA  0x2e74   - stock 0x00700070 (lo = hi = 112)
  *   CB    VOQ  ACCESS 0x2da0 / DATA1 0x2da4   - stock 0x0FFFFFFF
  *                            DATA0 0x2da8     - stock 0xFFFFFFFF
- * By default all 8 entries of both get the permissive 0x7fff7fff: much deeper
- * than stock on the DQSCH table, shallower than stock on the CB table.
+ * The DQSCH entries get the permissive 0x7fff7fff, much deeper than stock.
+ * The CB entries keep the stock values: 0x7fff7fff there drops bursts that
+ * the L3FE forwards to a LAN port, such as bridged Wi-Fi to LAN at line rate.
  *
  * Only deep-queue traffic is governed by these: HW-offloaded upstream flows
  * when the data T-CONT is <= 7 (CN_L3E_PON_DEEPQ_TCONT_MAX), offloaded
@@ -2603,9 +2604,9 @@ static void cortina_ni_rx_deepq_thrsh_program(struct cortina_ni *ni)
 		       ni_base(ni) + CA_NI_L2TM_DQSCH_VOQ_THRSH_DATA);
 		cortina_ni_rx_ind_store(ni, CA_NI_L2TM_DQSCH_VOQ_THRSH_ACCESS, i);
 
-		writel(CA_NI_L2TM_DEEPQ_PROFILE_PERMISSIVE,
+		writel(CA_NI_L2TM_CB_VOQ_THRSH_STOCK1,
 		       ni_base(ni) + CA_NI_L2TM_CB_VOQ_THRSH_DATA1);
-		writel(CA_NI_L2TM_DEEPQ_PROFILE_PERMISSIVE,
+		writel(CA_NI_L2TM_CB_VOQ_THRSH_STOCK0,
 		       ni_base(ni) + CA_NI_L2TM_CB_VOQ_THRSH_DATA0);
 		cortina_ni_rx_ind_store(ni, CA_NI_L2TM_CB_VOQ_THRSH_ACCESS, i);
 	}
