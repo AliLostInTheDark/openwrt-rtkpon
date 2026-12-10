@@ -3,7 +3,8 @@
 # Every interrupt of the SoC lands on CPU0 by default, and the generic
 # steering puts both NI NAPI threads (LAN and WAN receive) on one CPU. Run
 # the generic steering, then give the Ethernet receive interrupt, each NI
-# NAPI thread and each Wi-Fi card a CPU of its own.
+# NAPI thread and each Wi-Fi card a CPU of its own, and steer the receive
+# stack work of each device to the other three CPUs.
 
 /usr/libexec/network/packet-steering.uc "$@"
 
@@ -18,6 +19,14 @@ irq_cpu() {
 	[ -n "$irq" ] && echo "$1" > "/proc/irq/$irq/smp_affinity"
 }
 
+rps_cpus() {
+	local q
+
+	for q in /sys/class/net/$1/queues/rx-*/rps_cpus; do
+		[ -e "$q" ] && echo "$2" > "$q"
+	done
+}
+
 case "$(board_name)" in
 vsol,hg325ax30)
 	irq_cpu 2 f4325000.pcie		# RTL8852CE, 5 GHz; rtw89 NAPI runs here
@@ -28,6 +37,17 @@ vsol,hg325ax30)
 	for pid in $(pgrep '^napi/eth0-'); do
 		taskset -p "$(printf %x $((1 << cpu)))" "$pid" >/dev/null
 		cpu=$((cpu + 1))
+	done
+
+	# All CPUs but the one polling the device's NAPI
+	rps_cpus eth0 b
+	rps_cpus pon0 7
+	for dev in /sys/class/net/*/phy80211; do
+		dev=${dev%/phy80211}
+		case "$(readlink "$dev/device")" in
+		*0000:01:00.0) rps_cpus "${dev##*/}" d ;;
+		*0001:01:00.0) rps_cpus "${dev##*/}" 7 ;;
+		esac
 	done
 	;;
 esac
