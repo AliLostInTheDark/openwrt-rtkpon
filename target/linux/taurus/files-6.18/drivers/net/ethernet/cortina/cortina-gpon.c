@@ -886,11 +886,10 @@ static void cg_psds_init(struct cortina_gpon *cg)
 	int i;
 
 	/*
-	 * Raise PON_CNTL bit0 and keep it set through the SerDes bring-up (the
-	 * final PON_CNTL = 0x30e clears it), then toggle psds_reg_rst_n (bit2)
-	 * 1 -> 0 -> 1.
+	 * PON_CNTL bit0 is the EPON mode; the stock aal_psds_init() clears it
+	 * for GPON.  Then toggle psds_reg_rst_n (bit2) 1 -> 0 -> 1.
 	 */
-	v = readl(cg->glb + CG_GLB_PON_CNTL) | BIT(0);
+	v = readl(cg->glb + CG_GLB_PON_CNTL) & ~BIT(0);
 	writel(v, cg->glb + CG_GLB_PON_CNTL);
 	writel(v & ~BIT(2), cg->glb + CG_GLB_PON_CNTL);
 	usleep_range(1000, 1500);
