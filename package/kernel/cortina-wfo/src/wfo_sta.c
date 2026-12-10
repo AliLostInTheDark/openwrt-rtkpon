@@ -130,6 +130,7 @@ void wfo_peer_clear(struct wfo_radio *r, unsigned int macid)
 	wfo_peer_host_zero(&r->peers[macid]);
 	clear_bit(macid, r->preload_peers);
 	clear_bit(macid, r->sp_peers);
+	clear_bit(macid, r->ps_peers);
 	spin_unlock_irqrestore(&r->lock, flags);
 }
 
@@ -138,6 +139,7 @@ void wfo_peers_reset(struct wfo_radio *r)
 	memset(r->peers, 0, sizeof(r->peers));
 	bitmap_zero(r->preload_peers, WFO_MACIDS);
 	bitmap_zero(r->sp_peers, WFO_MACIDS);
+	bitmap_zero(r->ps_peers, WFO_MACIDS);
 	r->bfee_active = false;
 	memset(&r->traffic.wmm, 0, sizeof(r->traffic.wmm));
 	r->traffic.peer = 0;
@@ -652,6 +654,10 @@ void wfo_sta_notify(void *wfo_ctx, u8 macid, bool asleep)
 
 	spin_lock_irqsave(&r->lock, flags);
 	WRITE_ONCE(r->peers[macid].asleep, asleep);
+	if (asleep)
+		set_bit(macid, r->ps_peers);
+	else
+		clear_bit(macid, r->ps_peers);
 	if (READ_ONCE(r->tx_active)) {
 		u32 *ps = wfo_pe1_tbl(r, WFO_TX_PEER_PS + macid * 16);
 		u32 *ver = wfo_pe1_peer(r, WFO_TX_PS_VERSION, macid);

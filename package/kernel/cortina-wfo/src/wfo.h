@@ -371,6 +371,7 @@ struct wfo_radio {
 	struct wfo_peer peers[WFO_MACIDS];
 	DECLARE_BITMAP(preload_peers, WFO_MACIDS);
 	DECLARE_BITMAP(sp_peers, WFO_MACIDS);	/* in a PS service period */
+	DECLARE_BITMAP(ps_peers, WFO_MACIDS);	/* dozing */
 	u16 bfee_default[2];
 	bool bfee_active;
 };
