@@ -27,29 +27,6 @@
 #define WFO_FW_NAME			"cortina/pe-radio.bin"
 #define WFO_FW_MIN_BYTES		0x388
 #define WFO_FW_MAX_BYTES		0x8000
-/* Image words whose immediates receive the mailbox and image addresses */
-#define WFO_FW_MBOX_HI			0
-#define WFO_FW_MBOX_LO			1
-#define WFO_FW_BASE_HI			2
-#define WFO_FW_EXC_MBOX_HI		(0x380 / 4)
-#define WFO_FW_EXC_MBOX_LO		(0x384 / 4)
-
-/* Engine mailbox words (engine memory + WFO_MBOX_OFFSET) */
-#define WFO_ENG_CAUSE			5
-#define WFO_ENG_EPC			6
-#define WFO_ENG_BADVADDR		7
-#define WFO_ENG_STATUS			8
-#define WFO_ENG_FAULT			9
-#define WFO_ENG_FAULT_ADDR		10
-#define WFO_ENG_PRID			48
-#define WFO_ENG_CTX(slot)		(140 + (slot))
-#define WFO_ENG_CTX_GEN(slot)		(142 + (slot))
-#define WFO_ENG_CTX_ACK(slot)		(144 + (slot))
-#define WFO_ENG_HEARTBEAT		150
-#define WFO_ENG_UPTIME_MS		151
-#define WFO_ENG_WINDOW_CYCLES		152
-#define WFO_ENG_BUSY_CYCLES		153
-#define WFO_ENG_UTIL_PERMILLE		154
 
 /* Global control block, through the syscon or mapped directly */
 #define WFO_GLB_PHYS			0xf4320000
