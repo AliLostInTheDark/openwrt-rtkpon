@@ -739,6 +739,17 @@ enum cortina_ni_win {
  * DQSCH never drains it to the RMU.  The per-VOQ threshold tables are
  * indirect (DATA first, then ACCESS = GO | WR | idx).
  */
+#define CA_NI_L2TE_GLB_CTRL		0x2404
+#define  CA_NI_L2TE_GLB_FEATURE_EN	GENMASK(3, 0)	/* pol, shp, taildrop, wred */
+/* L2TE_CB thresholds: one lth/hth pair per register, in buffers; 0x7fff = off */
+#define  CA_NI_L2TM_CB_THRSH_LTH	GENMASK(14, 0)
+#define  CA_NI_L2TM_CB_THRSH_HTH	GENMASK(30, 16)
+#define CA_NI_L2TM_CB_PORT_THRSH0	0x2d7c	/* CB_PORT_THRSH_PROFILE0..3 */
+#define CA_NI_L2TM_CB_GLB_THRSH		0x2dcc
+#define CA_NI_L2TM_CB_GLB_PRI_THRSH0	0x2dd0	/* CB_GLB_PRI_THRSH0..7 */
+#define CA_NI_L2TM_CB_SRC_PORT_THRSH0	0x2df4	/* CB_SRC_PORT_THRSH_PROFILE0..3 */
+#define CA_NI_L2TM_CB_SRC0_PRI_THRSH0	0x2e08	/* CB_SRC0_PRI_THRSH0..7 */
+#define CA_NI_L2TM_CB_SRC1_PRI_THRSH0	0x2e28	/* CB_SRC1_PRI_THRSH0..7 */
 #define CA_NI_L2TM_CB_VOQ_THRSH_ACCESS	0x2da0	/* CB_VOQ_THRSH_PROFILE_MEM_ACCESS */
 #define CA_NI_L2TM_CB_VOQ_THRSH_DATA1	0x2da4
 #define CA_NI_L2TM_CB_VOQ_THRSH_DATA0	0x2da8
@@ -1242,22 +1253,6 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_AXI_REO_SLOT_COUNT		5
 #define CA_AXI_REO_SLOT_VAL		0xf
 /*
- * RMU AXI read/write reorder channels.  Without them the RMU dequeue DMA
- * never completes and a CPU frame reaches the QM but is never admitted.
- */
-#define CA_NI_AXI_REO_RD0		0x000
-#define  CA_NI_AXI_REO_RD0_VAL		0x0000000fu
-#define CA_NI_AXI_REO_RD1		0x004
-#define  CA_NI_AXI_REO_RD1_VAL		0x8000000cu
-#define CA_NI_AXI_REO_RD2		0x008
-#define  CA_NI_AXI_REO_RD2_VAL		0x10000000u
-#define CA_NI_AXI_REO_RD3		0x00c
-#define  CA_NI_AXI_REO_RD3_VAL		0x8000000du
-#define CA_NI_AXI_REO_WR0		0x400
-#define  CA_NI_AXI_REO_WR0_VAL		0x00000004u
-#define CA_NI_AXI_REO_WR1		0x404
-#define  CA_NI_AXI_REO_WR1_VAL		0x8000000cu
-/*
  * L3FE AXI read-reorder channel (AXI ID 2 -> 8) at window + 0x480 (phys
  * 0xf432d480), alongside the NI channels above.  Without it the L3FE cannot
  * fetch frames from memory.  Each channel has 7 registers: ORIG (+0), NEW
@@ -1265,6 +1260,21 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  * ORIG_ID axi_id[3:0]; NEW_ID axi_id[3:0] + valid[31]; TOP_ADDR/MASK
  * id[31:0].
  */
+/*
+ * RMU AXI read/write reorder channels, and their registers relative to a
+ * channel.  Without them the RMU dequeue DMA never completes and a CPU frame
+ * reaches the QM but is never admitted.
+ */
+#define CA_NI_AXI_REO_RD		0x000
+#define CA_NI_AXI_REO_WR		0x400
+#define CA_NI_AXI_REO_WR1		0x480	/* second write channel */
+#define  CA_NI_AXI_REO_ORIG_ID		0x00
+#define  CA_NI_AXI_REO_NEW_ID		0x04
+#define  CA_NI_AXI_REO_TOP_ADDR0	0x08
+#define  CA_NI_AXI_REO_TOP_ADDR_MASK0	0x0c
+#define  CA_NI_AXI_REO_NEW_ID0		0x10
+#define  CA_NI_AXI_REO_ID_VALID		BIT(31)
+#define  CA_NI_AXI_REO_DDR_ALIAS	0x10000000u	/* top address and mask */
 #define CA_NI_L3FE_AXI_REO_ORIG_ID	0x480
 #define  CA_NI_L3FE_AXI_REO_ORIG_ID_VAL	0x00000002u	/* axi_id=2 */
 #define CA_NI_L3FE_AXI_REO_NEW_ID	0x484

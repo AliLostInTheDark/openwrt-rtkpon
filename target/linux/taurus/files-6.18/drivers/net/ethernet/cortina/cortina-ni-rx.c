@@ -2509,70 +2509,33 @@ static void cortina_ni_rx_l2tm_es_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_L2TM_ES_SCH_CFG(CA_NI_L2TM_ES_PORT_L3QM)));
 }
 
+#define CB_THRSH(lth, hth) \
+	(FIELD_PREP(CA_NI_L2TM_CB_THRSH_LTH, lth) | \
+	 FIELD_PREP(CA_NI_L2TM_CB_THRSH_HTH, hth))
+
 /*
- * Deep-queue central-buffer scheduler (L2TE_CB + DQSCH).  Stock populates this
- * block; without it a deep_q=1 frame is enqueued into the central buffer but
- * the scheduler never drains it to RMU0.  The table holds stock's direct
- * threshold registers, restricted to registers that exist on this SoC
- * (status/counter registers excluded); the per-VOQ thresholds are indirect
- * tables programmed separately.
+ * L2TE feature enables and profile 0 of the L2TE_CB admission thresholds, in
+ * buffers, as stock sets them.  Every other profile and priority keeps its
+ * 0x7fff (off) reset value.
  */
-static const struct { u16 off; u32 val; } cortina_ni_deepq_cb_cfg_validated[] = {
-	{ 0x23b8, 0x01010101 },	/* L2TM_L2TM_ES_PORT3_0_WEIGHT_RATIO_CFG */
-	{ 0x23bc, 0x01010101 },	/* L2TM_L2TM_ES_PORT7_4_WEIGHT_RATIO_CFG */
-	{ 0x23c0, 0x01010101 },	/* L2TM_L2TM_ES_PORT11_8_WEIGHT_RATIO_CFG */
-	{ 0x23c4, 0x01000101 },	/* L2TM_L2TM_ES_PORT15_12_WEIGHT_RATIO_CFG */
-	{ 0x23c8, 0x00000014 },	/* L2TM_L2TM_ES_DRR_WEIGHT_BASE */
-	{ 0x23cc, 0x00000740 },	/* L2TM_L2TM_ES_CFG */
-	{ 0x2404, 0x0700000f },	/* L2TM_L2TE_GLB_CTRL */
-	{ 0x2414, 0x000007ff },	/* L2TM_L2TE_GLB_PTP_CFG */
-	{ 0x2500, 0x00000500 },	/* L2TM_L2TE_POL_PKT_TYPE_CTRL0 */
-	{ 0x2540, 0x4000000a },	/* L2TM_L2TE_POL_PKT_TYPE_PROFILE_MEM_ACCESS */
-	{ 0x2544, 0x00000064 },	/* L2TM_L2TE_POL_PKT_TYPE_PROFILE_MEM_DATA2 */
-	{ 0x2548, 0x00017c01 },	/* L2TM_L2TE_POL_PKT_TYPE_PROFILE_MEM_DATA1 */
-	{ 0x254c, 0x900005f0 },	/* L2TM_L2TE_POL_PKT_TYPE_PROFILE_MEM_DATA0 */
-	{ 0x2550, 0x00000502 },	/* L2TM_L2TE_POL_PKT_TYPE_COUNTER_MEM_ACCESS */
-	{ 0x2554, 0x00000502 },	/* L2TM_L2TE_POL_PKT_TYPE_COUNTER_MEM_DATA1 */
-	{ 0x2558, 0x00000502 },	/* L2TM_L2TE_POL_PKT_TYPE_COUNTER_MEM_DATA0 */
-	{ 0x255c, 0x00000500 },	/* L2TM_L2TE_POL_PORT_CTRL0 */
-	{ 0x259c, 0x40000006 },	/* L2TM_L2TE_POL_PORT_PROFILE_MEM_ACCESS */
-	{ 0x25a0, 0x00000040 },	/* L2TM_L2TE_POL_PORT_PROFILE_MEM_DATA2 */
-	{ 0x25a4, 0x7ffff9ff },	/* L2TM_L2TE_POL_PORT_PROFILE_MEM_DATA1 */
-	{ 0x25a8, 0xfdffffe7 },	/* L2TM_L2TE_POL_PORT_PROFILE_MEM_DATA0 */
-	{ 0x25ac, 0x00000502 },	/* L2TM_L2TE_POL_PORT_COUNTER_MEM_ACCESS */
-	{ 0x25b0, 0x00000502 },	/* L2TM_L2TE_POL_PORT_COUNTER_MEM_DATA1 */
-	{ 0x25b4, 0x00000502 },	/* L2TM_L2TE_POL_PORT_COUNTER_MEM_DATA0 */
-	{ 0x25b8, 0x00000500 },	/* L2TM_L2TE_POL_AGRFLOW_CTRL0 */
-	{ 0x25f4, 0x2ff3e723 },	/* L2TM_L2TE_POL_TB_CTRL */
-	{ 0x25f8, 0x000001f3 },	/* L2TM_L2TE_POL_TB_CTRL1 */
-	{ 0x2700, 0x14141414 },	/* L2TM_L2TE_SHP_IPG_PROFILE */
-	{ 0x2714, 0x0000007c },	/* L2TM_L2TE_SHP_CTRL */
-	{ 0x2718, 0x40000006 },	/* L2TM_L2TE_SHP_PORT_TBC_MEM_ACCESS */
-	{ 0x271c, 0x3ffffe01 },	/* L2TM_L2TE_SHP_PORT_TBC_MEM_DATA1 */
-	{ 0x2720, 0x01ffffe7 },	/* L2TM_L2TE_SHP_PORT_TBC_MEM_DATA0 */
-	{ 0x274c, 0x2ff3e723 },	/* L2TM_L2TE_SHP_TB_CTRL */
-	{ 0x2750, 0x000001f3 },	/* L2TM_L2TE_SHP_TB_CTRL1 */
-	{ 0x2d7c, 0x02000010 },	/* L2TM_L2TE_CB_PORT_THRSH_PROFILE0 */
-	{ 0x2d80, 0x7fff7fff },	/* L2TM_L2TE_CB_PORT_GRPTHRSH_PROFILE0 */
-	{ 0x2db0, 0x00000002 },	/* L2TM_L2TE_CB_VOQ_THRSH_SELECT_MEM_DATA */
-	{ 0x2db4, 0x4000000f },	/* L2TM_L2TE_CB_PORT_FREECNT_MEM_ACCESS */
-	{ 0x2db8, 0x8e308000 },	/* L2TM_L2TE_CB_PORT_FREECNT_MEM_DATA */
-	{ 0x2dcc, 0x0e200020 },	/* L2TM_L2TE_CB_GLB_THRSH */
-	{ 0x2dd0, 0x00200010 },	/* L2TM_L2TE_CB_GLB_PRI_THRSH0 */
-	{ 0x2df4, 0x0c000100 },	/* L2TM_L2TE_CB_SRC_PORT_THRSH_PROFILE0 */
-	{ 0x2e08, 0x02800110 },	/* L2TM_L2TE_CB_SRC0_PRI_THRSH0 */
-	{ 0x2e28, 0x02800110 },	/* L2TM_L2TE_CB_SRC1_PRI_THRSH0 */
-	{ 0x2e58, 0x00007fff },	/* L2TM_L2TE_CB_DQSCH_EQ_PROFILE_THRSH0 */
-	{ 0x2e5c, 0x00200020 },	/* L2TM_L2TE_CB_DQSCH_PORT_THRSH_PROFILE0 */
-	{ 0x2ec8, 0x7fff7fff },	/* L2TM_L2TE_CB_WIFI_BUF_THRSH_G0 */
-	{ 0x2ee8, 0x7fff7fff },	/* L2TM_L2TE_CB_WIFI_EQ_PROFILE_THRSH */
-};
+static void cortina_ni_rx_cb_thrsh_init(struct cortina_ni *ni)
+{
+	void __iomem *base = ni_base(ni);
+
+	ni_rmw(ni, CA_NI_L2TE_GLB_CTRL, 0, CA_NI_L2TE_GLB_FEATURE_EN);
+	writel(CB_THRSH(16, 512), base + CA_NI_L2TM_CB_PORT_THRSH0);
+	writel(CB_THRSH(32, 3616), base + CA_NI_L2TM_CB_GLB_THRSH);
+	writel(CB_THRSH(16, 32), base + CA_NI_L2TM_CB_GLB_PRI_THRSH0);
+	writel(CB_THRSH(256, 3072), base + CA_NI_L2TM_CB_SRC_PORT_THRSH0);
+	writel(CB_THRSH(272, 640), base + CA_NI_L2TM_CB_SRC0_PRI_THRSH0);
+	writel(CB_THRSH(272, 640), base + CA_NI_L2TM_CB_SRC1_PRI_THRSH0);
+	writel(CB_THRSH(32, 32), base + CA_NI_L2TM_DQSCH_PORT_THRSH0);
+}
 
 /*
  * L2TM deep-queue per-VoQ admission thresholds.
  *
- * The direct registers in cortina_ni_deepq_cb_cfg_validated[] that hold
- * 0x7fff7fff (0x2d80.., 0x2ec8..0x2ee8) match stock and are not affected here.
+ * The direct per-profile thresholds are set in cortina_ni_rx_cb_thrsh_init().
  * This covers the two indexed per-VoQ profile tables, written through the
  * ACCESS/DATA protocol:
  *   DQSCH VOQ  ACCESS 0x2e70 / DATA  0x2e74   - stock 0x00700070 (lo = hi = 112)
@@ -2625,17 +2588,7 @@ static void cortina_ni_rx_deepq_sched_init(struct cortina_ni *ni)
 {
 	unsigned int i;
 
-	/*
-	 * Direct L2TE_CB/DQSCH registers.  Only the validated subset is
-	 * written: the full vendor table also writes undefined offsets and
-	 * status registers, which raises an asynchronous SError here.
-	 */
-	unsigned int lim = ARRAY_SIZE(cortina_ni_deepq_cb_cfg_validated);
-
-	for (i = 0; i < lim; i++)
-		writel(cortina_ni_deepq_cb_cfg_validated[i].val,
-		       ni_base(ni) + cortina_ni_deepq_cb_cfg_validated[i].off);
-	dev_dbg(ni->dev, "deepq: %u validated CB/DQSCH entries written\n", lim);
+	cortina_ni_rx_cb_thrsh_init(ni);
 
 	/*
 	 * TE_TE_GLB_CTRL (0x9004) deep-queue dequeue-ready gates.  At reset 0
@@ -3508,38 +3461,6 @@ static void cortina_ni_rx_eqm_readback(struct cortina_ni *ni, const char *label)
 		cortina_ni_rx_wptr(ni));
 }
 
-/*
- * The subset of the stock QM table whose registers exist on this SoC, at
- * their addresses here (several are relocated relative to the generic map).
- * Taurus has only four port-weight registers, so PORT39_32/PORT47_40 do not
- * exist; the unnamed DWRR-weight and per-queue CPU-EPP-FIFO arrays and the
- * status/counter registers are left out.
- */
-static const struct { u16 off; u32 val; } cortina_ni_stock_qm_cfg_validated[] = {
-	{ 0x6544, 0x11111111 },	/* QM_QM_PORT7_0_WEIGHT_RATIO_CFG   [reloc 0x6664] */
-	{ 0x6548, 0x11111111 },	/* QM_QM_PORT15_8_WEIGHT_RATIO_CFG  [reloc 0x6668] */
-	{ 0x654c, 0x11111111 },	/* QM_QM_PORT23_16_WEIGHT_RATIO_CFG [reloc 0x666c] */
-	{ 0x6550, 0x11111111 },	/* QM_QM_PORT31_24_WEIGHT_RATIO_CFG [reloc 0x6670] */
-	{ 0x6554, 0x000C0114 },	/* QM_QM_DRR_WEIGHT_BASE            [reloc 0x667c] */
-	{ 0x65a4, 0x00000004 },	/* QM_QM_CPU_EPP_FIFO0_0_CFG        [reloc 0x66cc] */
-	/* CPU-EPP interrupt enable for all CPU ports (one byte per port) */
-	{ 0x6110, 0xFFFFFFFF },	/* QM_QM_EPP64_P3_0_INTERRUPT_EN */
-	{ 0x6118, 0x00000100 },	/* QM_QM_EQ_REFILL_INTERRUPT_EN */
-	{ 0x611c, 0x10000000 },	/* QM_QM_INT_SRC: W1C clear of fbm_returns_no_buffer */
-	{ 0x6120, 0xE6D54F85 },	/* QM_QM_INT_SRCE */
-};
-
-static void cortina_ni_rx_match_stock_qm(struct cortina_ni *ni)
-{
-	unsigned int k;
-
-	for (k = 0; k < ARRAY_SIZE(cortina_ni_stock_qm_cfg_validated); k++)
-		writel(cortina_ni_stock_qm_cfg_validated[k].val,
-		       ni_base(ni) + cortina_ni_stock_qm_cfg_validated[k].off);
-	dev_dbg(ni->dev, "match-stock-qm: validated table, %zu entries written\n",
-		ARRAY_SIZE(cortina_ni_stock_qm_cfg_validated));
-}
-
 static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 {
 	u32 cfg0_p0, cfg0_p1, cfg2_p0, cfg2_p1;
@@ -3784,9 +3705,13 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 	/* QM AXI-attribute table for our EQ pools and the CPU-EPP ports */
 	cortina_ni_rx_axi_attrib_init(ni);
 	/*
-	 * The validated stock QM table (the raw generic table hangs this SoC).
+	 * CPU RX port VoQ 0 uses the CPU EPP FIFO profile.  Narrow the EQ
+	 * refill interrupt (reset: all EQs) before the pools are loaded;
+	 * cortina_ni_rx_epp_init() sets the remaining QM interrupt enables.
 	 */
-	cortina_ni_rx_match_stock_qm(ni);
+	writel(FIELD_PREP(CA_NI_QM_EPP_PROFILE_SEL, CA_NI_RX_PROFILE_ID),
+	       ni_base(ni) + CA_NI_QM_CPU_EPP_FIFO_CFG(CA_NI_RX_CPU_PORT, 0));
+	writel(CA_NI_QM_EPP64_INT_EN2_STOCK, ni_base(ni) + CA_NI_QM_EPP64_INT_EN2);
 
 	/*
 	 * (4) commit: latch the bid ranges into the empty-buffer manager (stock
@@ -3867,22 +3792,20 @@ static const struct { u8 id; u32 exstack; u32 buf_base; } cortina_ni_fbm_pools[]
 };
 
 /*
- * RMU AXI read/write reorder engine (stock axi_reo_rd_init/wr_init, run after
- * enable_rx), on its own window (DT idx 10).  Without it the RMU's AXI
- * transactions never complete and a frame reaching the QM is never admitted.
- * Stock values: three channel blocks, READ (0x000), WRITE (0x400) and WRITE2
- * (0x480), each with 7 non-zero words; every other offset stays 0.
+ * RMU AXI read/write reorder engine (stock aal_l3qm_axi_reo_rd_init/wr_init,
+ * run after enable_rx), on its own window (DT idx 10).  Without it the RMU's
+ * AXI transactions never complete and a frame reaching the QM is never
+ * admitted.  Each channel remaps AXI id orig_id to new_id, or to new_id0 for
+ * addresses under the 0x10000000 alias.  The ids are those of the stock
+ * ca-ne.ko; the SDK source uses 15 for the deep-queue write.
  */
-static const struct { u16 off; u32 val; } cortina_ni_axi_reo_cfg[] = {
-	{ 0x000, 0x0000000F }, { 0x004, 0x8000000C }, { 0x008, 0x10000000 },
-	{ 0x00c, 0x10000000 }, { 0x010, 0x8000000D }, { 0x018, 0xFFFFFFFF },
-	{ 0x024, 0xFFFFFFFF },
-	{ 0x400, 0x00000004 }, { 0x404, 0x8000000C }, { 0x408, 0x10000000 },
-	{ 0x40c, 0x10000000 }, { 0x410, 0x8000000D }, { 0x418, 0xFFFFFFFF },
-	{ 0x424, 0xFFFFFFFF },
-	{ 0x480, 0x00000002 }, { 0x484, 0x80000008 }, { 0x488, 0x10000000 },
-	{ 0x48c, 0x10000000 }, { 0x490, 0x80000009 }, { 0x498, 0xFFFFFFFF },
-	{ 0x4a4, 0xFFFFFFFF },
+static const struct {
+	u16 base;
+	u8 orig_id, new_id, new_id0;
+} cortina_ni_axi_reo_ch[] = {
+	{ CA_NI_AXI_REO_RD, 15, 12, 13 },	/* deep-queue read */
+	{ CA_NI_AXI_REO_WR, 4, 12, 13 },	/* deep-queue write */
+	{ CA_NI_AXI_REO_WR1, 2, 8, 9 },		/* EPP write */
 };
 
 static void cortina_ni_rx_axi_reo_init(struct cortina_ni *ni)
@@ -3896,13 +3819,21 @@ static void cortina_ni_rx_axi_reo_init(struct cortina_ni *ni)
 			 CA_NI_WIN_AXI_REO);
 		return;
 	}
-	for (i = 0; i < ARRAY_SIZE(cortina_ni_axi_reo_cfg); i++)
-		writel(cortina_ni_axi_reo_cfg[i].val,
-		       reo + cortina_ni_axi_reo_cfg[i].off);
+	for (i = 0; i < ARRAY_SIZE(cortina_ni_axi_reo_ch); i++) {
+		void __iomem *ch = reo + cortina_ni_axi_reo_ch[i].base;
+
+		writel(cortina_ni_axi_reo_ch[i].orig_id, ch + CA_NI_AXI_REO_ORIG_ID);
+		writel(CA_NI_AXI_REO_ID_VALID | cortina_ni_axi_reo_ch[i].new_id,
+		       ch + CA_NI_AXI_REO_NEW_ID);
+		writel(CA_NI_AXI_REO_DDR_ALIAS, ch + CA_NI_AXI_REO_TOP_ADDR0);
+		writel(CA_NI_AXI_REO_DDR_ALIAS, ch + CA_NI_AXI_REO_TOP_ADDR_MASK0);
+		writel(CA_NI_AXI_REO_ID_VALID | cortina_ni_axi_reo_ch[i].new_id0,
+		       ch + CA_NI_AXI_REO_NEW_ID0);
+	}
 
 	dev_dbg(ni->dev,
-		"RX: AXI-reorder init (%zu regs): rd[0x00/0x0c/0x10]=0x%08x/0x%08x/0x%08x wr[0x400]=0x%08x wr2[0x480]=0x%08x\n",
-		ARRAY_SIZE(cortina_ni_axi_reo_cfg),
+		"RX: AXI-reorder init (%zu channels): rd[0x00/0x0c/0x10]=0x%08x/0x%08x/0x%08x wr[0x400]=0x%08x wr2[0x480]=0x%08x\n",
+		ARRAY_SIZE(cortina_ni_axi_reo_ch),
 		readl(reo + 0x000), readl(reo + 0x00c), readl(reo + 0x010),
 		readl(reo + 0x400), readl(reo + 0x480));
 }
@@ -4873,7 +4804,7 @@ int cortina_ni_rx_probe(struct cortina_ni *ni)
 	 * clear).  0x6120 is the enable mask, not a status latch.
 	 */
 	writel(BIT(22), ni_base(ni) + 0x611c);
-	dev_dbg(ni->dev, "eqm_cfg_error W1C: int_src 0x611c=0x%08x en_mask 0x6120=0x%08x (want 0x611c bit22 CLEAR, 0x6120=0xe6d54f85)\n",
+	dev_dbg(ni->dev, "eqm_cfg_error W1C: int_src 0x611c=0x%08x en_mask 0x6120=0x%08x (want 0x611c bit22 CLEAR, 0x6120=0)\n",
 		 readl(ni_base(ni) + 0x611c), readl(ni_base(ni) + 0x6120));
 
 	ret = cortina_ni_rx_steer_init(ni);
