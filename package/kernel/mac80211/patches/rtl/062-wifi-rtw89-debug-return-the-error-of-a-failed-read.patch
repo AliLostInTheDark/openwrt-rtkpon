@@ -1,0 +1,37 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] wifi: rtw89: debug: return the error of a failed read
+
+When a debugfs read callback fails, the unlocked read path passes its
+negative return to simple_read_from_buffer() as the buffer length, which
+copies past the buffer to user space. Reading read_reg before a register
+is selected (len 0) trips hardened usercopy and panics the kernel:
+
+  usercopy: Kernel memory exposure attempt detected from SLUB object
+  'kmalloc-8k' (offset 7296, size 1024)!
+
+Return the error instead, and never keep a negative length for the
+continuation reads of the locked path.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/debug.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/debug.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -174,13 +174,15 @@ static ssize_t rtw89_debugfs_file_read(s
+ 					      userbuf, count, ppos,
+ 					      rtw89_debugfs_file_read_helper,
+ 					      debugfs_priv);
+-		debugfs_priv->rused = n;
++		debugfs_priv->rused = max(n, 0);
+ 
+ 		return n;
+ 	}
+ 
+ 	n = rtw89_debugfs_file_read_helper(rtwdev->hw->wiphy, file, buf, bufsz,
+ 					   debugfs_priv);
++	if (n < 0)
++		return n;
+ 	debugfs_priv->rused = n;
+ 
+ out:
