@@ -1,0 +1,279 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 11 Dec 2026 01:56:59 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: run the TSSI alignment calibration
+ with external FEMs
+
+The vendor driver of the board (rtk_wifi6 v2.2.1.9) runs a TSSI
+alignment calibration on every channel switch: it sends a single tone
+at four power levels, reads the TSSI code word for each and moves the
+high and low alignment points by the measured error. With an external
+PA the defaults leave the TSSI loop off target, so TX power control
+drifts from the requested power.
+
+Run it for each path after the slope setup on eFEM boards (RFE type
+> 50), with the scheduler TX stopped.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/reg.h      |   1 +
+ .../net/wireless/realtek/rtw89/rtw8852c_rfk.c | 111 ++++++++++++++++++
+ .../realtek/rtw89/rtw8852c_rfk_table.c        |  82 +++++++++++++
+ .../realtek/rtw89/rtw8852c_rfk_table.h        |   6 +
+ 4 files changed, 200 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 3f7b6c8..be9493d 100644
+--- a/drivers/net/wireless/realtek/rtw89/reg.h
++++ b/drivers/net/wireless/realtek/rtw89/reg.h
+@@ -9275,6 +9275,7 @@
+ #define R_TSSI_CWRPT 0x1C18
+ #define B_TSSI_CWRPT_RDY BIT(16)
+ #define B_TSSI_CWRPT GENMASK(8, 0)
++#define B_TSSI_CWRPT_V1 GENMASK(9, 0)
+ #define R_TXAGC_BTP 0x1CA0
+ #define B_TXAGC_BTP GENMASK(31, 24)
+ #define R_TXAGC_BB 0x1C60
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+index 9ceecde..b967b88 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+@@ -4498,10 +4498,115 @@ void rtw8852c_dpk_track(struct rtw89_dev *rtwdev)
+ 	_dpk_track(rtwdev);
+ }
+ 
++static bool _tssi_alimentk_cw(struct rtw89_dev *rtwdev, u8 path, u32 *cw)
++{
++	u32 ofst = path << 13;
++	u32 val;
++	int ret;
++
++	rtw89_phy_write32_mask(rtwdev, R_P0_TSSI_AVG + ofst, B_P0_TSSI_EN, 0x0);
++	rtw89_phy_write32_mask(rtwdev, R_P0_TSSI_AVG + ofst, B_P0_TSSI_EN, 0x1);
++	fsleep(1000);
++
++	ret = read_poll_timeout(rtw89_phy_read32_mask, val, val, 500, 5000, false,
++				rtwdev, R_TSSI_CWRPT + ofst, B_TSSI_CWRPT_RDY);
++	if (ret) {
++		rtw89_debug(rtwdev, RTW89_DBG_TSSI,
++			    "[TSSI PA K] S%d TSSI CW report timeout\n", path);
++		return false;
++	}
++
++	*cw = rtw89_phy_read32_mask(rtwdev, R_TSSI_CWRPT + ofst, B_TSSI_CWRPT_V1);
++	return true;
++}
++
++static void _tssi_alimentk_adjust(struct rtw89_dev *rtwdev, u32 addr, u32 mask,
++				  s32 diff)
++{
++	s32 val = sign_extend32(rtw89_phy_read32_mask(rtwdev, addr, mask), 9) + diff;
++
++	rtw89_phy_write32_mask(rtwdev, addr, mask, clamp(val, -512, 511) & 0x3ff);
++}
++
++/*
++ * Align the TSSI code words with an external PA: send a single tone at four
++ * power levels and move the high and low alignment points by the measured
++ * error, as the vendor driver does on every channel switch.
++ */
++static void _tssi_alimentk(struct rtw89_dev *rtwdev, u8 path,
++			   const struct rtw89_chan *chan)
++{
++	static const s32 power_2g[4] = {32, 4, 8, -8};
++	static const s32 power_5g[4] = {48, 40, 8, -8};
++	static const u32 bb_reg[] = {R_P0_NRBW, R_P0_NRBW + 0x2000, R_ANAPAR_PW15, R_ANAPAR};
++	bool is_2g = chan->band_type == RTW89_BAND_2G;
++	const s32 *power = is_2g ? power_2g : power_5g;
++	u32 ofst = path << 13;
++	u32 bb_bkup[ARRAY_SIZE(bb_reg)] = {};
++	u32 cw[4] = {};
++	s32 diff;
++	int i;
++
++	if (!is_2g) {
++		for (i = 0; i < ARRAY_SIZE(bb_reg); i++)
++			bb_bkup[i] = rtw89_phy_read32_mask(rtwdev, bb_reg[i], MASKDWORD);
++		rtw89_phy_write32_mask(rtwdev, R_P0_NRBW, B_P0_NRBW_DBG, 0x1);
++		rtw89_phy_write32_mask(rtwdev, R_P0_NRBW + 0x2000, B_P0_NRBW_DBG, 0x1);
++		rtw89_phy_write32_mask(rtwdev, R_ANAPAR_PW15, B_ANAPAR_PW15, 0x1f);
++		rtw89_phy_write32_mask(rtwdev, R_ANAPAR_PW15, B_ANAPAR_PW15, 0x13);
++		rtw89_phy_write32_mask(rtwdev, R_ANAPAR, B_ANAPAR_15, 0x0001);
++		rtw89_phy_write32_mask(rtwdev, R_ANAPAR, B_ANAPAR_15, 0x0041);
++	}
++
++	rtw89_rfk_parser_by_cond(rtwdev, path == RF_PATH_A,
++				 &rtw8852c_tssi_alimk_tone_defs_a_tbl,
++				 &rtw8852c_tssi_alimk_tone_defs_b_tbl);
++	rtw89_phy_write32_mask(rtwdev, R_TXPWRB + ofst, B_TXPWRB_VAL, power[0] & 0x1ff);
++	rtw89_rfk_parser_by_cond(rtwdev, path == RF_PATH_A,
++				 &rtw8852c_tssi_alimk_start_defs_a_tbl,
++				 &rtw8852c_tssi_alimk_start_defs_b_tbl);
++	fsleep(2000);
++
++	for (i = 0; i < ARRAY_SIZE(cw); i++) {
++		if (i)
++			rtw89_phy_write32_mask(rtwdev, R_TXPWRB + ofst, B_TXPWRB_VAL,
++					       power[i] & 0x1ff);
++		if (!_tssi_alimentk_cw(rtwdev, path, &cw[i]))
++			break;
++
++		if (i == 1) {
++			diff = cw[0] - (power[0] - power[1]) * 2 - cw[1];
++			_tssi_alimentk_adjust(rtwdev, R_TSSI_PA_K5 + ofst,
++					      B_P0_TSSI_ALIM13, diff);
++			_tssi_alimentk_adjust(rtwdev, R_TSSI_PA_K8 + ofst,
++					      B_P0_TSSI_ALIM13, diff);
++		} else if (i == 3) {
++			diff = cw[2] - (power[2] - power[3]) * 2 - cw[3];
++			_tssi_alimentk_adjust(rtwdev, R_P0_TSSI_ALIM3 + ofst,
++					      B_P0_TSSI_ALIM11, diff);
++			_tssi_alimentk_adjust(rtwdev, R_P0_TSSI_ALIM4 + ofst,
++					      B_P0_TSSI_ALIM11, diff);
++			_tssi_alimentk_adjust(rtwdev, R_P0_TSSI_ALIM3 + ofst,
++					      B_P0_TSSI_ALIM12, diff);
++			_tssi_alimentk_adjust(rtwdev, R_P0_TSSI_ALIM4 + ofst,
++					      B_P0_TSSI_ALIM12, diff);
++		}
++	}
++
++	rtw89_rfk_parser_by_cond(rtwdev, path == RF_PATH_A,
++				 &rtw8852c_tssi_alimk_stop_defs_a_tbl,
++				 &rtw8852c_tssi_alimk_stop_defs_b_tbl);
++
++	if (!is_2g)
++		for (i = 0; i < ARRAY_SIZE(bb_reg); i++)
++			rtw89_phy_write32_mask(rtwdev, bb_reg[i], MASKDWORD, bb_bkup[i]);
++}
++
+ void rtw8852c_tssi(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy,
+ 		   enum rtw89_chanctx_idx chanctx_idx)
+ {
+ 	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, chanctx_idx);
++	u32 tx_en;
+ 	u32 i, path = RF_PATH_A, path_max = RF_PATH_NUM_8852C;
+ 
+ 	rtw89_debug(rtwdev, RTW89_DBG_TSSI, "[TSSI] %s: phy=%d\n", __func__, phy);
+@@ -4529,6 +4634,12 @@ void rtw8852c_tssi(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy,
+ 		_tssi_set_aligk_default(rtwdev, phy, i, chan);
+ 		_tssi_set_slope(rtwdev, phy, i);
+ 		_tssi_run_slope(rtwdev, phy, i);
++
++		if (rtw89_rfe_has_efem(rtwdev)) {
++			rtw89_chip_stop_sch_tx(rtwdev, phy, &tx_en, RTW89_SCH_TX_SEL_ALL);
++			_tssi_alimentk(rtwdev, i, chan);
++			rtw89_chip_resume_sch_tx(rtwdev, phy, tx_en);
++		}
+ 	}
+ 
+ 	_tssi_enable(rtwdev, phy);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.c
+index e5b0c2a..bb2656f 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.c
+@@ -684,6 +684,88 @@ static const struct rtw89_reg5_def rtw8852c_tssi_slope_defs_b[] = {
+ 
+ RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_slope_defs_b);
+ 
++static const struct rtw89_reg5_def rtw8852c_tssi_alimk_tone_defs_a[] = {
++	RTW89_DECL_RFK_WM(0x2008, 0x01ffffff, 0x00fffff),
++	RTW89_DECL_RFK_WM(0x5688, 0x03ff0000, 0x3a1),
++	RTW89_DECL_RFK_WM(0x5680, 0x000ffff0, 0x0000),
++	RTW89_DECL_RFK_WM(0x5680, 0x07f00000, 0x7f),
++	RTW89_DECL_RFK_WM(0x5680, 0xf0000000, 0x2),
++	RTW89_DECL_RFK_WM(0x5680, 0x08000000, 0x0),
++	RTW89_DECL_RFK_WM(0x5684, 0x0000007f, 0x01),
++	RTW89_DECL_RFK_WM(0x5684, 0x007f0000, 0x08),
++	RTW89_DECL_RFK_WM(0x5688, 0x40000000, 0x1),
++	RTW89_DECL_RFK_WM(0x120c, 0x0000f000, 0x1),
++	RTW89_DECL_RFK_WM(0x56cc, 0x10000000, 0x1),
++};
++
++RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_alimk_tone_defs_a);
++
++static const struct rtw89_reg5_def rtw8852c_tssi_alimk_tone_defs_b[] = {
++	RTW89_DECL_RFK_WM(0x2008, 0x01ffffff, 0x00fffff),
++	RTW89_DECL_RFK_WM(0x7688, 0x03ff0000, 0x3a1),
++	RTW89_DECL_RFK_WM(0x7680, 0x000ffff0, 0x0000),
++	RTW89_DECL_RFK_WM(0x7680, 0x07f00000, 0x7f),
++	RTW89_DECL_RFK_WM(0x7680, 0xf0000000, 0x2),
++	RTW89_DECL_RFK_WM(0x7680, 0x08000000, 0x0),
++	RTW89_DECL_RFK_WM(0x7684, 0x0000007f, 0x01),
++	RTW89_DECL_RFK_WM(0x7684, 0x007f0000, 0x08),
++	RTW89_DECL_RFK_WM(0x7688, 0x40000000, 0x1),
++	RTW89_DECL_RFK_WM(0x320c, 0x0000f000, 0x1),
++	RTW89_DECL_RFK_WM(0x76cc, 0x10000000, 0x1),
++};
++
++RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_alimk_tone_defs_b);
++
++static const struct rtw89_reg5_def rtw8852c_tssi_alimk_start_defs_a[] = {
++	RTW89_DECL_RFK_WM(0x5864, 0x08000000, 0x0),
++	RTW89_DECL_RFK_WM(0x5680, 0x00000004, 0x1),
++	RTW89_DECL_RFK_WM(0x5680, 0x00000004, 0x0),
++};
++
++RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_alimk_start_defs_a);
++
++static const struct rtw89_reg5_def rtw8852c_tssi_alimk_start_defs_b[] = {
++	RTW89_DECL_RFK_WM(0x7864, 0x08000000, 0x0),
++	RTW89_DECL_RFK_WM(0x7680, 0x00000004, 0x1),
++	RTW89_DECL_RFK_WM(0x7680, 0x00000004, 0x0),
++};
++
++RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_alimk_start_defs_b);
++
++static const struct rtw89_reg5_def rtw8852c_tssi_alimk_stop_defs_a[] = {
++	RTW89_DECL_RFK_WM(0x5680, 0x00000008, 0x0),
++	RTW89_DECL_RFK_WM(0x5684, 0x00000080, 0x1),
++	RTW89_DECL_RFK_WM(0x5684, 0x00000080, 0x0),
++	RTW89_DECL_RFK_WM(0x5864, 0x08000000, 0x1),
++	RTW89_DECL_RFK_WM(0x56cc, 0x10000000, 0x0),
++	RTW89_DECL_RFK_WM(0x033c, 0xff000000, 0x1f),
++	RTW89_DECL_RFK_WM(0x023c, 0xffff0000, 0x2001),
++	RTW89_DECL_RFK_WM(0x5670, 0x00000001, 0x1),
++	RTW89_DECL_RFK_WM(0x02fc, 0x00010000, 0x1),
++	RTW89_DECL_RFK_WM(0x02fc, 0x00100000, 0x0),
++	RTW89_DECL_RFK_WM(0x5670, 0x00000001, 0x0),
++	RTW89_DECL_RFK_WM(0x02fc, 0x00010000, 0x0),
++};
++
++RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_alimk_stop_defs_a);
++
++static const struct rtw89_reg5_def rtw8852c_tssi_alimk_stop_defs_b[] = {
++	RTW89_DECL_RFK_WM(0x7680, 0x00000008, 0x0),
++	RTW89_DECL_RFK_WM(0x7684, 0x00000080, 0x1),
++	RTW89_DECL_RFK_WM(0x7684, 0x00000080, 0x0),
++	RTW89_DECL_RFK_WM(0x7864, 0x08000000, 0x1),
++	RTW89_DECL_RFK_WM(0x76cc, 0x10000000, 0x0),
++	RTW89_DECL_RFK_WM(0x033c, 0xff000000, 0x1f),
++	RTW89_DECL_RFK_WM(0x023c, 0xffff0000, 0x2001),
++	RTW89_DECL_RFK_WM(0x7670, 0x00000001, 0x1),
++	RTW89_DECL_RFK_WM(0x02fc, 0x00020000, 0x1),
++	RTW89_DECL_RFK_WM(0x02fc, 0x00200000, 0x0),
++	RTW89_DECL_RFK_WM(0x7670, 0x00000001, 0x0),
++	RTW89_DECL_RFK_WM(0x02fc, 0x00020000, 0x0),
++};
++
++RTW89_DECLARE_RFK_TBL(rtw8852c_tssi_alimk_stop_defs_b);
++
+ static const struct rtw89_reg5_def rtw8852c_tssi_run_slope_defs_a[] = {
+ 	RTW89_DECL_RFK_WM(0x5820, 0x80000000, 0x0),
+ 	RTW89_DECL_RFK_WM(0x5820, 0x80000000, 0x1),
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.h b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.h
+index 953a960..9669081 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.h
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk_table.h
+@@ -51,6 +51,12 @@ extern const struct rtw89_rfk_tbl rtw8852c_tssi_set_aligk_default_defs_5g_a_tbl;
+ extern const struct rtw89_rfk_tbl rtw8852c_tssi_set_aligk_default_defs_5g_b_tbl;
+ extern const struct rtw89_rfk_tbl rtw8852c_tssi_set_aligk_default_defs_6g_a_tbl;
+ extern const struct rtw89_rfk_tbl rtw8852c_tssi_set_aligk_default_defs_6g_b_tbl;
++extern const struct rtw89_rfk_tbl rtw8852c_tssi_alimk_tone_defs_a_tbl;
++extern const struct rtw89_rfk_tbl rtw8852c_tssi_alimk_tone_defs_b_tbl;
++extern const struct rtw89_rfk_tbl rtw8852c_tssi_alimk_start_defs_a_tbl;
++extern const struct rtw89_rfk_tbl rtw8852c_tssi_alimk_start_defs_b_tbl;
++extern const struct rtw89_rfk_tbl rtw8852c_tssi_alimk_stop_defs_a_tbl;
++extern const struct rtw89_rfk_tbl rtw8852c_tssi_alimk_stop_defs_b_tbl;
+ extern const struct rtw89_rfk_tbl rtw8852c_tssi_slope_defs_a_tbl;
+ extern const struct rtw89_rfk_tbl rtw8852c_tssi_slope_defs_b_tbl;
+ extern const struct rtw89_rfk_tbl rtw8852c_tssi_run_slope_defs_a_tbl;
