@@ -190,6 +190,15 @@ struct wfo_peer {
 
 	u16 route_tim;
 	u32 tx_activity_seen[WFO_TIDS];
+
+	/* a PS service period, served one PE grant per frame */
+	u32 ps_gen;
+	u16 sp_tids;
+	u8 sp_left;
+	u8 sp_tid;
+	bool sp_uapsd;
+	bool sp_more;
+	bool sp_eosp;
 	unsigned long ba_retry[WFO_TIDS];
 
 	u8 ul_trigger_tids;
@@ -361,6 +370,7 @@ struct wfo_radio {
 	struct wfo_vif vifs[CORTINA_WFO_MAX_VIFS];
 	struct wfo_peer peers[WFO_MACIDS];
 	DECLARE_BITMAP(preload_peers, WFO_MACIDS);
+	DECLARE_BITMAP(sp_peers, WFO_MACIDS);	/* in a PS service period */
 	u16 bfee_default[2];
 	bool bfee_active;
 };
@@ -600,6 +610,9 @@ void wfo_sta_remove(void *wfo_ctx, u8 macid);
 void wfo_sta_assoc(void *wfo_ctx, const struct cortina_wfo_sta_caps *caps,
 		   bool associated);
 void wfo_sta_notify(void *wfo_ctx, u8 macid, bool asleep);
+bool wfo_release_buffered_frames(void *wfo_ctx, u8 macid, u16 tids,
+				 int num_frames, bool is_uapsd, bool more_data);
+bool wfo_has_buffered_frames(void *wfo_ctx, u8 macid, u16 tids);
 
 /* wfo_traffic.c */
 void wfo_traffic_init(struct wfo_radio *r);

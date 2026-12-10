@@ -11,8 +11,10 @@ Based on the rtl9617c-immortalwrt WFO adapter.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
---- a/drivers/net/wireless/realtek/rtw89/Makefile
-+++ b/drivers/net/wireless/realtek/rtw89/Makefile
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/Makefile
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/Makefile
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/Makefile
 @@ -23,6 +23,10 @@ rtw89_core-y += core.o \
  rtw89_core-$(CONFIG_PM) += wow.o
  rtw89_core-$(CPTCFG_RTW89_LEDS) += led.o
@@ -24,8 +26,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  obj-$(CPTCFG_RTW89_8851B) += rtw89_8851b.o
  rtw89_8851b-objs := rtw8851b.o \
  		    rtw8851b_table.o \
---- a/drivers/net/wireless/realtek/rtw89/core.c
-+++ b/drivers/net/wireless/realtek/rtw89/core.c
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/core.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/core.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/core.c
 @@ -24,6 +24,7 @@
  #include "ser.h"
  #include "txrx.h"
@@ -181,8 +185,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	rtw89_thermal_register(rtwdev);
  
  	return 0;
---- a/drivers/net/wireless/realtek/rtw89/core.h
-+++ b/drivers/net/wireless/realtek/rtw89/core.h
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/core.h
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/core.h
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/core.h
 @@ -6625,6 +6625,8 @@ struct rtw89_dev {
  	struct rtw89_vif *pure_monitor_mode_vif;
  	u8 twt_table_mask;
@@ -202,8 +208,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  int rtw89_h2c_tx(struct rtw89_dev *rtwdev,
  		 struct sk_buff *skb, bool fwdl);
  void rtw89_core_tx_kick_off(struct rtw89_dev *rtwdev, u8 qsel);
---- a/drivers/net/wireless/realtek/rtw89/mac80211.c
-+++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/mac80211.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/mac80211.c
 @@ -2,6 +2,10 @@
  /* Copyright(c) 2019-2020  Realtek Corporation
   */
@@ -223,7 +231,16 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  #include "wow.h"
  
  static void rtw89_ops_tx(struct ieee80211_hw *hw,
-@@ -50,6 +55,8 @@ static void rtw89_ops_wake_tx_queue(stru
+@@ -39,6 +44,8 @@ static void rtw89_ops_tx(struct ieee8021
+ 	ret = rtw89_core_tx_write(rtwdev, vif, sta, skb, &qsel);
+ 	if (ret) {
+ 		rtw89_err(rtwdev, "failed to transmit skb: %d\n", ret);
++		if (sta && (flags & IEEE80211_TX_STATUS_EOSP))
++			ieee80211_sta_eosp(sta);
+ 		ieee80211_free_txskb(hw, skb);
+ 		return;
+ 	}
+@@ -50,6 +57,8 @@ static void rtw89_ops_wake_tx_queue(stru
  {
  	struct rtw89_dev *rtwdev = hw->priv;
  
@@ -232,7 +249,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	ieee80211_schedule_txq(hw, txq);
  	queue_work(rtwdev->txq_wq, &rtwdev->txq_work);
  }
-@@ -234,6 +241,8 @@ static int rtw89_ops_add_interface(struc
+@@ -234,6 +243,8 @@ static int rtw89_ops_add_interface(struc
  	rtwdev->pure_monitor_mode_vif = vif->type == NL80211_IFTYPE_MONITOR ?
  					rtwvif : NULL;
  	rtw89_recalc_lps(rtwdev);
@@ -241,7 +258,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	return 0;
  
  unset_link:
-@@ -284,6 +293,7 @@ bottom:
+@@ -284,6 +295,7 @@ bottom:
  
  	rtw89_recalc_lps(rtwdev);
  	rtw89_enter_ips_by_hwflags(rtwdev);
@@ -249,7 +266,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static int rtw89_ops_change_interface(struct ieee80211_hw *hw,
-@@ -435,6 +445,7 @@ static void ____rtw89_conf_tx_edca(struc
+@@ -435,6 +447,7 @@ static void ____rtw89_conf_tx_edca(struc
  	      FIELD_PREP(FW_EDCA_PARAM_CWMIN_MSK, ecw_min) |
  	      FIELD_PREP(FW_EDCA_PARAM_AIFS_MSK, aifs);
  	rtw89_fw_h2c_set_edca(rtwdev, rtwvif_link, ac_to_fw_idx[ac], val);
@@ -257,7 +274,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  #define R_MUEDCA_ACS_PARAM(acs) {R_AX_MUEDCA_ ## acs ## _PARAM_0, \
-@@ -851,6 +862,7 @@ static int rtw89_ops_start_ap(struct iee
+@@ -851,6 +864,7 @@ static int rtw89_ops_start_ap(struct iee
  	}
  
  	rtw89_queue_chanctx_work(rtwdev);
@@ -265,7 +282,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  	return 0;
  }
-@@ -873,6 +885,8 @@ void rtw89_ops_stop_ap(struct ieee80211_
+@@ -873,6 +887,8 @@ void rtw89_ops_stop_ap(struct ieee80211_
  		return;
  	}
  
@@ -274,7 +291,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	if (RTW89_CHK_FW_FEATURE(NOTIFY_AP_INFO, &rtwdev->fw))
  		rtw89_fw_h2c_ap_info_refcount(rtwdev, false);
  
-@@ -966,10 +980,15 @@ static int __rtw89_ops_sta_state(struct
+@@ -966,10 +982,15 @@ static int __rtw89_ops_sta_state(struct
  				 enum ieee80211_sta_state new_state)
  {
  	struct rtw89_dev *rtwdev = hw->priv;
@@ -292,7 +309,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  	if (old_state == IEEE80211_STA_AUTH &&
  	    new_state == IEEE80211_STA_ASSOC) {
-@@ -979,20 +998,74 @@ static int __rtw89_ops_sta_state(struct
+@@ -979,19 +1000,73 @@ static int __rtw89_ops_sta_state(struct
  	}
  
  	if (old_state == IEEE80211_STA_ASSOC &&
@@ -328,9 +345,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +			rtw89_wfo_maybe_attach(rtwdev, sta);
 +		return ret;
 +	}
- 
- 	return 0;
- }
++
++	return 0;
++}
  
 +static void rtw89_ops_sta_notify(struct ieee80211_hw *hw,
 +				 struct ieee80211_vif *vif,
@@ -363,14 +380,13 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	path->type = DEV_PATH_ETHERNET;
 +	path->dev = ctx->dev;
 +	ctx->dev = NULL;
-+	return 0;
-+}
+ 	return 0;
+ }
 +#endif
-+
+ 
  static int rtw89_ops_sta_state(struct ieee80211_hw *hw,
  			       struct ieee80211_vif *vif,
- 			       struct ieee80211_sta *sta,
-@@ -1027,14 +1100,19 @@ static int rtw89_ops_set_key(struct ieee
+@@ -1027,14 +1102,19 @@ static int rtw89_ops_set_key(struct ieee
  			rtw89_err(rtwdev, "failed to add key to sec cam\n");
  			return ret;
  		}
@@ -391,7 +407,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		ret = rtw89_cam_sec_key_del(rtwdev, vif, sta, key, true);
  		if (ret) {
  			rtw89_err(rtwdev, "failed to remove key from sec cam\n");
-@@ -1061,8 +1139,13 @@ static int rtw89_ops_ampdu_action(struct
+@@ -1061,8 +1141,13 @@ static int rtw89_ops_ampdu_action(struct
  	lockdep_assert_wiphy(rtwdev->hw->wiphy);
  
  	switch (params->action) {
@@ -406,7 +422,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	case IEEE80211_AMPDU_TX_STOP_CONT:
  	case IEEE80211_AMPDU_TX_STOP_FLUSH:
  	case IEEE80211_AMPDU_TX_STOP_FLUSH_CONT:
-@@ -1095,6 +1178,8 @@ static int rtw89_ops_ampdu_action(struct
+@@ -1095,6 +1180,8 @@ static int rtw89_ops_ampdu_action(struct
  		return -ENOTSUPP;
  	}
  
@@ -415,7 +431,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	return 0;
  }
  
-@@ -1150,11 +1235,12 @@ static void rtw89_ops_flush(struct ieee8
+@@ -1150,11 +1237,12 @@ static void rtw89_ops_flush(struct ieee8
  	lockdep_assert_wiphy(hw->wiphy);
  
  	rtw89_leave_lps(rtwdev);
@@ -429,7 +445,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		rtw89_mac_flush_txq(rtwdev, queues, drop);
  }
  
-@@ -2207,7 +2293,17 @@ static void rtw89_ops_twt_teardown_reque
+@@ -2203,7 +2291,117 @@ static void rtw89_ops_twt_teardown_reque
  		rtw89_core_twt_teardown_flow(rtwdev, rtwsta_link, flowid);
  }
  
@@ -442,20 +458,121 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	return rtw89_wfo_can_aggregate_in_amsdu(rtwdev, head, skb);
 +}
 +
++static void rtw89_ps_response_tx(struct rtw89_dev *rtwdev,
++				 struct ieee80211_vif *vif,
++				 struct ieee80211_sta *sta, struct sk_buff *skb,
++				 bool more, bool eosp, unsigned long *kick)
++{
++	struct ieee80211_tx_info *info = IEEE80211_SKB_CB(skb);
++	struct ieee80211_hdr *hdr = (void *)skb->data;
++	int qsel;
++
++	info->flags &= ~IEEE80211_TX_CTL_AMPDU;
++	info->flags |= IEEE80211_TX_CTL_NO_PS_BUFFER;
++	info->control.flags |= IEEE80211_TX_CTRL_PS_RESPONSE;
++	if (more)
++		hdr->frame_control |= cpu_to_le16(IEEE80211_FCTL_MOREDATA);
++	else
++		hdr->frame_control &= cpu_to_le16(~IEEE80211_FCTL_MOREDATA);
++	if (eosp) {
++		info->flags |= IEEE80211_TX_STATUS_EOSP |
++			       IEEE80211_TX_CTL_REQ_TX_STATUS;
++		if (ieee80211_is_data_qos(hdr->frame_control))
++			*ieee80211_get_qos_ctl(hdr) |= IEEE80211_QOS_CTL_EOSP;
++	}
++
++	if (rtw89_core_tx_write(rtwdev, vif, sta, skb, &qsel)) {
++		ieee80211_free_txskb(rtwdev->hw, skb);
++		if (eosp)
++			ieee80211_sta_eosp(sta);
++	} else {
++		*kick |= BIT(qsel);
++	}
++}
++
++/*
++ * A PS-Poll or U-APSD trigger for frames mac80211 cannot release itself:
++ * those in its TXQs, or those WFO holds. Without a reply the service period
++ * never ends and mac80211 ignores the station's later triggers.
++ */
++static void
++rtw89_ops_release_buffered_frames(struct ieee80211_hw *hw,
++				  struct ieee80211_sta *sta, u16 tids,
++				  int num_frames,
++				  enum ieee80211_frame_release_type reason,
++				  bool more_data)
++{
++	static const u8 tid_order[] = { 7, 6, 5, 4, 3, 0, 2, 1 };
++	bool uapsd = reason == IEEE80211_FRAME_RELEASE_UAPSD;
++	struct rtw89_sta *rtwsta = sta_to_rtwsta(sta);
++	struct rtw89_dev *rtwdev = hw->priv;
++	struct sk_buff *skb, *last = NULL;
++	unsigned long kick = 0, frames, bytes;
++	struct ieee80211_vif *vif;
++	unsigned int i, qsel;
++
++	if (!rtwsta->rtwvif) {
++		ieee80211_sta_eosp(sta);
++		return;
++	}
++	vif = rtwvif_to_vif(rtwsta->rtwvif);
++
++	for (i = 0; i < ARRAY_SIZE(tid_order) && num_frames > 0; i++) {
++		struct ieee80211_txq *txq = sta->txq[tid_order[i]];
++
++		if (!(tids & BIT(tid_order[i])) || !txq)
++			continue;
++		while (num_frames > 0 && (skb = ieee80211_tx_dequeue_ni(hw, txq))) {
++			if (last)
++				rtw89_ps_response_tx(rtwdev, vif, sta, last,
++						     true, false, &kick);
++			last = skb;
++			num_frames--;
++		}
++	}
++
++	if (last) {
++		for (i = 0; i < ARRAY_SIZE(tid_order) && !more_data; i++) {
++			struct ieee80211_txq *txq = sta->txq[tid_order[i]];
++
++			if (!(tids & BIT(tid_order[i])) || !txq)
++				continue;
++			ieee80211_txq_get_depth(txq, &frames, &bytes);
++			more_data = frames;
++		}
++		more_data |= rtw89_wfo_has_buffered_frames(rtwdev, sta, tids);
++		rtw89_ps_response_tx(rtwdev, vif, sta, last, more_data, true,
++				     &kick);
++		for_each_set_bit(qsel, &kick, BITS_PER_LONG)
++			rtw89_core_tx_kick_off(rtwdev, qsel);
++		return;
++	}
++
++	if (rtw89_wfo_release_buffered_frames(rtwdev, sta, tids, num_frames,
++					      uapsd, more_data))
++		return;
++
++	if (uapsd)
++		ieee80211_send_eosp_nullfunc(sta, fls(tids) ? fls(tids) - 1 : 0);
++	else
++		ieee80211_sta_eosp(sta);
++}
++
  const struct ieee80211_ops rtw89_ops = {
 +	.can_aggregate_in_amsdu	= rtw89_ops_can_aggregate_in_amsdu,
  	.tx			= rtw89_ops_tx,
  	.wake_tx_queue		= rtw89_ops_wake_tx_queue,
  	.start			= rtw89_ops_start,
-@@ -2225,6 +2321,7 @@ const struct ieee80211_ops rtw89_ops = {
+@@ -2221,6 +2419,8 @@ const struct ieee80211_ops rtw89_ops = {
  	.conf_tx		= rtw89_ops_conf_tx,
  	.get_txpower		= rtw89_ops_get_txpower,
  	.sta_state		= rtw89_ops_sta_state,
 +	.sta_notify		= rtw89_ops_sta_notify,
++	.release_buffered_frames = rtw89_ops_release_buffered_frames,
  	.set_key		= rtw89_ops_set_key,
  	.ampdu_action		= rtw89_ops_ampdu_action,
  	.get_survey		= rtw89_ops_get_survey,
-@@ -2260,6 +2357,10 @@ const struct ieee80211_ops rtw89_ops = {
+@@ -2256,6 +2456,10 @@ const struct ieee80211_ops rtw89_ops = {
  	.set_wakeup		= rtw89_ops_set_wakeup,
  	.set_rekey_data		= rtw89_set_rekey_data,
  #endif
@@ -466,8 +583,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.rfkill_poll		= rtw89_ops_rfkill_poll,
  	.add_twt_setup		= rtw89_ops_add_twt_setup,
  	.twt_teardown_request	= rtw89_ops_twt_teardown_request,
---- a/drivers/net/wireless/realtek/rtw89/pci.c
-+++ b/drivers/net/wireless/realtek/rtw89/pci.c
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/pci.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/pci.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/pci.c
 @@ -8,6 +8,7 @@
  #include "pci.h"
  #include "reg.h"
@@ -540,8 +659,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	rtw89_write32(rtwdev, isr_def->isr_clear_rpq.addr, isr_def->isr_clear_rpq.data);
  	work_done = rtw89_pci_poll_rpq_dma(rtwdev, rtwpci, rtwdev->napi_budget_countdown);
  	if (work_done == budget)
---- a/drivers/net/wireless/realtek/rtw89/phy.c
-+++ b/drivers/net/wireless/realtek/rtw89/phy.c
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/phy.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/phy.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/phy.c
 @@ -14,6 +14,7 @@
  #include "sar.h"
  #include "txrx.h"
@@ -568,8 +689,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static void rtw89_phy_c2h_ra_rpt_iter(void *data, struct ieee80211_sta *sta)
---- a/drivers/net/wireless/realtek/rtw89/ps.c
-+++ b/drivers/net/wireless/realtek/rtw89/ps.c
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/ps.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/ps.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/ps.c
 @@ -13,6 +13,7 @@
  #include "reg.h"
  #include "ser.h"
@@ -590,8 +713,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		return;
  	}
  
---- a/drivers/net/wireless/realtek/rtw89/ser.c
-+++ b/drivers/net/wireless/realtek/rtw89/ser.c
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/ser.c
+===================================================================
+--- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/ser.c
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/ser.c
 @@ -12,6 +12,7 @@
  #include "ps.h"
  #include "reg.h"
@@ -617,9 +742,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		rtw89_hci_recovery_start(rtwdev);
  		break;
  	default:
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/wfo.c
+===================================================================
 --- /dev/null
-+++ b/drivers/net/wireless/realtek/rtw89/wfo.c
-@@ -0,0 +1,1900 @@
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -0,0 +1,1974 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Minimal-invasive runtime registration interface and mac80211/rtw89 ABI
@@ -1354,6 +1481,25 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	local_bh_enable();
 +}
 +
++static void rtw89_wfo_host_sta_eosp(void *host_ctx, const u8 *sta_addr,
++				    const u8 *bssid, bool send_nullfunc,
++				    u8 tid)
++{
++	struct rtw89_wfo *wfo = host_ctx;
++	struct ieee80211_sta *sta;
++
++	local_bh_disable();
++	rcu_read_lock();
++	sta = ieee80211_find_sta_by_ifaddr(wfo->rtwdev->hw, sta_addr,
++					   rtw89_wfo_bssid_arg(bssid));
++	if (sta && send_nullfunc)
++		ieee80211_send_eosp_nullfunc(sta, tid);
++	else if (sta)
++		ieee80211_sta_eosp(sta);
++	rcu_read_unlock();
++	local_bh_enable();
++}
++
 +static void rtw89_wfo_host_sta_tx_ba_activity(void *host_ctx,
 +					      const u8 *sta_addr,
 +					      const u8 *bssid, u8 tid,
@@ -1555,6 +1701,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	.send_h2c_dctl_key_pn = rtw89_wfo_host_send_h2c_dctl_key_pn,
 +	.replay_state = rtw89_wfo_host_replay_state,
 +	.rx_shortcut_rate = rtw89_wfo_host_rx_shortcut_rate,
++	.sta_eosp = rtw89_wfo_host_sta_eosp,
 +};
 +
 +static void rtw89_wfo_apply_hw_caps(struct rtw89_dev *rtwdev,
@@ -2398,6 +2545,60 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	mutex_unlock(&wfo->ctrl_mutex);
 +}
 +
++static u8 rtw89_wfo_sta_macid(struct rtw89_wfo *wfo, struct ieee80211_sta *sta)
++{
++	unsigned int macid;
++
++	if (!wfo || !READ_ONCE(wfo->tx_active) || !sta)
++		return 0;
++	macid = rtw89_sta_get_main_macid(sta_to_rtwsta(sta));
++	return macid < CORTINA_WFO_MAX_MACIDS ? macid : 0;
++}
++
++bool rtw89_wfo_has_buffered_frames(struct rtw89_dev *rtwdev,
++				   struct ieee80211_sta *sta, u16 tids)
++{
++	struct rtw89_wfo *wfo = rtwdev->wfo;
++	u8 macid = rtw89_wfo_sta_macid(wfo, sta);
++	const struct cortina_wfo_backend_ops *ops;
++	bool has = false;
++	void *ctx;
++
++	if (!macid)
++		return false;
++	rcu_read_lock();
++	ops = rcu_dereference(wfo->ops);
++	ctx = READ_ONCE(wfo->wfo_ctx);
++	if (ops && ctx && ops->has_buffered_frames)
++		has = ops->has_buffered_frames(ctx, macid, tids);
++	rcu_read_unlock();
++	return has;
++}
++
++bool rtw89_wfo_release_buffered_frames(struct rtw89_dev *rtwdev,
++				       struct ieee80211_sta *sta, u16 tids,
++				       int num_frames, bool is_uapsd,
++				       bool more_data)
++{
++	struct rtw89_wfo *wfo = rtwdev->wfo;
++	u8 macid = rtw89_wfo_sta_macid(wfo, sta);
++	const struct cortina_wfo_backend_ops *ops;
++	bool handled = false;
++	void *ctx;
++
++	if (!macid)
++		return false;
++	rcu_read_lock();
++	ops = rcu_dereference(wfo->ops);
++	ctx = READ_ONCE(wfo->wfo_ctx);
++	if (ops && ctx && ops->release_buffered_frames)
++		handled = ops->release_buffered_frames(ctx, macid, tids,
++						       num_frames, is_uapsd,
++						       more_data);
++	rcu_read_unlock();
++	return handled;
++}
++
 +void rtw89_wfo_sta_notify(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
 +			  struct ieee80211_sta *sta, bool asleep)
 +{
@@ -2520,9 +2721,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +#else
 +void rtw89_wfo_debugfs_init(struct rtw89_dev *rtwdev, struct dentry *dir) {}
 +#endif
+Index: backports-7.2/drivers/net/wireless/realtek/rtw89/wfo.h
+===================================================================
 --- /dev/null
-+++ b/drivers/net/wireless/realtek/rtw89/wfo.h
-@@ -0,0 +1,146 @@
++++ backports-7.2/drivers/net/wireless/realtek/rtw89/wfo.h
+@@ -0,0 +1,165 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef __RTW89_WFO_H__
 +#define __RTW89_WFO_H__
@@ -2586,6 +2789,12 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +			    struct ieee80211_sta *ignore_sta);
 +void rtw89_wfo_sta_assoc(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
 +			 struct ieee80211_sta *sta, bool associated);
++bool rtw89_wfo_has_buffered_frames(struct rtw89_dev *rtwdev,
++				   struct ieee80211_sta *sta, u16 tids);
++bool rtw89_wfo_release_buffered_frames(struct rtw89_dev *rtwdev,
++				       struct ieee80211_sta *sta, u16 tids,
++				       int num_frames, bool is_uapsd,
++				       bool more_data);
 +void rtw89_wfo_sta_notify(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
 +			  struct ieee80211_sta *sta, bool asleep);
 +void rtw89_wfo_vif_up(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif);
@@ -2653,6 +2862,19 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +				       struct ieee80211_vif *vif,
 +				       struct ieee80211_sta *sta,
 +				       bool associated) {}
++static inline bool rtw89_wfo_has_buffered_frames(struct rtw89_dev *rtwdev,
++						 struct ieee80211_sta *sta,
++						 u16 tids)
++{
++	return false;
++}
++static inline bool
++rtw89_wfo_release_buffered_frames(struct rtw89_dev *rtwdev,
++				  struct ieee80211_sta *sta, u16 tids,
++				  int num_frames, bool is_uapsd, bool more_data)
++{
++	return false;
++}
 +static inline void rtw89_wfo_sta_notify(struct rtw89_dev *rtwdev,
 +					struct ieee80211_vif *vif,
 +					struct ieee80211_sta *sta,

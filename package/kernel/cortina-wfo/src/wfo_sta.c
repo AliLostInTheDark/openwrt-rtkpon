@@ -90,6 +90,8 @@ static void wfo_peer_host_zero(struct wfo_peer *p)
 	memset(p->ac_pending, 0, sizeof(p->ac_pending));
 	memset(p->tx_activity_seen, 0, sizeof(p->tx_activity_seen));
 	memset(p->ba_retry, 0, sizeof(p->ba_retry));
+	p->ps_gen = 0;
+	p->sp_left = 0;
 	memset(p->tx_ba, 0, sizeof(p->tx_ba));
 	memset(&p->traffic, 0, sizeof(p->traffic));
 	memset(&p->bfee, 0, sizeof(p->bfee));
@@ -127,6 +129,7 @@ void wfo_peer_clear(struct wfo_radio *r, unsigned int macid)
 		wfo_peer_tables_zero(r, macid);
 	wfo_peer_host_zero(&r->peers[macid]);
 	clear_bit(macid, r->preload_peers);
+	clear_bit(macid, r->sp_peers);
 	spin_unlock_irqrestore(&r->lock, flags);
 }
 
@@ -134,6 +137,7 @@ void wfo_peers_reset(struct wfo_radio *r)
 {
 	memset(r->peers, 0, sizeof(r->peers));
 	bitmap_zero(r->preload_peers, WFO_MACIDS);
+	bitmap_zero(r->sp_peers, WFO_MACIDS);
 	r->bfee_active = false;
 	memset(&r->traffic.wmm, 0, sizeof(r->traffic.wmm));
 	r->traffic.peer = 0;
@@ -654,6 +658,8 @@ void wfo_sta_notify(void *wfo_ctx, u8 macid, bool asleep)
 
 		/* An odd version tells the PE the wake update is in flight */
 		if (!asleep) {
+			/* waking ends the SP, and the version bump the grant */
+			clear_bit(macid, r->sp_peers);
 			WRITE_ONCE(*ver, READ_ONCE(*ver) + 1);
 			dma_wmb();
 			WRITE_ONCE(ps[WFO_PS_FLAGS], 0);
@@ -667,6 +673,121 @@ void wfo_sta_notify(void *wfo_ctx, u8 macid, bool asleep)
 	WRITE_ONCE(r->peers[macid].route_tim, U16_MAX);
 	if (READ_ONCE(r->peers[macid].authorized) && READ_ONCE(r->running))
 		schedule_work(&r->ps_work);
+}
+
+/*
+ * Let the PE send one buffered frame of the SP to a dozing peer. The PE
+ * reports the grant generation in WFO_TX_PS_DONE once the frame's TX report
+ * is in, or in WFO_TX_PS_CANCEL if none of the TIDs has a frame queued.
+ * Caller holds r->lock.
+ */
+static void wfo_ps_grant(struct wfo_radio *r, unsigned int macid)
+{
+	struct wfo_peer *p = &r->peers[macid];
+	u32 *ps = wfo_pe1_tbl(r, WFO_TX_PEER_PS + macid * 16);
+	u32 *ver = wfo_pe1_peer(r, WFO_TX_PS_VERSION, macid);
+	u32 flags = FIELD_PREP(WFO_PS_FL_TIDS, p->sp_tids);
+
+	p->sp_eosp = p->sp_uapsd && p->sp_left == 1;
+	if (p->sp_eosp)
+		flags |= WFO_PS_FL_EOSP;
+	if (p->sp_more)
+		flags |= WFO_PS_FL_MORE;
+	if (!++p->ps_gen)
+		p->ps_gen = 1;
+
+	WRITE_ONCE(*ver, READ_ONCE(*ver) + 1);
+	dma_wmb();
+	WRITE_ONCE(ps[WFO_PS_GRANT], p->ps_gen);
+	WRITE_ONCE(ps[WFO_PS_FLAGS], flags);
+	dma_wmb();
+	WRITE_ONCE(*ver, READ_ONCE(*ver) + 1);
+}
+
+static bool wfo_ps_queued(struct wfo_radio *r, unsigned int macid, u16 tids)
+{
+	unsigned int tid;
+
+	for (tid = 0; tid < WFO_TIDS; tid++)
+		if ((tids & BIT(tid)) &&
+		    READ_ONCE(*wfo_pe1_tid(r, WFO_TX_TID_QUEUED, macid, tid)))
+			return true;
+	return false;
+}
+
+bool wfo_has_buffered_frames(void *wfo_ctx, u8 macid, u16 tids)
+{
+	struct wfo_radio *r = wfo_ctx;
+
+	return wfo_peer_ok(r, macid) && READ_ONCE(r->tx_active) &&
+	       wfo_ps_queued(r, macid, tids);
+}
+
+/* PS-Poll or U-APSD trigger for frames the PE holds: start an SP */
+bool wfo_release_buffered_frames(void *wfo_ctx, u8 macid, u16 tids,
+				 int num_frames, bool is_uapsd, bool more_data)
+{
+	struct wfo_radio *r = wfo_ctx;
+	struct wfo_peer *p;
+	unsigned long flags;
+	bool started = false;
+
+	if (!wfo_peer_ok(r, macid))
+		return false;
+	p = &r->peers[macid];
+
+	spin_lock_irqsave(&r->lock, flags);
+	if (READ_ONCE(r->tx_active) && p->asleep &&
+	    wfo_ps_queued(r, macid, tids)) {
+		p->sp_tids = tids;
+		p->sp_left = clamp(num_frames, 1, U8_MAX);
+		p->sp_tid = fls(tids) - 1;
+		p->sp_uapsd = is_uapsd;
+		p->sp_more = more_data;
+		set_bit(macid, r->sp_peers);
+		wfo_ps_grant(r, macid);
+		started = true;
+	}
+	spin_unlock_irqrestore(&r->lock, flags);
+	return started;
+}
+
+/* Grant the next frame of each SP, or end it once the PE has no more */
+static void wfo_ps_sp_poll(struct wfo_radio *r)
+{
+	u8 addr[ETH_ALEN], bssid[ETH_ALEN];
+	unsigned int macid;
+	unsigned long flags;
+
+	for_each_set_bit(macid, r->sp_peers, WFO_MACIDS) {
+		struct wfo_peer *p = &r->peers[macid];
+		bool done, end = false, nullfunc = false;
+		u8 tid = 0;
+
+		spin_lock_irqsave(&r->lock, flags);
+		if (!test_bit(macid, r->sp_peers))
+			goto unlock;
+		dma_rmb();
+		done = READ_ONCE(*(u32 *)wfo_pe1_tbl(r, WFO_TX_PS_DONE +
+						     macid * 8)) == p->ps_gen;
+		if (done && --p->sp_left && wfo_ps_queued(r, macid, p->sp_tids)) {
+			wfo_ps_grant(r, macid);
+		} else if (done ||
+			   READ_ONCE(*(u32 *)wfo_pe1_tbl(r, WFO_TX_PS_CANCEL +
+							 macid * 8)) == p->ps_gen) {
+			/* a U-APSD SP whose last frame had no EOSP needs a Null */
+			nullfunc = p->sp_uapsd && !(done && p->sp_eosp);
+			tid = p->sp_tid;
+			clear_bit(macid, r->sp_peers);
+			end = true;
+		}
+unlock:
+		spin_unlock_irqrestore(&r->lock, flags);
+		if (!end)
+			continue;
+		wfo_peer_ids(r, macid, addr, bssid);
+		r->host_ops->sta_eosp(r->host_ctx, addr, bssid, nullfunc, tid);
+	}
 }
 
 u64 wfo_tsf(struct wfo_radio *r)
@@ -828,6 +949,7 @@ void wfo_ps_work(struct work_struct *work)
 
 	if (!READ_ONCE(r->running) || !READ_ONCE(r->tx_active))
 		return;
+	wfo_ps_sp_poll(r);
 	spin_lock_irqsave(&r->lock, flags);
 	for_each_set_bit(id, r->tx.pending, WFO_TX_ENTRIES) {
 		const struct wfo_tx_slot *s = &r->tx.slots[id];
