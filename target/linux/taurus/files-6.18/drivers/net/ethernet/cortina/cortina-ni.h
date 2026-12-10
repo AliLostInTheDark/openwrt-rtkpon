@@ -572,6 +572,7 @@ int cortina_ppe_intf_add(struct cortina_ppe *ppe, const u8 *lan_mac);
 int cortina_ppe_cls_stock_load(void __iomem *base);
 int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
 				const u8 *addr, unsigned int ldpid);
+void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb);
 /**
  * cortina_ppe_active() - whether the flow engine is up
  *
@@ -632,6 +633,11 @@ static inline int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe,
 					      const u8 *addr, unsigned int ldpid)
 {
 	return -EOPNOTSUPP;
+}
+
+static inline void cortina_ppe_bridge_learn(struct cortina_ppe *ppe,
+					    const struct sk_buff *skb)
+{
 }
 
 static inline bool cortina_ppe_active(void)

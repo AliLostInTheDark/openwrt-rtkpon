@@ -33,10 +33,14 @@
 #include <linux/jiffies.h>
 #include <linux/ppp_defs.h>
 #include <linux/rhashtable.h>
+#include <linux/skbuff.h>
 #include <linux/slab.h>
+#include <linux/tcp.h>
+#include <linux/udp.h>
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
 #include <net/flow_offload.h>
+#include <net/ip.h>
 #include <net/pkt_cls.h>
 
 #include "cortina-ni.h"
@@ -45,6 +49,8 @@
 
 #define PPE_POLL_TRIES			1000
 #define PPE_SWEEP_MS			5000
+#define PPE_BRIDGE_IDLE_MS		30000
+#define PPE_BRIDGE_MAX			1024
 
 /*
  * Age codes: 0 frees a slot, anything else is live. A hardware hit re-arms
@@ -731,8 +737,13 @@ static void cortina_ppe_flow_free(struct cortina_ppe *ppe,
 	ppe->flow_by_idx[e->hash_idx] = NULL;
 	ppe->row_occ[e->hash_idx / PPE_AGE_SLOTS]--;
 	cortina_ppe_entry_del(ppe, e->hash_idx, e->crc16);
-	rhashtable_remove_fast(&ppe->flow_table, &e->node,
-			       cortina_ppe_ht_params);
+	if (e->bridged) {
+		list_del(&e->bridge_node);
+		ppe->bridge_count--;
+	} else {
+		rhashtable_remove_fast(&ppe->flow_table, &e->node,
+				       cortina_ppe_ht_params);
+	}
 	if (e->ds)
 		atomic_dec(&ppe->stats.ds_installed);
 	atomic_dec(&ppe->stats.installed);
@@ -901,8 +912,8 @@ static int cortina_ppe_arm_ds(struct cortina_ppe *ppe)
  * DS: egress to the client's LAN port with the LAN router MAC as SMAC; on a
  * tagged WAN the tag is stripped (vlan_vld with zero tags).
  */
-static void cortina_ppe_set_ds_egress(struct cortina_ppe_act *act,
-				      u32 lan_ldpid, u16 vid, bool deepq)
+static void cortina_ppe_set_lan_port(struct cortina_ppe_act *act,
+				     u32 lan_ldpid, bool deepq)
 {
 	ppe_act_set(act, MRR_VLD, 1);
 	ppe_act_set(act, MCGID, PPE_LAN_EGR_MCGID(lan_ldpid));
@@ -912,6 +923,12 @@ static void cortina_ppe_set_ds_egress(struct cortina_ppe_act *act,
 	ppe_act_set(act, DEEPQ, deepq);
 	ppe_act_set(act, CHK_MSK_PTR, PPE_MASK_5TUPLE);
 	ppe_act_set(act, CACHE_CTRL, 1);
+}
+
+static void cortina_ppe_set_ds_egress(struct cortina_ppe_act *act,
+				      u32 lan_ldpid, u16 vid, bool deepq)
+{
+	cortina_ppe_set_lan_port(act, lan_ldpid, deepq);
 	ppe_act_set(act, L3_IF_VLD, 1);
 	ppe_act_set(act, EGR_L3_IF, PPE_LAN_L3IF_IDX);
 	if (vid)
@@ -919,6 +936,172 @@ static void cortina_ppe_set_ds_egress(struct cortina_ppe_act *act,
 	/* the ingress L3-IF a DS frame is counted on; PPPoE is stripped */
 	ppe_act_set(act, IGR_L3_IF, PPE_IPOE_L3IF_IDX);
 	ppe_act_set(act, L3_IF_CNT_EN, 1);
+}
+
+/* ---- learned Wi-Fi to LAN bridged flows ---- */
+
+static int cortina_ppe_bridge_add(struct cortina_ppe *ppe,
+				  const struct cortina_ppe_bridge_req *req)
+{
+	struct cortina_ppe_act act = {};
+	struct cortina_ppe_flow *flow;
+	u32 lan_ldpid = 0;
+	int err;
+
+	if (ppe->bridge_count >= PPE_BRIDGE_MAX)
+		return -ENOSPC;
+	list_for_each_entry(flow, &ppe->bridge_flows, bridge_node)
+		if (!memcmp(&flow->tuple, &req->tuple, sizeof(req->tuple)))
+			return -EEXIST;
+
+	mutex_lock(ppe->l2_lock);
+	err = cortina_ni_l2fe_fdb_lookup_idx(ppe->base, req->dmac, &lan_ldpid);
+	mutex_unlock(ppe->l2_lock);
+	if (err < 0 || lan_ldpid > PPE_LAN_PORT_LDPID_MAX)
+		return -EOPNOTSUPP;
+
+	flow = kzalloc(sizeof(*flow), GFP_KERNEL);
+	if (!flow)
+		return -ENOMEM;
+	cortina_ppe_set_lan_port(&act, lan_ldpid, true);
+	err = cortina_ppe_entry_add(ppe, &req->tuple, &act, &flow->hash_idx,
+				    &flow->crc16);
+	if (err) {
+		kfree(flow);
+		return err;
+	}
+	flow->tuple = req->tuple;
+	flow->bridged = true;
+	flow->last_hit = jiffies;
+	ether_addr_copy(flow->dmac, req->dmac);
+	flow->lan_ldpid = lan_ldpid;
+	list_add_tail(&flow->bridge_node, &ppe->bridge_flows);
+	ppe->bridge_count++;
+	ppe->flow_by_idx[flow->hash_idx] = flow;
+	ppe->row_occ[flow->hash_idx / PPE_AGE_SLOTS]++;
+	atomic_inc(&ppe->stats.installed);
+
+	dev_dbg(ppe->dev, "BR INSTALLED idx=%u %pI4h:%u->%pI4h:%u proto=%u port=%u\n",
+		flow->hash_idx, &req->tuple.sip, req->tuple.sport,
+		&req->tuple.dip, req->tuple.dport, req->tuple.proto, lan_ldpid);
+	return 0;
+}
+
+static void cortina_ppe_bridge_work(struct work_struct *work)
+{
+	struct cortina_ppe *ppe = container_of(work, struct cortina_ppe,
+					       bridge_work);
+	struct cortina_ppe_bridge_req req[PPE_BRIDGE_PENDING];
+	unsigned int i, n;
+	bool added = false;
+
+	spin_lock_bh(&ppe->bridge_req_lock);
+	n = ppe->bridge_req_cnt;
+	memcpy(req, ppe->bridge_req, n * sizeof(*req));
+	ppe->bridge_req_cnt = 0;
+	spin_unlock_bh(&ppe->bridge_req_lock);
+
+	mutex_lock(&ppe->flow_lock);
+	for (i = 0; i < n; i++)
+		added |= !cortina_ppe_bridge_add(ppe, &req[i]);
+	mutex_unlock(&ppe->flow_lock);
+
+	/* frames of a flow that cannot be offloaded keep coming: back off */
+	if (!added)
+		WRITE_ONCE(ppe->bridge_hold, jiffies + msecs_to_jiffies(100));
+}
+
+/*
+ * Wi-Fi uplink enters the L3FE, not the L2FE, so a bridged frame to a LAN
+ * host misses the routed entries and is trapped to the CPU. LAN to Wi-Fi is
+ * bridged by the L2FE without the CPU, so conntrack never sees a connection
+ * to offload. Learn the flow from the trapped frame instead, as the L2FE
+ * learns addresses: a 5-tuple entry that sends it unchanged to the LAN port
+ * of its destination. Called from the receive softirq.
+ */
+void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb)
+{
+	struct cortina_ppe_bridge_req req = {};
+	const struct ethhdr *eth;
+	const struct iphdr *iph;
+	struct ethhdr _eth;
+	struct iphdr _iph;
+	unsigned int i, l4;
+	bool queued = false;
+
+	if (!READ_ONCE(ppe->install_ok) ||
+	    time_before(jiffies, READ_ONCE(ppe->bridge_hold)))
+		return;
+
+	eth = skb_header_pointer(skb, 0, sizeof(_eth), &_eth);
+	if (!eth || eth->h_proto != htons(ETH_P_IP) ||
+	    !is_valid_ether_addr(eth->h_dest) ||
+	    ether_addr_equal(eth->h_dest, ppe->router_mac))
+		return;
+	iph = skb_header_pointer(skb, ETH_HLEN, sizeof(_iph), &_iph);
+	if (!iph || iph->version != 4 || iph->ihl < 5 || ip_is_fragment(iph))
+		return;
+	l4 = ETH_HLEN + iph->ihl * 4;
+
+	if (iph->protocol == IPPROTO_TCP) {
+		const struct tcphdr *th;
+		struct tcphdr _th;
+
+		th = skb_header_pointer(skb, l4, sizeof(_th), &_th);
+		if (!th || th->syn || th->fin || th->rst)
+			return;
+		req.tuple.sport = ntohs(th->source);
+		req.tuple.dport = ntohs(th->dest);
+	} else if (iph->protocol == IPPROTO_UDP) {
+		const struct udphdr *uh;
+		struct udphdr _uh;
+
+		uh = skb_header_pointer(skb, l4, sizeof(_uh), &_uh);
+		if (!uh)
+			return;
+		req.tuple.sport = ntohs(uh->source);
+		req.tuple.dport = ntohs(uh->dest);
+	} else {
+		return;
+	}
+	req.tuple.sip = ntohl(iph->saddr);
+	req.tuple.dip = ntohl(iph->daddr);
+	req.tuple.proto = iph->protocol;
+	ether_addr_copy(req.dmac, eth->h_dest);
+
+	spin_lock(&ppe->bridge_req_lock);
+	for (i = 0; i < ppe->bridge_req_cnt; i++)
+		if (!memcmp(&ppe->bridge_req[i].tuple, &req.tuple,
+			    sizeof(req.tuple)))
+			break;
+	if (i == ppe->bridge_req_cnt && i < PPE_BRIDGE_PENDING) {
+		ppe->bridge_req[ppe->bridge_req_cnt++] = req;
+		queued = true;
+	}
+	spin_unlock(&ppe->bridge_req_lock);
+	if (queued)
+		schedule_work(&ppe->bridge_work);
+}
+
+/* drop idle flows and those whose destination moved; caller holds flow_lock */
+static void cortina_ppe_bridge_sweep(struct cortina_ppe *ppe)
+{
+	unsigned long idle = msecs_to_jiffies(PPE_BRIDGE_IDLE_MS);
+	struct cortina_ppe_flow *e, *tmp;
+	u32 ldpid;
+
+	list_for_each_entry_safe(e, tmp, &ppe->bridge_flows, bridge_node) {
+		ldpid = U32_MAX;
+		if (time_before(jiffies, e->last_hit + idle)) {
+			mutex_lock(ppe->l2_lock);
+			if (cortina_ni_l2fe_fdb_lookup_idx(ppe->base, e->dmac,
+							   &ldpid) < 0)
+				ldpid = U32_MAX;
+			mutex_unlock(ppe->l2_lock);
+		}
+		if (ldpid != e->lan_ldpid)
+			cortina_ppe_flow_free(ppe, e);
+	}
 }
 
 /* feed FLOW_CLS_STATS lastused from the age re-arms */
@@ -951,6 +1134,7 @@ static void cortina_ppe_sweep_work(struct work_struct *work)
 		if (!(row & 0x3f))
 			cond_resched();
 	}
+	cortina_ppe_bridge_sweep(ppe);
 	mutex_unlock(&ppe->flow_lock);
 	schedule_delayed_work(&ppe->sweep_work, msecs_to_jiffies(PPE_SWEEP_MS));
 }
@@ -1867,6 +2051,7 @@ static void cortina_ppe_remove(void *data)
 	WRITE_ONCE(cortina_ppe_inst, NULL);
 	unregister_netdevice_notifier(&ppe->ppp_nb);
 	cancel_delayed_work_sync(&ppe->sweep_work);
+	cancel_work_sync(&ppe->bridge_work);
 	mutex_lock(&ppe->flow_lock);
 	cortina_ppe_flush(ppe, NULL);
 	mutex_unlock(&ppe->flow_lock);
@@ -1892,6 +2077,10 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 	mutex_init(&ppe->flow_lock);
 	INIT_LIST_HEAD(&ppe->block_cb_list);
 	INIT_LIST_HEAD(&ppe->wifi_peers);
+	INIT_LIST_HEAD(&ppe->bridge_flows);
+	spin_lock_init(&ppe->bridge_req_lock);
+	INIT_WORK(&ppe->bridge_work, cortina_ppe_bridge_work);
+	ppe->bridge_hold = jiffies;
 	INIT_DELAYED_WORK(&ppe->sweep_work, cortina_ppe_sweep_work);
 	ppe->ppp_nb.notifier_call = cortina_ppe_netdev_event;
 	if (ni->tx && ni->tx->netdev) {

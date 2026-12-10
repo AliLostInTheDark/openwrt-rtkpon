@@ -537,6 +537,8 @@ void cortina_ni_wifi_rx(struct cortina_ni *ni, struct napi_struct *napi,
 		dev = rcu_dereference(ni->wifi_dev[id]);
 	if (dev && netif_running(dev)) {
 		ni->rx->wifi_frames++;
+		if (ni->ppe)
+			cortina_ppe_bridge_learn(ni->ppe, skb);
 		skb->protocol = eth_type_trans(skb, dev);
 		napi_gro_receive(napi, skb);
 	} else {

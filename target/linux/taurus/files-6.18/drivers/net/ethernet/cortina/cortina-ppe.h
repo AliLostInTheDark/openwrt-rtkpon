@@ -63,6 +63,19 @@ struct cortina_ppe_flow {
 	bool			ds;
 	struct flow_block	*block;		/* compared only */
 	struct cortina_ppe_wifi_peer *wifi_peer;	/* DS to a Wi-Fi client */
+
+	/* a learned Wi-Fi to LAN bridged flow, not in flow_table */
+	bool			bridged;
+	struct list_head	bridge_node;
+	u8			dmac[ETH_ALEN];
+	u32			lan_ldpid;
+};
+
+#define PPE_BRIDGE_PENDING		16
+
+struct cortina_ppe_bridge_req {
+	struct cortina_ppe_tuple tuple;
+	u8			dmac[ETH_ALEN];
 };
 
 struct cortina_ppe {
@@ -86,6 +99,13 @@ struct cortina_ppe {
 	struct rhashtable	flow_table;
 	struct list_head	block_cb_list;
 	struct list_head	wifi_peers;	/* under flow_lock */
+	struct list_head	bridge_flows;	/* under flow_lock */
+	unsigned int		bridge_count;
+	spinlock_t		bridge_req_lock;
+	struct cortina_ppe_bridge_req bridge_req[PPE_BRIDGE_PENDING];
+	unsigned int		bridge_req_cnt;
+	unsigned long		bridge_hold;	/* jiffies: no learning before */
+	struct work_struct	bridge_work;
 	struct delayed_work	sweep_work;
 	struct notifier_block	ppp_nb;
 
