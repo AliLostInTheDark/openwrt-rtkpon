@@ -1,0 +1,266 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 11 Dec 2026 01:48:01 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: add TX gain-gap calibration for
+ external FEMs
+
+The vendor driver runs a TX gain-gap calibration (TXGAPK) on every
+channel switch when the RTL8852C drives an external FEM (RFE type > 50):
+the KIP measures the PA (track) and PAD (power) gain steps through the
+loopback and corrects the TX gain table. rtw89 never runs it, so the TX
+gain steps stay at their defaults with an external PA.
+
+Run it between RX DCK and IQK like the vendor, reusing the IQK BB/AFE
+setup and restore, and keep the TX gain tables under software control
+from init as the vendor does.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/reg.h      |  11 ++
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c |   2 +
+ .../net/wireless/realtek/rtw89/rtw8852c_rfk.c | 147 ++++++++++++++++++
+ .../net/wireless/realtek/rtw89/rtw8852c_rfk.h |   3 +
+ 4 files changed, 163 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 32fe314..3f7b6c8 100644
+--- a/drivers/net/wireless/realtek/rtw89/reg.h
++++ b/drivers/net/wireless/realtek/rtw89/reg.h
+@@ -8558,6 +8558,7 @@
+ #define RR_CHTR_TXRX GENMASK(9, 0)
+ #define RR_CFGCH 0x18
+ #define RR_CFGCH_V1 0x10018
++#define RR_CFGCH_TXGAPK_TBL BIT(19)
+ #define RR_CFGCH_BAND1 GENMASK(17, 16)
+ #define CFGCH_BAND1_2G 0
+ #define CFGCH_BAND1_5G 1
+@@ -10124,6 +10125,7 @@
+ #define R_IQK_COM 0x8018
+ #define R_IQK_DIF 0x801C
+ #define B_IQK_DIF_TRX GENMASK(1, 0)
++#define B_IQK_DIF_PAVG GENMASK(19, 17)
+ #define R_IQK_DIF1 0x8020
+ #define B_IQK_DIF1_TXPI GENMASK(19, 0)
+ #define R_IQK_DIF2 0x8024
+@@ -10134,6 +10136,8 @@
+ #define IQK_DF4_TXT_8_25MHZ 0x021
+ #define R_IQK_CFG 0x8034
+ #define B_IQK_CFG_SET GENMASK(5, 4)
++#define R_IQK_ITQT2 0x8038
++#define B_IQK_ITQT2 GENMASK(21, 16)
+ #define R_IQK_RXA 0x8044
+ #define B_IQK_RXAGC GENMASK(15, 13)
+ #define R_TPG_SEL 0x8068
+@@ -10176,6 +10180,10 @@
+ #define B_IDL_MD500 BIT(0)
+ #define R_GAPK 0x80E0
+ #define B_GAPK_ADR BIT(0)
++#define B_GAPK_FLAG GENMASK(8, 4)
++#define B_GAPK_GMODE GENMASK(15, 12)
++#define R_GAPK_IDX 0x80E4
++#define B_GAPK_IDX_PA GENMASK(5, 0)
+ #define R_SRAM_IQRX2 0x80E8
+ #define R_DPK_MPA 0x80EC
+ #define B_DPK_MPA_T0 BIT(10)
+@@ -10234,6 +10242,9 @@
+ #define B_CFIR_LUT_G2 BIT(2)
+ #define B_CFIR_LUT_GP_V1 GENMASK(2, 0)
+ #define B_CFIR_LUT_GP GENMASK(1, 0)
++#define R_GAPK_TRK 0x8158
++#define R_GAPK_PWR 0x8170
++#define B_GAPK_STAGE GENMASK(20, 0)
+ #define R_DPK_GN 0x819C
+ #define B_DPK_GN_EN GENMASK(17, 16)
+ #define B_DPK_GN_AG GENMASK(9, 0)
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 16eb6ba..5ab2348 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+@@ -1241,6 +1241,7 @@ static void rtw8852c_rfk_init(struct rtw89_dev *rtwdev)
+ 	memset(rfk_mcc, 0, sizeof(*rfk_mcc));
+ 	rtw8852c_lck_init(rtwdev);
+ 	rtw8852c_dpk_init(rtwdev);
++	rtw8852c_txgapk_init(rtwdev);
+ 
+ 	rtw8852c_rck(rtwdev);
+ 	rtw8852c_dack(rtwdev, RTW89_CHANCTX_0);
+@@ -1257,6 +1258,7 @@ static void rtw8852c_rfk_channel(struct rtw89_dev *rtwdev,
+ 	rtw89_btc_ntfy_conn_rfk(rtwdev, true);
+ 
+ 	rtw8852c_rx_dck(rtwdev, phy_idx, false);
++	rtw8852c_txgapk(rtwdev, phy_idx, chanctx_idx);
+ 	rtw8852c_iqk(rtwdev, phy_idx, chanctx_idx);
+ 	rtw89_btc_ntfy_preserve_bt_time(rtwdev, 30);
+ 	rtw8852c_tssi(rtwdev, phy_idx, chanctx_idx);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+index 628d55a..9ceecde 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+@@ -4207,6 +4207,153 @@ void rtw8852c_iqk(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx,
+ 	rtw89_btc_ntfy_wl_rfk(rtwdev, phy_map, BTC_WRFKT_IQK, BTC_WRFK_STOP);
+ }
+ 
++static void _txgapk_one_shot(struct rtw89_dev *rtwdev, u8 path, u8 id)
++{
++	u32 val;
++	int ret;
++
++	if (rtw89_phy_read32_mask(rtwdev, R_RFK_ST, MASKBYTE0))
++		rtw89_phy_write32_clr(rtwdev, R_NCTL_N1, MASKBYTE0);
++
++	rtw89_phy_write32_mask(rtwdev, R_NCTL_CFG, MASKDWORD,
++			       (id << 8) | (0x19 + (path << 4)));
++
++	ret = read_poll_timeout_atomic(rtw89_phy_read32_mask, val, val == 0x55,
++				       10, 20000, false, rtwdev, R_RFK_ST, MASKBYTE0);
++	if (!ret)
++		ret = read_poll_timeout_atomic(rtw89_phy_read32_mask, val,
++					       val == 0x8000, 1, 2000, false,
++					       rtwdev, R_RPT_COM, MASKLWORD);
++	if (ret)
++		rtw89_debug(rtwdev, RTW89_DBG_RFK,
++			    "[TXGAPK] S%d one-shot 0x%x timeout\n", path, id);
++
++	rtw89_phy_write32_clr(rtwdev, R_NCTL_N1, MASKBYTE0);
++}
++
++static void _txgapk_rf_setting(struct rtw89_dev *rtwdev, u8 path,
++			       enum rtw89_band band)
++{
++	rtw89_write_rf(rtwdev, path, RR_MOD, RR_MOD_MASK, RF_DPK);
++	rtw89_write_rf(rtwdev, path, RR_LUTDBG, RR_LUTDBG_TIA, 0x1);
++	rtw89_write_rf(rtwdev, path, RR_TIA, RR_TIA_N6, 0x0);
++
++	if (band == RTW89_BAND_2G) {
++		rtw89_write_rf(rtwdev, path, RR_MOD, RR_MOD_RXB, 0x1f);
++		rtw89_write_rf(rtwdev, path, RR_RXBB, RR_RXBB_ATTC, 0x1);
++		rtw89_write_rf(rtwdev, path, RR_RXBB, RR_RXBB_ATTR,
++			       path == RF_PATH_A ? 0xe : 0x3);
++	} else {
++		rtw89_write_rf(rtwdev, path, RR_MOD, RR_MOD_RXB, 0x12);
++		rtw89_write_rf(rtwdev, path, RR_RXA2, RR_RXA2_ATT, 0x2);
++		rtw89_write_rf(rtwdev, path, RR_TXIQK, RR_TXIQK_ATT2, 0x3);
++	}
++}
++
++/* Measure the PA (track) and PAD (power) gain steps; the KIP writes the result. */
++static void _txgapk_table(struct rtw89_dev *rtwdev, u8 path, bool track,
++			  u32 stage, u32 itqt2, u32 itqt)
++{
++	rtw89_phy_write32_mask(rtwdev, R_GAPK, B_GAPK_FLAG, 0x07);
++	rtw89_phy_write32_mask(rtwdev, R_IQK_ITQT2, B_IQK_ITQT2, itqt2);
++	rtw89_phy_write32_mask(rtwdev, (track ? R_GAPK_TRK : R_GAPK_PWR) + (path << 8),
++			       B_GAPK_STAGE, stage);
++	rtw89_phy_write32_mask(rtwdev, R_UPD_CLK + (path << 13), B_IQK_RFC_ON, 0x1);
++	rtw89_phy_write32_mask(rtwdev, R_KIP_IQP + (path << 8), MASKDWORD, itqt);
++	rtw89_phy_write32_mask(rtwdev, R_IQK_DIF4, B_IQK_DIF4_RXT, 0x009);
++	_txgapk_one_shot(rtwdev, path, track ? 0x10 : 0x11);
++	rtw89_phy_write32_mask(rtwdev, R_KIP_IQP + (path << 8), B_KIP_IQP_IQSW, 0x3f);
++	_txgapk_one_shot(rtwdev, path, track ? 0x15 : 0x16);
++	rtw89_phy_write32_mask(rtwdev, R_UPD_CLK + (path << 13), B_IQK_RFC_ON, 0x0);
++	if (track)
++		rtw89_phy_write32_mask(rtwdev, R_GAPK, B_GAPK_ADR, 0x0);
++	else
++		rtw89_phy_write32_mask(rtwdev, R_IQK_DIF, B_IQK_DIF_PAVG, 0x0);
++	rtw89_phy_write32_mask(rtwdev, R_KIP_RPT1, MASKDWORD, 0x00130000);
++}
++
++static void _txgapk_by_path(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy,
++			    u8 path, enum rtw89_band band)
++{
++	struct rtw89_rfk_mcc_info_data *rfk_mcc = rtwdev->rfk_mcc.data;
++	bool is_2g = band == RTW89_BAND_2G;
++	u32 bkup_bb[BACKUP_BB_REGS_NR];
++	u32 bkup_rf[BACKUP_RF_REGS_NR];
++	u32 rxiqc, iqk_res, rf_mod;
++
++	_rfk_backup_bb_reg(rtwdev, bkup_bb);
++	_rfk_backup_rf_reg(rtwdev, bkup_rf, path);
++	rf_mod = rtw89_read_rf(rtwdev, path, RR_MOD, RFREG_MASK);
++	rxiqc = rtw89_phy_read32_mask(rtwdev, R_RXIQC + (path << 8), MASKDWORD);
++	iqk_res = rtw89_phy_read32_mask(rtwdev, R_IQK_RES + (path << 8), MASKDWORD);
++
++	rtw89_write_rf(rtwdev, path, RR_CFGCH, RR_CFGCH_TXGAPK_TBL, rfk_mcc->table_idx);
++	rtw89_write_rf(rtwdev, path, RR_CFGCH_V1, RR_CFGCH_TXGAPK_TBL, rfk_mcc->table_idx);
++
++	_iqk_macbb_setting(rtwdev, phy, path);
++	_iqk_preset(rtwdev, path);
++	_txgapk_rf_setting(rtwdev, path, band);
++
++	rtw89_write_rf(rtwdev, path, RR_DCK, RR_DCK_LV, 0x0);
++	rtw89_write_rf(rtwdev, path, RR_DCK, RR_DCK_LV, 0x1);
++	udelay(100);
++	rtw89_write_rf(rtwdev, path, RR_DCK, RR_DCK_LV, 0x0);
++
++	rtw89_phy_write32_mask(rtwdev, R_GAPK_IDX, B_GAPK_IDX_PA, 0x01);
++	rtw89_phy_write32_mask(rtwdev, R_IQK_DIF, B_IQK_DIF_PAVG, 0x2);
++	rtw89_phy_write32_mask(rtwdev, R_GAPK, B_GAPK_GMODE, 0x0);
++	_txgapk_table(rtwdev, path, true, is_2g ? 0x1554 : 0x2aa8,
++		      is_2g ? 0x2d : 0x24, is_2g ? 0x12 : 0x09);
++	_txgapk_table(rtwdev, path, false, is_2g ? 0x540 : 0x0,
++		      is_2g ? 0x24 : 0x09, is_2g ? 0x12 : 0x09);
++
++	_txgapk_one_shot(rtwdev, path, 0x12);
++	rtw89_phy_write32_mask(rtwdev, R_NCTL_RPT, MASKDWORD, 0x00000000);
++	rtw89_phy_write32_mask(rtwdev, R_KIP_SYSCFG, MASKDWORD, 0x80000000);
++	rtw89_write_rf(rtwdev, path, RR_LUTWE, RR_LUTWE_LOK, 0x0);
++	rtw89_write_rf(rtwdev, path, RR_MOD, RR_MOD_MASK, RR_MOD_V_RX);
++	rtw89_write_rf(rtwdev, path, RR_RSV1, RR_RSV1_RST, 0x1);
++	_iqk_afebb_restore(rtwdev, phy, path);
++
++	rtw89_phy_write32_mask(rtwdev, R_RXIQC + (path << 8), MASKDWORD, rxiqc);
++	rtw89_phy_write32_mask(rtwdev, R_IQK_RES + (path << 8), MASKDWORD, iqk_res);
++	rtw89_write_rf(rtwdev, path, RR_MOD, RFREG_MASK, rf_mod);
++	_rfk_restore_bb_reg(rtwdev, bkup_bb);
++	_rfk_restore_rf_reg(rtwdev, bkup_rf, path);
++}
++
++/* The vendor driver runs TX gain-gap calibration only with an external FEM. */
++void rtw8852c_txgapk(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx,
++		     enum rtw89_chanctx_idx chanctx_idx)
++{
++	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, chanctx_idx);
++	u8 phy_map = rtw89_btc_phymap(rtwdev, phy_idx, 0, chanctx_idx);
++	u32 tx_en;
++	u8 path;
++
++	if (!rtw89_rfe_has_efem(rtwdev) || rtwdev->dbcc_en)
++		return;
++
++	rtw89_btc_ntfy_wl_rfk(rtwdev, phy_map, BTC_WRFKT_TXGAPK, BTC_WRFK_START);
++	rtw89_chip_stop_sch_tx(rtwdev, phy_idx, &tx_en, RTW89_SCH_TX_SEL_ALL);
++	_wait_rx_mode(rtwdev, RF_AB);
++
++	for (path = RF_PATH_A; path < RF_PATH_NUM_8852C; path++)
++		_txgapk_by_path(rtwdev, phy_idx, path, chan->band_type);
++
++	rtw89_chip_resume_sch_tx(rtwdev, phy_idx, tx_en);
++	rtw89_btc_ntfy_wl_rfk(rtwdev, phy_map, BTC_WRFKT_TXGAPK, BTC_WRFK_STOP);
++}
++
++void rtw8852c_txgapk_init(struct rtw89_dev *rtwdev)
++{
++	u8 path;
++
++	/* keep the TX gain tables under software control like the vendor */
++	for (path = RF_PATH_A; path < RF_PATH_NUM_8852C; path++)
++		rtw89_write_rf(rtwdev, path, RR_TXGA_V1, RR_TXGA_V1_HW_TBL, 0x0);
++}
++
+ #define RXDCK_VER_8852C 0xe
+ 
+ static void _rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.h b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.h
+index 306dd0a..2c8053b 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.h
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.h
+@@ -12,6 +12,9 @@ void rtw8852c_rck(struct rtw89_dev *rtwdev);
+ void rtw8852c_dack(struct rtw89_dev *rtwdev, enum rtw89_chanctx_idx chanctx_idx);
+ void rtw8852c_iqk(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx,
+ 		  enum rtw89_chanctx_idx chanctx_idx);
++void rtw8852c_txgapk(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx,
++		     enum rtw89_chanctx_idx chanctx_idx);
++void rtw8852c_txgapk_init(struct rtw89_dev *rtwdev);
+ void rtw8852c_rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx, bool is_afe);
+ void rtw8852c_rx_dck_track(struct rtw89_dev *rtwdev);
+ void rtw8852c_dpk_init(struct rtw89_dev *rtwdev);
