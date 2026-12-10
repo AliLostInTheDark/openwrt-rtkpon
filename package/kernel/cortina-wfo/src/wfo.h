@@ -479,9 +479,10 @@ static inline void wfo_sync_state(struct wfo_radio *r)
 				       READ_ONCE(r->rx_owned));
 }
 
+/* CPU0 takes the WFO event interrupt; CPU2 polls the LAN receive NAPI */
 static inline int wfo_work_cpu(void)
 {
-	return cpu_online(2) ? 2 : WORK_CPU_UNBOUND;
+	return cpu_online(0) ? 0 : WORK_CPU_UNBOUND;
 }
 
 static inline bool wfo_is_8852c(const struct wfo_radio *r)
