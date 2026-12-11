@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 11 Dec 2026 18:32:06 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: zero TSSI offsets when efuse is blank
+
+On boards that ship the RTL8852C or RTL8192XB with an unprogrammed
+efuse, every TSSI differential offset byte reads back as 0xff and is
+copied raw into the signed s8 arrays as -1. The vendor driver checks
+whether all TSSI efuse bytes are 0xff and treats a blank table as 0
+instead, matching __rtw8852cx_phycap_parsing_tssi().
+
+Zero tssi_cck, tssi_mcs and tssi_6g_mcs when no TSSI offset byte in the
+efuse is programmed (all 0xff), leaving calibrated boards untouched.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ .../net/wireless/realtek/rtw89/rtw8852c_common.c   | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+index 315db4c..cd3575f 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+@@ -1095,12 +1095,18 @@ static void rtw8852cx_efuse_parsing_tssi(struct rtw89_dev *rtwdev,
+ 	struct rtw89_tssi_info *tssi = &rtwdev->tssi;
+ 	struct rtw8852cx_tssi_offset *ofst[] = {&map->path_a_tssi, &map->path_b_tssi};
+ 	u8 *bw40_1s_tssi_6g_ofst[] = {map->bw40_1s_tssi_6g_a, map->bw40_1s_tssi_6g_b};
++	bool pg = false;
+ 	u8 i, j;
+ 
+ 	tssi->thermal[RF_PATH_A] = map->path_a_therm;
+ 	tssi->thermal[RF_PATH_B] = map->path_b_therm;
+ 
+ 	for (i = 0; i < RF_PATH_NUM_8852CX; i++) {
++		if (memchr_inv(ofst[i]->cck_tssi, 0xff, sizeof(ofst[i]->cck_tssi)) ||
++		    memchr_inv(ofst[i]->bw40_tssi, 0xff, sizeof(ofst[i]->bw40_tssi)) ||
++		    memchr_inv(ofst[i]->bw40_1s_tssi_5g, 0xff, sizeof(ofst[i]->bw40_1s_tssi_5g)) ||
++		    memchr_inv(bw40_1s_tssi_6g_ofst[i], 0xff, sizeof(tssi->tssi_6g_mcs[i])))
++			pg = true;
+ 		memcpy(tssi->tssi_cck[i], ofst[i]->cck_tssi,
+ 		       sizeof(ofst[i]->cck_tssi));
+ 
+@@ -1121,6 +1127,14 @@ static void rtw8852cx_efuse_parsing_tssi(struct rtw89_dev *rtwdev,
+ 				    "[TSSI][EFUSE] path=%d mcs[%d]=0x%x\n",
+ 				    i, j, tssi->tssi_mcs[i][j]);
+ 	}
++
++	if (!pg) {
++		memset(tssi->tssi_cck, 0, sizeof(tssi->tssi_cck));
++		memset(tssi->tssi_mcs, 0, sizeof(tssi->tssi_mcs));
++		memset(tssi->tssi_6g_mcs, 0, sizeof(tssi->tssi_6g_mcs));
++		rtw89_debug(rtwdev, RTW89_DBG_TSSI,
++			    "[TSSI][EFUSE] no PG, set all DE info to 0\n");
++	}
+ }
+ 
+ static void rtw8852cx_efuse_parsing_gain_offset(struct rtw89_dev *rtwdev,
+-- 
+2.43.0
+
