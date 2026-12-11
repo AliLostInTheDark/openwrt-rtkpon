@@ -27,15 +27,15 @@ define Package/rtw89-vsol-hg325ax30
 endef
 
 define Package/rtw89-vsol-hg325ax30/description
-  RTL8852CE: linux-firmware's rtw8852c_fw-2.bin with its BB, BB gain and
-  RF tables replaced by those of RFE type 54 plus the board's RTK66587_BPF
-  front-end module overlay, and the TX power tables of RFE type 54
-  appended as rtw89 firmware elements. linux-firmware's gain table has no
-  RFE type 54 entry and its BB table is older than the board's.
-  RTL8192XB: Realtek's firmware with the BB, RF, NCTL, TX power and TX
-  shape tables of RFE type 54 (RTK66287 front-end module) appended, as
-  linux-firmware has no RTL8192XB firmware. All tables are the vendor
-  parameter files of the board's stock firmware.
+  RTL8852CE: rtw8852c_fw-2.bin using the board's stock AP normal firmware
+  image (0.27.112.1) for cv=1 (supporting F2P TXBF sounding), with its BB,
+  BB gain and RF tables replaced by those of RFE type 54 plus the board's
+  RTK66587_BPF front-end module overlay, and TX power tables appended as
+  rtw89 firmware elements.
+  RTL8192XB: rtw8192xb_fw-2.bin using the board's stock AP normal firmware
+  images (0.27.112.0) with the BB, RF, NCTL, TX power and TX shape tables
+  of RFE type 54 (RTK66287 front-end module) appended. All AP firmware and
+  table parameter files come from the board's stock firmware.
 endef
 
 define Build/Prepare
@@ -62,6 +62,7 @@ define Build/Compile
 	python3 ./files/rtw89-elements.py -r 54 \
 		-f $(PKG_BUILD_DIR)/rtw89/rtw8852c_fw-2.bin \
 		-o $(PKG_BUILD_DIR)/rtw8852c_fw-2.bin \
+		--ap-fw 1:./files/rtl8852ce/rtw8852c_u2_ap.bin \
 		--bb ./files/rtl8852ce/RFE54/PHY_REG.txt \
 		--bb ./files/rtl8852ce/RFE54/RTK66587_BPF/PHY_REG.txt \
 		--gain ./files/rtl8852ce/RFE54/PHY_REG_GAIN.txt \
@@ -76,7 +77,7 @@ define Build/Compile
 	$(call Build/Elements,$(STAGING_DIR)/lib/firmware/rtw89/rtw8192xb_fw.bin, \
 		$(PKG_BUILD_DIR)/rtw8192xb_fw-2.bin, \
 		./files/rtl8192xbe/RFE54,./files/rtl8192xbe/RFE54/RTK66287, \
-		--nctl ./files/rtl8192xbe/NCTL.txt --tx-shape)
+		--ap-fw 0:./files/rtl8192xbe/rtw8192xb_u1_ap.bin --ap-fw 1:./files/rtl8192xbe/rtw8192xb_u2_ap.bin --nctl ./files/rtl8192xbe/NCTL.txt --tx-shape)
 endef
 
 define Package/rtw89-vsol-hg325ax30/install
