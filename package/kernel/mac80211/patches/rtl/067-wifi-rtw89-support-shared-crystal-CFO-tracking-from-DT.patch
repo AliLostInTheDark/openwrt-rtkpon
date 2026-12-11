@@ -1,0 +1,75 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 11 Dec 2026 18:33:31 +0530
+Subject: [PATCH] wifi: rtw89: support shared-crystal CFO tracking from DT
+
+Dual-radio boards can wire both chips (such as an RTL8852CE and an
+RTL8192XBE) to a single shared crystal. Retuning the crystal load
+capacitors during dynamic CFO tracking then pulls the reference clock
+for the other radio; the vendor halbb CFO tracker leaves the crystal
+cap fixed when share_xtal is set and relies on digital CFO compensation
+alone.
+
+Add a "realtek,share-xtal" boolean DT property that keeps
+crystal_cap at its initial value in rtw89_phy_cfo_crystal_cap_adjust()
+and rtw89_phy_cfo_reset() while still running digital CFO
+compensation.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c | 2 ++
+ drivers/net/wireless/realtek/rtw89/core.h | 1 +
+ drivers/net/wireless/realtek/rtw89/phy.c  | 5 ++++-
+ 3 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index ff99328..c0d4b4e 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -7346,6 +7346,8 @@ static int rtw89_chip_efuse_dt_override(struct rtw89_dev *rtwdev)
+ 		efuse->rfe_type = val;
+ 	if (!of_property_read_u32(np, "realtek,xtal-cap", &val) && val <= U8_MAX)
+ 		efuse->xtal_cap = val;
++	rtwdev->cfo_tracking.share_xtal =
++		of_property_read_bool(np, "realtek,share-xtal");
+ 
+ 	return 0;
+ }
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 63694ff..b320617 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -5798,6 +5798,7 @@ struct rtw89_cfo_tracking_info {
+ 	enum rtw89_phy_cfo_ul_ofdma_acc_mode cfo_ul_ofdma_acc_mode;
+ 	u8 phy_cfo_trk_cnt;
+ 	bool is_adjust;
++	bool share_xtal;
+ 	enum rtw89_multi_cfo_mode rtw89_multi_cfo_mode;
+ 	bool apply_compensation;
+ 	u8 crystal_cap;
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index e8a33e4..1037880 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -5048,7 +5048,7 @@ static void rtw89_phy_cfo_reset(struct rtw89_dev *rtwdev)
+ 
+ 	cfo->def_x_cap = cfo->crystal_cap_default & B_AX_XTAL_SC_MASK;
+ 	cfo->is_adjust = false;
+-	if (cfo->crystal_cap == cfo->def_x_cap)
++	if (cfo->share_xtal || cfo->crystal_cap == cfo->def_x_cap)
+ 		return;
+ 	cap = cfo->crystal_cap;
+ 	cap += (cap > cfo->def_x_cap ? -1 : 1);
+@@ -5144,6 +5144,9 @@ static void rtw89_phy_cfo_crystal_cap_adjust(struct rtw89_dev *rtwdev,
+ 	s32 cfo_abs = abs(curr_cfo);
+ 	int sign;
+ 
++	if (cfo->share_xtal)
++		return;
++
+ 	if (curr_cfo == 0) {
+ 		rtw89_debug(rtwdev, RTW89_DBG_CFO, "curr_cfo=0\n");
+ 		return;
+-- 
+2.43.0
+
