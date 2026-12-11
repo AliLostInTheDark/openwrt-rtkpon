@@ -7,14 +7,13 @@
 #
 # usage: rtw89-elements.py -o OUT -f FW -r RFE [--bb F]... [--gain F]...
 #        [--radio-a F]... [--radio-b F]... [--nctl F] [--byrate F] [--lmt F]
-#        [--lmt-ru F] [--trk F] [--bb-ovl F] [--gain-ovl F]
-#        [--radio-a-ovl F] [--radio-b-ovl F]
+#        [--lmt-ru F] [--trk F]
 #
 # Register tables given more than once are concatenated in order, which
 # matches the vendor driver applying a front-end module overlay on top of
-# the generic RFE tables. The --*-ovl options do the same for a table that
-# FW already carries: the overlay is appended to that element in place, as
-# rtw89 uses the first element of each table and ignores later ones.
+# the generic RFE tables. rtw89 uses the first element of each table and
+# ignores later ones, so a register table FW already carries is dropped
+# before the new one is appended.
 
 import argparse
 import re
@@ -95,8 +94,8 @@ def reg_element(elm_id, files, idx=0):
     return element(elm_id, struct.pack('<B7x', idx), regs)
 
 
-def apply_overlays(fw, ovl):
-    """Append overlay registers to the matching register elements of fw."""
+def drop_elements(fw, ids):
+    """Return fw without its elements whose id is in ids."""
     if len(fw) < 32:
         raise SystemExit('firmware image too short for multi-fw header')
     nr = fw[1]
@@ -115,15 +114,10 @@ def apply_overlays(fw, ovl):
         elm_id, size = struct.unpack_from('<II', fw, off)
         if off + 32 + size > len(fw):
             raise SystemExit('truncated firmware element %d' % elm_id)
-        e = bytearray(fw[off:off + 32 + size])
-        if elm_id in ovl:
-            e += read_regs(ovl.pop(elm_id), elm_id == ELM_BB_GAIN)
-            struct.pack_into('<I', e, 4, len(e) - 32)
-        out += b'\0' * (-len(out) % ELEMENT_ALIGN) + e
+        if elm_id not in ids:
+            out += b'\0' * (-len(out) % ELEMENT_ALIGN) + fw[off:off + 32 + size]
         off += 32 + size
         off += -off % ELEMENT_ALIGN
-    if ovl:
-        raise SystemExit('no element for overlay %s' % list(ovl))
     return out
 
 
@@ -321,8 +315,6 @@ def main():
     for a in ('nctl', 'byrate', 'lmt', 'lmt-ru', 'trk'):
         p.add_argument('--' + a)
     p.add_argument('--tx-shape', action='store_true')
-    for a in ('bb-ovl', 'gain-ovl', 'radio-a-ovl', 'radio-b-ovl'):
-        p.add_argument('--' + a, action='append', default=[])
     a = p.parse_args()
 
     elms = []
@@ -349,12 +341,10 @@ def main():
 
     with open(a.f, 'rb') as fp:
         fw = fp.read()
-    ovl = {k: v for k, v in ((ELM_BB_REG, a.bb_ovl),
-                             (ELM_BB_GAIN, a.gain_ovl),
-                             (ELM_RADIO_A, a.radio_a_ovl),
-                             (ELM_RADIO_B, a.radio_b_ovl)) if v}
-    if ovl:
-        fw = apply_overlays(fw, ovl)
+    fw = drop_elements(fw, {k for k, v in ((ELM_BB_REG, a.bb),
+                                           (ELM_BB_GAIN, a.gain),
+                                           (ELM_RADIO_A, a.radio_a),
+                                           (ELM_RADIO_B, a.radio_b)) if v})
     fw += b'\0' * (-len(fw) % ELEMENT_ALIGN)
     for e in elms:
         fw += e + b'\0' * (-len(e) % ELEMENT_ALIGN)
