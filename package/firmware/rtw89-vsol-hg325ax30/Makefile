@@ -27,10 +27,11 @@ define Package/rtw89-vsol-hg325ax30
 endef
 
 define Package/rtw89-vsol-hg325ax30/description
-  RTL8852CE: linux-firmware's rtw8852c_fw-2.bin, whose BB and RF tables
-  already cover RFE type 54, with the board's RTK66587_BPF front-end module
-  overlay added to those tables and the TX power tables of RFE type 54
-  appended as rtw89 firmware elements.
+  RTL8852CE: linux-firmware's rtw8852c_fw-2.bin with its BB, BB gain and
+  RF tables replaced by those of RFE type 54 plus the board's RTK66587_BPF
+  front-end module overlay, and the TX power tables of RFE type 54
+  appended as rtw89 firmware elements. linux-firmware's gain table has no
+  RFE type 54 entry and its BB table is older than the board's.
   RTL8192XB: Realtek's firmware with the BB, RF, NCTL, TX power and TX
   shape tables of RFE type 54 (RTK66287 front-end module) appended, as
   linux-firmware has no RTL8192XB firmware. All tables are the vendor
@@ -61,10 +62,14 @@ define Build/Compile
 	python3 ./files/rtw89-elements.py -r 54 \
 		-f $(PKG_BUILD_DIR)/rtw89/rtw8852c_fw-2.bin \
 		-o $(PKG_BUILD_DIR)/rtw8852c_fw-2.bin \
-		--bb-ovl ./files/rtl8852ce/RFE54/RTK66587_BPF/PHY_REG.txt \
-		--gain-ovl ./files/rtl8852ce/RFE54/RTK66587_BPF/PHY_REG_GAIN.txt \
-		--radio-a-ovl ./files/rtl8852ce/RFE54/RTK66587_BPF/RadioA.txt \
-		--radio-b-ovl ./files/rtl8852ce/RFE54/RTK66587_BPF/RadioB.txt \
+		--bb ./files/rtl8852ce/RFE54/PHY_REG.txt \
+		--bb ./files/rtl8852ce/RFE54/RTK66587_BPF/PHY_REG.txt \
+		--gain ./files/rtl8852ce/RFE54/PHY_REG_GAIN.txt \
+		--gain ./files/rtl8852ce/RFE54/RTK66587_BPF/PHY_REG_GAIN.txt \
+		--radio-a ./files/rtl8852ce/RFE54/RadioA.txt \
+		--radio-a ./files/rtl8852ce/RFE54/RTK66587_BPF/RadioA.txt \
+		--radio-b ./files/rtl8852ce/RFE54/RadioB.txt \
+		--radio-b ./files/rtl8852ce/RFE54/RTK66587_BPF/RadioB.txt \
 		--byrate ./files/rtl8852ce/RFE54/TXPWR_ByRate.txt \
 		--lmt ./files/rtl8852ce/RFE54/TXPWR_LMT.txt \
 		--lmt-ru ./files/rtl8852ce/RFE54/TXPWR_LMT_RU.txt
