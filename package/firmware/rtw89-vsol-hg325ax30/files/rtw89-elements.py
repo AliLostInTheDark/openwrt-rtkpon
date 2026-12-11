@@ -5,9 +5,9 @@
 # TXPWR_LMT.txt, ...) into rtw89 firmware elements and append them to an
 # rtw89 firmware file.
 #
-# usage: rtw89-elements.py -o OUT -f FW -r RFE [--bb F]... [--gain F]...
-#        [--radio-a F]... [--radio-b F]... [--nctl F] [--byrate F] [--lmt F]
-#        [--lmt-ru F] [--trk F]
+# usage: rtw89-elements.py -o OUT -f FW -r RFE [--ap-fw CV:PATH]... [--bb F]...
+#        [--gain F]... [--radio-a F]... [--radio-b F]... [--nctl F] [--byrate F]
+#        [--lmt F] [--lmt-ru F] [--trk F]
 #
 # Register tables given more than once are concatenated in order, which
 # matches the vendor driver applying a front-end module overlay on top of
@@ -118,6 +118,52 @@ def drop_elements(fw, ids):
             out += b'\0' * (-len(out) % ELEMENT_ALIGN) + fw[off:off + 32 + size]
         off += 32 + size
         off += -off % ELEMENT_ALIGN
+    return out
+
+
+def replace_ap_fw(fw, ap_fws):
+    """Replace type=1 (normal) MFW entries by cv and keep any trailing elements."""
+    if not ap_fws:
+        return fw
+    if len(fw) < 32 or fw[0] != 0xff:
+        raise SystemExit('firmware image is not in multi-fw format')
+    nr = fw[1]
+    hdr_end = 16 + nr * 16
+    if nr == 0 or hdr_end > len(fw):
+        raise SystemExit('invalid multi-fw header')
+
+    recs = [list(struct.unpack_from('<BBBBIII', fw, 16 + i * 16))
+            for i in range(nr)]
+    mfw_end = recs[-1][4] + recs[-1][5]
+    elem_off = mfw_end + (-mfw_end % ELEMENT_ALIGN)
+    elements = fw[elem_off:]
+
+    blobs = [fw[r[4]:r[4] + r[5]] for r in recs]
+    hdr = bytearray(fw[:hdr_end])
+    for cv, path in ap_fws:
+        with open(path, 'rb') as fp:
+            ap_blob = fp.read()
+        matched = False
+        for i, r in enumerate(recs):
+            if r[0] == cv and r[1] == 1 and r[2] == 0:
+                blobs[i] = ap_blob
+                matched = True
+        if not matched:
+            raise SystemExit('no normal MFW entry for cv=%d' % cv)
+        # Early feature recognition reads mfw_hdr->ver before rtw89_fw_recognize
+        hdr[4:8] = ap_blob[4:8]
+
+    body = bytearray()
+    for i, (r, blob) in enumerate(zip(recs, blobs)):
+        body += b'\0' * (-len(body) % 8)
+        shift = hdr_end + len(body)
+        body += blob
+        struct.pack_into('<BBBBIII', hdr, 16 + i * 16,
+                         r[0], r[1], r[2], r[3], shift, len(blob), r[6])
+
+    out = bytes(hdr) + bytes(body)
+    if elements:
+        out += b'\0' * (-len(out) % ELEMENT_ALIGN) + elements
     return out
 
 
@@ -310,12 +356,17 @@ def main():
     p.add_argument('-o', required=True)
     p.add_argument('-f', required=True)
     p.add_argument('-r', type=int, required=True)
-    for a in ('bb', 'gain', 'radio-a', 'radio-b'):
+    for a in ('ap-fw', 'bb', 'gain', 'radio-a', 'radio-b'):
         p.add_argument('--' + a, action='append', default=[])
     for a in ('nctl', 'byrate', 'lmt', 'lmt-ru', 'trk'):
         p.add_argument('--' + a)
     p.add_argument('--tx-shape', action='store_true')
     a = p.parse_args()
+
+    ap_fws = []
+    for spec in a.ap_fw:
+        cv_str, path = spec.split(':', 1)
+        ap_fws.append((int(cv_str), path))
 
     elms = []
     if a.bb:
@@ -341,6 +392,7 @@ def main():
 
     with open(a.f, 'rb') as fp:
         fw = fp.read()
+    fw = replace_ap_fw(fw, ap_fws)
     fw = drop_elements(fw, {k for k, v in ((ELM_BB_REG, a.bb),
                                            (ELM_BB_GAIN, a.gain),
                                            (ELM_RADIO_A, a.radio_a),
