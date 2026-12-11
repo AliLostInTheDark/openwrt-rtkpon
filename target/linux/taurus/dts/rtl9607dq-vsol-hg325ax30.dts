@@ -363,6 +363,7 @@
 			realtek,led-gpio8;
 			realtek,rfe-type = <54>;
 			realtek,xtal-cap = <63>;
+			realtek,share-xtal;
 		};
 	};
 };
@@ -387,6 +388,7 @@
 			nvmem-cell-names = "mac-address";
 			realtek,rfe-type = <54>;
 			realtek,xtal-cap = <63>;
+			realtek,share-xtal;
 		};
 	};
 };
