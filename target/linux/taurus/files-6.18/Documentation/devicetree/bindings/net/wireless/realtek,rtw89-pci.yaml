@@ -45,6 +45,13 @@ properties:
     maximum: 127
     description: Crystal load capacitor trim of the board.
 
+  realtek,share-xtal:
+    type: boolean
+    description:
+      The radio shares its crystal with another device on the board; keep
+      the crystal load capacitor fixed after init and use digital CFO
+      compensation only.
+
   realtek,led-gpio8:
     type: boolean
     description: Drive the board Wi-Fi LED from the radio's GPIO8 pin.
