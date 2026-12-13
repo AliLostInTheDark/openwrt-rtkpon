@@ -56,7 +56,7 @@ has been run on this board yet.
 | --- | --- |
 | Multicast | Tables stored; the stream arrives doubled on Jio, cause unproven |
 | FEC, BIP and alarm reporting to the OLT | Not confirmed from the OLT side |
-| OLT queue scheduling and policing | Partly handled, not confirmed; see [HARDWARE-QOS-IMPLEMENTATION.md](HARDWARE-QOS-IMPLEMENTATION.md) |
+| OLT queue scheduling and policing | Partly handled, not confirmed |
 
 ### Not implemented
 
@@ -153,7 +153,6 @@ ONU-created entities. Stock values are from a live V1.2.0 unit.
 | OMCI capture | Log download page | On-demand trace |
 | Provisioned services | Basic OMCI page | Full LuCI MIB views, with OLT-written objects marked |
 | Bug report | - | One file, identifiers masked |
-| Fault codes | - | Documented in [DIAG-CODES.md](DIAG-CODES.md) |
 | Reconnect log | - | One line saying what the OLT did |
 
 ### In stock only
@@ -615,7 +614,7 @@ logread | grep 'OLT after'
 `requested=1` alone doesn't mean the offload is active. `active=1 error=0` means
 the tables are programmed. Port counters and CPU load during traffic prove the
 hardware carried it. Reports mask serials and passwords, but check them before
-sharing. Error codes are in [DIAG-CODES.md](DIAG-CODES.md).
+sharing.
 
 ## Building
 
@@ -634,17 +633,6 @@ make -j"$(nproc)"
 The images are in `bin/targets/realtek-luna/taroko/`. The first build also
 builds the MIPS RLX toolchain (GCC with `-mfix-rlx`). Save any existing `.config` first. Don't publish factory backups, logs with serials
 or images built with private settings in `files/`.
-
-## More documents
-
-| Topic | Document |
-| --- | --- |
-| Bring-up history and line results | [PON-BRINGUP-LOG.md](PON-BRINGUP-LOG.md) |
-| OMCI provider and limits | [OMCID-RTL9601D.md](OMCID-RTL9601D.md) |
-| LAN/PON offload and VLANs | [L2-OFFLOAD.md](L2-OFFLOAD.md) |
-| Stock behaviour and open items | [STOCK-PORT-AUDIT.md](STOCK-PORT-AUDIT.md), [STOCK-GPON-REFERENCE.md](STOCK-GPON-REFERENCE.md) |
-| Optics | [GN25L95-IMPLEMENTATION.md](GN25L95-IMPLEMENTATION.md) |
-| Bootloader and chainload U-Boot experiments | [BOOTLOADER-AUDIT.md](BOOTLOADER-AUDIT.md), [UBOOT-RECOVERY-TESTS.md](UBOOT-RECOVERY-TESTS.md) |
 
 ## Credits and license
 
