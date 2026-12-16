@@ -37,6 +37,7 @@
 #define WFO_TRAFFIC_BIDIR		3
 #define WFO_AMSDU_MAX_SUBFRAMES		9
 #define WFO_SLOTS			2
+#define WFO_CORES			2
 
 /* TX ring occupancy thresholds for mac80211 queue stop/wake */
 #define WFO_TX_STOP			(WFO_TX_ENTRIES - 32)
@@ -74,6 +75,37 @@
 /* Host-only marker in wfo_peer.rate: the cached rate word is valid */
 #define WFO_PEER_RATE_VALID		BIT(31)
 
+typedef void (*wfo_engine_fault_cb)(void *ctx);
+
+struct wfo_engine;
+struct wfo_radio;
+
+/*
+ * Private state of the offload block: the two packet engines, the soft interrupt lines they
+ * raise and the radios attached to them. Bound to the "cortina,taurus-wfo"
+ * node, which also supplies the DMA pool.
+ */
+struct wfo_block {
+	struct cortina_wfo pub;
+
+	/* Lock order: lifecycle, sysfs, lock, fault_lock */
+	struct mutex lifecycle;	/* engine creation, boot, attach, teardown */
+	struct mutex lock;	/* engine state and fault callbacks */
+	spinlock_t fault_lock;	/* engines table seen by the fault interrupt */
+	struct wfo_engine *engines[WFO_CORES];
+	u32 fault_addr;
+
+	struct mutex irq_lock;	/* soft interrupt setup and radio slots */
+	void __iomem *soft;
+	unsigned int event_irq;
+	unsigned int fault_irq;
+	struct wfo_radio *irq_radios[WFO_SLOTS];
+	u64 event_irqs;
+	u64 fault_irqs;
+};
+
+#define to_wfo_block(p)	container_of(p, struct wfo_block, pub)
+
 struct wfo_engine_stats {
 	bool configured;
 	bool running;
@@ -84,10 +116,13 @@ struct wfo_engine_stats {
 	u32 window_cycles;
 	u32 busy_cycles;
 	u32 util_permille;
+	u32 fault_count;
+	u32 recovery_count;
 };
 
 /* One radio's context on one packet engine */
 struct wfo_pe_ctx {
+	struct wfo_block *wfo;
 	struct device *dev;		/* engine platform device, owns DMA */
 	void *memory;
 	dma_addr_t dma;
@@ -95,6 +130,8 @@ struct wfo_pe_ctx {
 	unsigned int core;
 	unsigned int slot;
 	bool attached;
+	wfo_engine_fault_cb fault_cb;
+	void *fault_ctx;
 };
 
 struct wfo_tx_map {
@@ -121,7 +158,6 @@ struct wfo_tx_slot {
 struct wfo_rx_buf {
 	u8 *data;
 	dma_addr_t dma;
-	struct sk_buff *skb;
 };
 
 struct wfo_ul_seen {
@@ -142,8 +178,11 @@ struct wfo_traffic_peer {
 	u64 sample_ns;
 	u32 tx_seen;
 	u32 rx_seen;
+	u32 ni_tx_bytes_seen;
+	u32 ni_tx_pkts_seen;
 	u32 tx_kbits;
 	u32 rx_kbits;
+	u32 rx_cost;
 	u32 smooth_tx;
 	u32 smooth_rx;
 	u16 rate;
@@ -169,8 +208,10 @@ struct wfo_peer {
 	bool is_sta;
 	bool qos;
 	bool client;		/* we are the station, the peer is the AP */
+	bool use_4addr;		/* 4-address WDS/STA frame format */
 	bool asleep;
 	bool authorized;
+	bool ap_isolate;
 	bool preload;
 	bool short_wd;
 	bool has_key;
@@ -204,6 +245,7 @@ struct wfo_peer {
 	u8 ul_trigger_tids;
 	u16 ul_pending_tids;
 	struct wfo_ul_seen ul_seen[WFO_UL_TIDS];
+	u64 ul_inval_ns[WFO_UL_TIDS];
 
 	struct wfo_bfee bfee;
 	struct wfo_traffic_peer traffic;
@@ -211,6 +253,7 @@ struct wfo_peer {
 
 struct wfo_vif {
 	bool valid;
+	bool ap_isolate;
 	enum cortina_wfo_iftype iftype;
 	u8 mac_id;
 	u8 addr[ETH_ALEN];
@@ -275,6 +318,7 @@ struct wfo_rx {
 	u32 command;
 	bool pool_ready;
 	struct wfo_rx_buf *bufs;
+	unsigned int nbufs;
 	u32 *addresses;
 	dma_addr_t addresses_dma;
 	u8 *rxbd;
@@ -304,6 +348,8 @@ struct wfo_uplink {
 	dma_addr_t states_dma;
 	u32 default_wifi_id;
 	u32 forwarded_seen;
+	u32 inval_eps;
+	u32 inval_hist[5];
 	bool armed;
 };
 
@@ -341,6 +387,7 @@ struct wfo_traffic {
 };
 
 struct wfo_radio {
+	struct wfo_block *wfo;
 	struct device *host_dma_dev;	/* PCIe device, maps TX skbs */
 	struct device *dma_dev;		/* PE1 device, owns rings and buffers */
 	const struct cortina_wfo_host_ops *host_ops;
@@ -360,6 +407,7 @@ struct wfo_radio {
 	wait_queue_head_t wait;
 	struct delayed_work work;	/* RX drain */
 	struct work_struct ps_work;
+	struct work_struct recovery_work;
 
 	struct wfo_tx tx;
 	struct wfo_rx rx;
@@ -404,44 +452,37 @@ static inline void wfo_w8_clr(struct wfo_radio *r, u32 reg, u8 bits)
 
 static inline void wfo_w32_set(struct wfo_radio *r, u32 reg, u32 bits)
 {
-	r->host_ops->write32_set(r->host_ctx, reg, bits);
+	wfo_w32(r, reg, wfo_r32(r, reg) | bits);
 }
 
 static inline void wfo_w32_clr(struct wfo_radio *r, u32 reg, u32 bits)
 {
-	r->host_ops->write32_clr(r->host_ctx, reg, bits);
+	wfo_w32(r, reg, wfo_r32(r, reg) & ~bits);
 }
 
+/* Write val into the field selected by mask */
 static inline void wfo_w32_mask(struct wfo_radio *r, u32 reg, u32 mask, u32 val)
 {
-	r->host_ops->write32_mask(r->host_ctx, reg, mask, val);
+	u32 orig = wfo_r32(r, reg);
+
+	wfo_w32(r, reg, (orig & ~mask) | ((val << __ffs(mask)) & mask));
 }
 
-/* PE context memory: mailbox words and table pointers */
-static inline u32 *wfo_mb(struct wfo_pe_ctx *ctx)
+/* PE context memory: mailbox and table pointers */
+static inline struct wfo_tx_mbox *wfo_tx_mbox(struct wfo_radio *r)
 {
-	return ctx->memory + WFO_MBOX_OFFSET;
+	return r->pe1.memory + WFO_MBOX_OFFSET;
 }
 
-static inline u32 wfo_pe1_rd(struct wfo_radio *r, unsigned int word)
+static inline struct wfo_rx_mbox *wfo_rx_mbox(struct wfo_radio *r)
 {
-	return READ_ONCE(wfo_mb(&r->pe1)[word]);
+	return r->pe0.memory + WFO_MBOX_OFFSET;
 }
 
-static inline void wfo_pe1_wr(struct wfo_radio *r, unsigned int word, u32 val)
-{
-	WRITE_ONCE(wfo_mb(&r->pe1)[word], val);
-}
-
-static inline u32 wfo_pe0_rd(struct wfo_radio *r, unsigned int word)
-{
-	return READ_ONCE(wfo_mb(&r->pe0)[word]);
-}
-
-static inline void wfo_pe0_wr(struct wfo_radio *r, unsigned int word, u32 val)
-{
-	WRITE_ONCE(wfo_mb(&r->pe0)[word], val);
-}
+#define wfo_pe1_rd(r, field)		READ_ONCE(wfo_tx_mbox(r)->field)
+#define wfo_pe1_wr(r, field, val)	WRITE_ONCE(wfo_tx_mbox(r)->field, val)
+#define wfo_pe0_rd(r, field)		READ_ONCE(wfo_rx_mbox(r)->field)
+#define wfo_pe0_wr(r, field, val)	WRITE_ONCE(wfo_rx_mbox(r)->field, val)
 
 static inline void *wfo_pe1_tbl(struct wfo_radio *r, u32 offset)
 {
@@ -502,24 +543,30 @@ static inline bool wfo_is_8852c(const struct wfo_radio *r)
 }
 
 extern const u8 wfo_tid_to_ac[WFO_TIDS];
-extern bool wfo_pe_enable;
+
+/* PE1 queueing policy */
+#define WFO_PS_QUEUE_LIMIT		512	/* NI frames queued per sleeping peer */
+#define WFO_NI_BURST			64	/* consecutive NI MPDUs per peer and TID */
+#define WFO_AIRTIME_QUANTUM_NS		2000000	/* airtime deficit quantum */
+#define WFO_AMSDU_TIMEOUT_US		300	/* A-MSDU aggregation flush timeout */
+#define WFO_AMSDU_MIN_PKT		1	/* MSDUs queued before an early flush */
 
 /* wfo_engine.c */
-int wfo_engine_ctx_alloc(struct wfo_pe_ctx *ctx, unsigned int slot,
-			 unsigned int core, size_t bytes);
+int wfo_engine_ctx_alloc(struct wfo_block *wfo, struct wfo_pe_ctx *ctx,
+			 unsigned int slot, unsigned int core, size_t bytes);
 void wfo_engine_ctx_free(struct wfo_pe_ctx *ctx);
 int wfo_engine_ctx_start(struct wfo_pe_ctx *ctx);
 int wfo_engine_ctx_stop(struct wfo_pe_ctx *ctx);
-void wfo_engine_fault_notify(u32 address);
-void wfo_engine_report_faults(void);
-int wfo_engine_stats(unsigned int core, struct wfo_engine_stats *st);
+void wfo_engine_fault_notify(struct wfo_block *wfo, u32 address);
+void wfo_engine_report_faults(struct wfo_block *wfo);
+void wfo_engine_note_recovery(struct wfo_block *wfo, unsigned int core);
+int wfo_engine_stats(struct wfo_block *wfo, unsigned int core,
+		     struct wfo_engine_stats *st);
 
 /* wfo_irq.c */
 int wfo_irq_register(struct wfo_radio *r);
 void wfo_irq_unregister(struct wfo_radio *r);
 void wfo_kick(struct wfo_radio *r);
-u64 wfo_irq_event_count(void);
-u64 wfo_irq_fault_count(void);
 
 /* wfo_dma.c */
 void wfo_dma_pause(struct wfo_radio *r);
@@ -534,6 +581,7 @@ int wfo_ni_get(struct wfo_radio *r);
 void wfo_ni_put(struct wfo_radio *r);
 void wfo_ni_prepare(struct wfo_radio *r);
 void wfo_ni_release(struct wfo_radio *r);
+void wfo_ni_sync_tuning(struct wfo_radio *r);
 u32 wfo_ni_wifi_id(struct wfo_radio *r, struct net_device *netdev);
 void wfo_ni_route(struct wfo_radio *r, unsigned int macid, bool add);
 struct wfo_vif *wfo_vif_upsert(struct wfo_radio *r,
@@ -600,6 +648,9 @@ void wfo_rate_report(void *wfo_ctx, u8 macid, u16 hw_rate, bool is_eht,
 void wfo_ba_session(void *wfo_ctx, u8 macid, enum cortina_wfo_ba_action action,
 		    u16 tid, u16 buf_size);
 int wfo_peer_ssn(void *wfo_ctx, u8 macid, u16 tid);
+u32 wfo_peer_tx_kbits(void *wfo_ctx, u8 macid);
+u32 wfo_peer_rx_kbits(void *wfo_ctx, u8 macid);
+void wfo_peer_rx_cost(void *wfo_ctx, u8 macid, u32 cost);
 bool wfo_can_aggregate_in_amsdu(void *wfo_ctx, u8 macid, u8 subframes,
 				u8 segments, u16 total_len, u8 tid,
 				bool has_tx_flags, bool is_ap_vif,
@@ -610,6 +661,7 @@ void wfo_sta_add(void *wfo_ctx, const struct cortina_wfo_sta_caps *caps);
 void wfo_sta_remove(void *wfo_ctx, u8 macid);
 void wfo_sta_assoc(void *wfo_ctx, const struct cortina_wfo_sta_caps *caps,
 		   bool associated);
+void wfo_sta_set_4addr(void *wfo_ctx, u8 macid, bool enabled);
 void wfo_sta_notify(void *wfo_ctx, u8 macid, bool asleep);
 bool wfo_release_buffered_frames(void *wfo_ctx, u8 macid, u16 tids,
 				 int num_frames, bool is_uapsd, bool more_data);

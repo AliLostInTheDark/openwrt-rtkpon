@@ -9,13 +9,13 @@
 
 #include "wfo.h"
 
-#define WFO_RX_RING_MASK		(WFO_RX_ENTRIES - 1)
+#define WFO_RX_RING_MASK		(WFO_ARM_ENTRIES - 1)
+#define WFO_RX_WORK_MASK		(WFO_RX_WORK_ENTRIES - 1)
 /* Info word plus a short RX WD */
 #define WFO_RX_MIN_BYTES		20
-#define WFO_RX_FWD_BUDGET		WFO_RX_ENTRIES
+#define WFO_RX_FWD_BUDGET		WFO_RPQ_FWD_ENTRIES
 #define WFO_RX_WORK_BUDGET		64
 #define WFO_RX_DRAIN_TRIES		8
-#define WFO_RX_REORDER_WORDS		(WFO_REORDER_ABORT + 1)
 #define WFO_RX_REORDER_SEARCH_BYTES	12
 #define WFO_RX_SHORT_WD_BYTES		16
 #define WFO_RX_LONG_WD_BYTES		32
@@ -42,47 +42,55 @@ static bool wfo_rx_info_valid(u32 info, unsigned int max)
 	       written <= max && written >= WFO_RX_MIN_BYTES;
 }
 
-static void wfo_rx_seed_pool(struct wfo_radio *r, const bool *mapped)
+static void wfo_rx_seed_pool(struct wfo_radio *r, const unsigned long *mapped)
 {
 	u32 *idle_ids = wfo_pe0_tbl(r, WFO_RX_IDLE_IDS);
 	unsigned int i, idle = 0;
 
 	memset(wfo_pe0_tbl(r, WFO_RX_NI_TAIL), 0, WFO_RX_NI_TAILS * 8);
-	for (i = 0; i < WFO_RX_BUFFERS; i++)
-		if (!mapped[i])
+	for (i = 0; i < r->rx.nbufs; i++)
+		if (!test_bit(i, mapped))
 			idle_ids[idle++] = i;
-	wfo_pe0_wr(r, WFO_RXM_IDLE_COUNT, idle);
+	wfo_pe0_wr(r, idle_count, idle);
 	r->rx.pool_ready = true;
 }
 
 static void wfo_rx_reset_pe0(struct wfo_radio *r)
 {
-	u32 *mb = wfo_mb(&r->pe0);
+	struct wfo_rx_mbox *mb = wfo_rx_mbox(r);
 	unsigned int i;
 
 	memset(wfo_pe0_tbl(r, WFO_RX_WORK_STATUS), 0,
 	       WFO_RX_WORK_STATUS_BYTES);
+	memset(wfo_pe0_tbl(r, WFO_RX_ARM_RING), 0, WFO_ARM_ENTRIES * 4);
 	memset(wfo_pe0_tbl(r, WFO_RX_REORDER_SEARCH), 0,
 	       WFO_RX_REORDER_SEARCH_BYTES);
-	memset(&mb[WFO_RXM_REORDER], 0, WFO_RX_REORDER_WORDS * 4);
-	memset(&mb[WFO_RXM_REJECT], 0, WFO_RXM_REJECT_COUNT * 4);
-	for (i = WFO_RXM_WORK_WRITE; i <= WFO_RXM_WORK_READ; i++)
-		wfo_pe0_wr(r, i, 0);
+	memset(mb->reorder, 0, sizeof(mb->reorder));
+	memset(mb->reject, 0, sizeof(mb->reject));
+	wfo_pe0_wr(r, work_write, 0);
+	wfo_pe0_wr(r, work_process, 0);
+	wfo_pe0_wr(r, work_read, 0);
+	wfo_pe0_wr(r, stall_idle, 0);
+	wfo_pe0_wr(r, stall_work, 0);
+	wfo_pe0_wr(r, stall_arm, 0);
+	wfo_pe0_wr(r, ooo_cur, 0);
+	wfo_pe0_wr(r, hole_skipped, 0);
+	wfo_pe0_wr(r, skip_hole, 0);
 	for (i = 0; i < 2; i++) {
-		wfo_pe0_wr(r, WFO_MB_DFS_EPOCH_RXQ + i, r->rx.dfs_epoch[i]);
-		wfo_pe0_wr(r, WFO_RXM_RDU_RXQ + i, 0);
+		wfo_pe0_wr(r, dfs_epoch[i], r->rx.dfs_epoch[i]);
+		wfo_pe0_wr(r, rdu[i], 0);
 		r->rx.rdu_seen[i] = 0;
 	}
 	r->rx.forward_epoch = 0;
-	wfo_pe0_wr(r, WFO_RXM_ARM_BARRIER, 0);
-	wfo_pe0_wr(r, WFO_RXM_RXBD_DMA, lower_32_bits(r->rx.rxbd_dma));
-	wfo_pe0_wr(r, WFO_RXM_RXQ_CONS, r->rx.consumer);
-	wfo_pe0_wr(r, WFO_RXM_RXQ_TAG, r->rx.tag);
-	wfo_pe0_wr(r, WFO_RXM_RXBD_IDX, r->rx.consumer);
-	wfo_pe0_wr(r, WFO_RXM_ARM_RELEASE, r->rx.consumer);
-	wfo_pe0_wr(r, WFO_RXM_HW_PROD, r->rx.consumer);
-	wfo_pe0_wr(r, WFO_RXM_ARM_PROD, 0);
-	wfo_pe0_wr(r, WFO_RXM_ARM_CONS, 0);
+	wfo_pe0_wr(r, arm_barrier, 0);
+	wfo_pe0_wr(r, rxbd_dma, lower_32_bits(r->rx.rxbd_dma));
+	wfo_pe0_wr(r, rxq_cons, r->rx.consumer);
+	wfo_pe0_wr(r, rxq_tag, r->rx.tag);
+	wfo_pe0_wr(r, rxbd_idx, r->rx.consumer);
+	wfo_pe0_wr(r, arm_release, r->rx.consumer);
+	wfo_pe0_wr(r, hw_prod, r->rx.consumer);
+	wfo_pe0_wr(r, arm_prod, 0);
+	wfo_pe0_wr(r, arm_cons, 0);
 }
 
 /* Point PE1's RPQ forward ring and PE0's shared words at each other. */
@@ -90,44 +98,44 @@ static void wfo_rx_link(struct wfo_radio *r)
 {
 	u32 count;
 
-	wfo_pe1_wr(r, WFO_TXM_RPQ_CONS, r->rx.rpq_consumer);
-	wfo_pe1_wr(r, WFO_TXM_RPQ_TAG, r->rx.rpq_tag);
-	wfo_pe1_wr(r, WFO_TXM_FWD_DMA, lower_32_bits(r->rx.forward_dma));
-	wfo_pe1_wr(r, WFO_TXM_FWD_PROD, 0);
-	wfo_pe1_wr(r, WFO_TXM_FWD_CONS, 0);
+	wfo_pe1_wr(r, rpq_cons, r->rx.rpq_consumer);
+	wfo_pe1_wr(r, rpq_tag, r->rx.rpq_tag);
+	wfo_pe1_wr(r, fwd_dma, lower_32_bits(r->rx.forward_dma));
+	wfo_pe1_wr(r, fwd_prod, 0);
+	wfo_pe1_wr(r, fwd_cons, 0);
 
-	wfo_pe0_wr(r, WFO_MB_BAR, wfo_pe1_rd(r, WFO_MB_BAR));
-	wfo_pe0_wr(r, WFO_RXM_PE1_CTX, lower_32_bits(r->pe1.dma));
-	wfo_pe0_wr(r, WFO_MB_CMD, 0);
-	count = wfo_pe0_rd(r, WFO_MB_EVENT_COUNT);
-	wfo_pe0_wr(r, WFO_MB_EVENT_ADDR, wfo_pe1_rd(r, WFO_MB_EVENT_ADDR));
-	wfo_pe0_wr(r, WFO_MB_EVENT_ACK, count);
-	wfo_pe0_wr(r, WFO_MB_EVENT_GEN, count);
-	wfo_pe1_wr(r, WFO_MB_DFS_EPOCH_RPQ, r->rx.dfs_epoch[1]);
-	wfo_pe0_wr(r, WFO_RXM_UL_STATE_DMA, lower_32_bits(r->ul.states_dma));
-	wfo_pe0_wr(r, WFO_RXM_VP_REG, 0);
-	wfo_pe0_wr(r, WFO_RXM_UL_ENABLE, 0);
+	wfo_pe0_wr(r, bar, wfo_pe1_rd(r, bar));
+	wfo_pe0_wr(r, pe1_ctx, lower_32_bits(r->pe1.dma));
+	wfo_pe0_wr(r, cmd, 0);
+	count = wfo_pe0_rd(r, event_count);
+	wfo_pe0_wr(r, event_addr, wfo_pe1_rd(r, event_addr));
+	wfo_pe0_wr(r, event_ack, count);
+	wfo_pe0_wr(r, event_gen, count);
+	wfo_pe1_wr(r, dfs_epoch[1], r->rx.dfs_epoch[1]);
+	wfo_pe0_wr(r, ul_state_dma, lower_32_bits(r->ul.states_dma));
+	wfo_pe0_wr(r, vp_reg, 0);
+	wfo_pe0_wr(r, ul_enable, 0);
 	dma_wmb();
 
-	wfo_pe1_wr(r, WFO_TXM_RPQ_DMA, lower_32_bits(r->rx.rpq_bufs_dma));
-	wfo_pe1_wr(r, WFO_TXM_RX_ADDR_DMA, 0);
-	wfo_pe0_wr(r, WFO_RXM_ADDR_DMA, lower_32_bits(r->rx.addresses_dma));
+	wfo_pe1_wr(r, rpq_dma, lower_32_bits(r->rx.rpq_bufs_dma));
+	wfo_pe1_wr(r, rx_addr_dma, 0);
+	wfo_pe0_wr(r, addr_dma, lower_32_bits(r->rx.addresses_dma));
 	dma_wmb();
 }
 
 int wfo_rx_start(struct wfo_radio *r)
 {
 	u32 *slot_map = wfo_pe0_tbl(r, WFO_RX_SLOT_MAP);
-	bool mapped[WFO_RX_BUFFERS] = {};
+	DECLARE_BITMAP(mapped, WFO_RX_BUFFERS_MAX) = {};
 	unsigned int i;
 	u32 magic;
 	int ret;
 
 	r->rx.command = 0;
-	wfo_pe0_wr(r, WFO_MB_MAGIC, 0);
+	wfo_pe0_wr(r, magic, 0);
 	for (i = 0; i < WFO_RX_ENTRIES; i++) {
 		slot_map[i] = r->rx.slot_ids[i];
-		mapped[r->rx.slot_ids[i]] = true;
+		__set_bit(r->rx.slot_ids[i], mapped);
 	}
 	if (!r->rx.pool_ready)
 		wfo_rx_seed_pool(r, mapped);
@@ -138,14 +146,14 @@ int wfo_rx_start(struct wfo_radio *r)
 	if (ret)
 		return ret;
 	ret = read_poll_timeout(wfo_pe0_rd, magic, magic == WFO_MBOX_MAGIC,
-				10, 100000, false, r, WFO_MB_MAGIC);
+				10, 100000, false, r, magic);
 	if (ret) {
 		wfo_engine_ctx_stop(&r->pe0);
 		return ret;
 	}
 	WRITE_ONCE(r->rx_owned, true);
 	wfo_sync_state(r);
-	wfo_pe1_wr(r, WFO_TXM_PE0_MBOX,
+	wfo_pe1_wr(r, pe0_mbox,
 		   lower_32_bits(r->pe0.dma) + WFO_MBOX_OFFSET);
 	dma_wmb();
 	if (r->ni.active)
@@ -158,7 +166,7 @@ void wfo_rx_open(struct wfo_radio *r)
 	if (!READ_ONCE(r->rx_owned))
 		return;
 	r->rx.command += 2;
-	wfo_pe0_wr(r, WFO_MB_CMD, r->rx.command | WFO_CMD_RUN);
+	wfo_pe0_wr(r, cmd, r->rx.command | WFO_CMD_RUN);
 	dma_wmb();
 }
 
@@ -169,10 +177,10 @@ static void wfo_rx_pause(struct wfo_radio *r)
 	if (!READ_ONCE(r->rx_owned) || !r->pe0.memory)
 		return;
 	command = r->rx.command + 2;
-	wfo_pe0_wr(r, WFO_MB_CMD, command);
+	wfo_pe0_wr(r, cmd, command);
 	dma_wmb();
 	if (!read_poll_timeout(wfo_pe0_rd, ack, ack == command, 10, 100000,
-			       false, r, WFO_MB_CMD_ACK))
+			       false, r, cmd_ack))
 		r->rx.command = command;
 }
 
@@ -180,20 +188,20 @@ static void wfo_rx_idle_put(struct wfo_radio *r, u32 id)
 {
 	struct wfo_rx_buf *buf = &r->rx.bufs[id];
 	u32 *idle_ids = wfo_pe0_tbl(r, WFO_RX_IDLE_IDS);
-	u32 count = wfo_pe0_rd(r, WFO_RXM_IDLE_COUNT);
+	u32 count = wfo_pe0_rd(r, idle_count);
 
 	WRITE_ONCE(*(u32 *)buf->data, 0);
-	dma_sync_single_for_device(r->dma_dev, buf->dma, WFO_RX_BUFFER_BYTES,
-				   DMA_BIDIRECTIONAL);
+	/* The clear must reach DRAM before the PE can hand the buffer to PCIe again. */
+	dma_wmb();
 	WRITE_ONCE(idle_ids[count], id);
-	wfo_pe0_wr(r, WFO_RXM_IDLE_COUNT, count + 1);
+	wfo_pe0_wr(r, idle_count, count + 1);
 }
 
 /* Each NI tail entry is {buffer id + 1, NI sequence}, 0 when free. */
 static void wfo_rx_tail_recycle(struct wfo_radio *r)
 {
 	u32 *tail = wfo_pe0_tbl(r, WFO_RX_NI_TAIL);
-	u32 read = wfo_pe0_rd(r, WFO_RXM_VP_READ);
+	u32 read = wfo_pe0_rd(r, vp_read);
 	unsigned int i;
 
 	for (i = 0; i < WFO_RX_NI_TAILS; i++) {
@@ -231,8 +239,8 @@ static void wfo_rx_work_recycle(struct wfo_radio *r)
 {
 	u32 *status = wfo_pe0_tbl(r, WFO_RX_WORK_STATUS);
 	u32 *work_ids = wfo_pe0_tbl(r, WFO_RX_WORK_IDS);
-	u32 read = wfo_pe0_rd(r, WFO_RXM_WORK_READ);
-	u32 process = wfo_pe0_rd(r, WFO_RXM_WORK_PROCESS);
+	u32 read = wfo_pe0_rd(r, work_read);
+	u32 process = wfo_pe0_rd(r, work_process);
 
 	wfo_rx_tail_recycle(r);
 	while (read != process) {
@@ -240,41 +248,28 @@ static void wfo_rx_work_recycle(struct wfo_radio *r)
 		u32 id = READ_ONCE(work_ids[read]) & ~WFO_WORK_ID_OLD;
 		u32 seq = FIELD_GET(WFO_WORK_NI_SEQ, owner);
 
-		if ((owner & WFO_WORK_NI_PENDING) &&
-		    wfo_ni_holds(wfo_pe0_rd(r, WFO_RXM_VP_READ), seq))
+		if (owner == WFO_WORK_FREED)
+			;
+		else if ((owner & WFO_WORK_NI_PENDING) &&
+			 wfo_ni_holds(wfo_pe0_rd(r, vp_read), seq))
 			wfo_rx_tail_hold(r, id, seq);
-		else if (id < WFO_RX_BUFFERS)
+		else if (id < r->rx.nbufs)
 			wfo_rx_idle_put(r, id);
 		WRITE_ONCE(status[read], 0);
-		read = (read + 1) & WFO_RX_RING_MASK;
+		read = (read + 1) & WFO_RX_WORK_MASK;
 	}
-	wfo_pe0_wr(r, WFO_RXM_WORK_READ, read);
+	wfo_pe0_wr(r, work_read, read);
 }
 
 static void wfo_rx_hand_up(struct wfo_radio *r, struct wfo_rx_buf *buf)
 {
 	struct cortina_wfo_rx_meta meta = {};
-	unsigned int align = dma_get_cache_alignment();
-	unsigned int synced = align;
-	u32 info, written;
+	u32 info = READ_ONCE(*(u32 *)buf->data), written = FIELD_GET(WFO_RXI_LEN, info);
 
-	dma_sync_single_for_cpu(r->dma_dev, buf->dma, synced,
-				DMA_BIDIRECTIONAL);
-	info = READ_ONCE(*(u32 *)buf->data);
-	written = FIELD_GET(WFO_RXI_LEN, info);
-	if (!wfo_rx_info_valid(info, WFO_RX_BUFFER_BYTES)) {
+	if (!wfo_rx_info_valid(info, WFO_RX_BUFFER_BYTES) ||
+	    r->host_ops->deliver_rx(r->host_ctx, buf->data, written, &meta)) {
 		r->rx.malformed++;
-		goto resync;
-	}
-	if (ALIGN(written, align) > synced) {
-		dma_sync_single_range_for_cpu(r->dma_dev, buf->dma, synced,
-					      ALIGN(written, align) - synced,
-					      DMA_BIDIRECTIONAL);
-		synced = ALIGN(written, align);
-	}
-	if (r->host_ops->deliver_rx(r->host_ctx, buf->data, written, &meta)) {
-		r->rx.malformed++;
-		goto resync;
+		return;
 	}
 	if (meta.is_wifi) {
 		if (meta.macid && meta.macid < WFO_MACIDS &&
@@ -283,9 +278,6 @@ static void wfo_rx_hand_up(struct wfo_radio *r, struct wfo_rx_buf *buf)
 		wfo_ul_seed(r, &meta);
 	}
 	r->rx.delivered++;
-resync:
-	dma_sync_single_for_device(r->dma_dev, buf->dma, synced,
-				   DMA_BIDIRECTIONAL);
 }
 
 static void wfo_rx_deliver(struct wfo_radio *r, unsigned int work)
@@ -296,7 +288,7 @@ static void wfo_rx_deliver(struct wfo_radio *r, unsigned int work)
 
 	wfo_ul_sync(r);
 	id = READ_ONCE(work_ids[work]) & ~WFO_WORK_ID_OLD;
-	if (id < WFO_RX_BUFFERS)
+	if (id < r->rx.nbufs)
 		wfo_rx_hand_up(r, &r->rx.bufs[id]);
 	else
 		r->rx.malformed++;
@@ -307,20 +299,20 @@ static void wfo_rx_deliver(struct wfo_radio *r, unsigned int work)
 static void wfo_rx_work_drain(struct wfo_radio *r)
 {
 	u32 *ring = wfo_pe0_tbl(r, WFO_RX_ARM_RING);
-	u32 cons = wfo_pe0_rd(r, WFO_RXM_ARM_CONS) & WFO_RX_RING_MASK;
+	u32 cons = wfo_pe0_rd(r, arm_cons) & WFO_RX_RING_MASK;
 	unsigned int budget = WFO_RX_WORK_BUDGET;
 
 	while (budget-- &&
-	       cons != (wfo_pe0_rd(r, WFO_RXM_ARM_PROD) & WFO_RX_RING_MASK)) {
+	       cons != (wfo_pe0_rd(r, arm_prod) & WFO_RX_RING_MASK)) {
 		u32 work;
 
 		dma_rmb();
 		work = READ_ONCE(ring[cons]);
-		if (work < WFO_RX_ENTRIES)
+		if (work < WFO_RX_WORK_ENTRIES)
 			wfo_rx_deliver(r, work);
 		cons = (cons + 1) & WFO_RX_RING_MASK;
 		dma_wmb();
-		wfo_pe0_wr(r, WFO_RXM_ARM_CONS, cons);
+		wfo_pe0_wr(r, arm_cons, cons);
 	}
 }
 
@@ -382,16 +374,16 @@ static void wfo_rx_forward_one(struct wfo_radio *r, unsigned int cons)
 
 static void wfo_rx_forward_drain(struct wfo_radio *r)
 {
-	u32 cons = wfo_pe1_rd(r, WFO_TXM_FWD_CONS) & WFO_RX_RING_MASK;
+	u32 cons = wfo_pe1_rd(r, fwd_cons) & WFO_RX_RING_MASK;
 	unsigned int budget = WFO_RX_FWD_BUDGET;
 
 	while (budget-- &&
-	       cons != (wfo_pe1_rd(r, WFO_TXM_FWD_PROD) & WFO_RX_RING_MASK)) {
+	       cons != (wfo_pe1_rd(r, fwd_prod) & WFO_RX_RING_MASK)) {
 		dma_rmb();
 		wfo_rx_forward_one(r, cons);
 		cons = (cons + 1) & WFO_RX_RING_MASK;
 		dma_mb();
-		wfo_pe1_wr(r, WFO_TXM_FWD_CONS, cons);
+		wfo_pe1_wr(r, fwd_cons, cons);
 	}
 }
 
@@ -404,8 +396,8 @@ static void wfo_rx_rdu_sync(struct wfo_radio *r)
 		return;
 	spin_lock_irqsave(&r->lock, flags);
 	for (i = 0; i < 2; i++)
-		r->rx.rdu_seen[i] = wfo_pe0_rd(r, WFO_RXM_RDU_RXQ + i);
-	r->rx.captured = wfo_pe0_rd(r, WFO_RXM_CAPTURED);
+		r->rx.rdu_seen[i] = wfo_pe0_rd(r, rdu[i]);
+	r->rx.captured = wfo_pe0_rd(r, captured);
 	spin_unlock_irqrestore(&r->lock, flags);
 }
 
@@ -420,10 +412,10 @@ static void wfo_rx_drain(struct wfo_radio *r)
 
 static bool wfo_rx_pending(struct wfo_radio *r)
 {
-	return (wfo_pe0_rd(r, WFO_RXM_ARM_PROD) & WFO_RX_RING_MASK) !=
-	       (wfo_pe0_rd(r, WFO_RXM_ARM_CONS) & WFO_RX_RING_MASK) ||
-	       (wfo_pe1_rd(r, WFO_TXM_FWD_PROD) & WFO_RX_RING_MASK) !=
-	       (wfo_pe1_rd(r, WFO_TXM_FWD_CONS) & WFO_RX_RING_MASK);
+	return (wfo_pe0_rd(r, arm_prod) & WFO_RX_RING_MASK) !=
+	       (wfo_pe0_rd(r, arm_cons) & WFO_RX_RING_MASK) ||
+	       (wfo_pe1_rd(r, fwd_prod) & WFO_RX_RING_MASK) !=
+	       (wfo_pe1_rd(r, fwd_cons) & WFO_RX_RING_MASK);
 }
 
 void wfo_rx_work(struct work_struct *work)
@@ -452,11 +444,11 @@ void wfo_rx_stop(struct wfo_radio *r)
 
 	cancel_delayed_work_sync(&r->work);
 	for (i = 0; i < WFO_RX_DRAIN_TRIES &&
-	     wfo_pe1_rd(r, WFO_TXM_FWD_CONS) != wfo_pe1_rd(r, WFO_TXM_FWD_PROD);
+	     wfo_pe1_rd(r, fwd_cons) != wfo_pe1_rd(r, fwd_prod);
 	     i++)
 		wfo_rx_forward_drain(r);
 	for (i = 0; i < WFO_RX_DRAIN_TRIES &&
-	     wfo_pe0_rd(r, WFO_RXM_ARM_CONS) != wfo_pe0_rd(r, WFO_RXM_ARM_PROD);
+	     wfo_pe0_rd(r, arm_cons) != wfo_pe0_rd(r, arm_prod);
 	     i++)
 		wfo_rx_work_drain(r);
 	wfo_ul_sync(r);
@@ -464,16 +456,16 @@ void wfo_rx_stop(struct wfo_radio *r)
 
 	for (i = 0; i < WFO_RX_ENTRIES; i++)
 		r->rx.slot_ids[i] = READ_ONCE(slot_map[i]);
-	r->rx.consumer = wfo_pe0_rd(r, WFO_RXM_RXQ_CONS);
-	r->rx.tag = wfo_pe0_rd(r, WFO_RXM_RXQ_TAG);
-	r->rx.rpq_consumer = wfo_pe1_rd(r, WFO_TXM_RPQ_CONS);
-	r->rx.rpq_tag = wfo_pe1_rd(r, WFO_TXM_RPQ_TAG);
-	wfo_pe1_wr(r, WFO_TXM_RPQ_DMA, 0);
-	wfo_pe1_wr(r, WFO_TXM_PE0_MBOX, 0);
-	wfo_pe0_wr(r, WFO_RXM_ADDR_DMA, 0);
+	r->rx.consumer = wfo_pe0_rd(r, rxq_cons);
+	r->rx.tag = wfo_pe0_rd(r, rxq_tag);
+	r->rx.rpq_consumer = wfo_pe1_rd(r, rpq_cons);
+	r->rx.rpq_tag = wfo_pe1_rd(r, rpq_tag);
+	wfo_pe1_wr(r, rpq_dma, 0);
+	wfo_pe1_wr(r, pe0_mbox, 0);
+	wfo_pe0_wr(r, addr_dma, 0);
 	dma_wmb();
-	r->rx.dfs_epoch[0] = wfo_pe0_rd(r, WFO_MB_DFS_EPOCH_RXQ);
-	r->rx.dfs_epoch[1] = wfo_pe1_rd(r, WFO_MB_DFS_EPOCH_RPQ);
+	r->rx.dfs_epoch[0] = wfo_pe0_rd(r, dfs_epoch[0]);
+	r->rx.dfs_epoch[1] = wfo_pe1_rd(r, dfs_epoch[1]);
 }
 
 int wfo_rx_poll(void *wfo_ctx, int budget)

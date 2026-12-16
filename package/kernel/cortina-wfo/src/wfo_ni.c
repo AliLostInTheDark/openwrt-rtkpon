@@ -156,7 +156,7 @@ void wfo_vif_refresh_default(struct wfo_radio *r)
 	r->ul.default_wifi_id = primary ? primary->wifi_id : 0;
 	if (r->ul.armed && r->pe0.memory) {
 		/* The PE needs some port id for uplink it cannot classify */
-		wfo_pe0_wr(r, WFO_RXM_DEFAULT_WIFI_ID,
+		wfo_pe0_wr(r, default_wifi_id,
 			   r->ul.default_wifi_id ?: 1);
 		dma_wmb();
 	}
@@ -165,7 +165,8 @@ void wfo_vif_refresh_default(struct wfo_radio *r)
 /* mac_id < 0: keep the mac id of an existing vif, 0 for a new one */
 static struct wfo_vif *wfo_vif_store(struct wfo_radio *r,
 				     enum cortina_wfo_iftype iftype,
-				     int mac_id, const u8 *addr,
+				     int mac_id, int ap_isolate,
+				     const u8 *addr,
 				     struct net_device *netdev)
 {
 	struct wfo_vif *vif = wfo_vif_lookup(r, netdev, addr);
@@ -189,6 +190,8 @@ static struct wfo_vif *wfo_vif_store(struct wfo_radio *r,
 	}
 
 	vif->iftype = iftype;
+	if (ap_isolate >= 0)
+		vif->ap_isolate = !!ap_isolate;
 	if (addr)
 		ether_addr_copy(vif->addr, addr);
 	vif->wifi_id = wfo_ni_wifi_attach(r, vif->netdev);
@@ -199,7 +202,8 @@ static struct wfo_vif *wfo_vif_store(struct wfo_radio *r,
 struct wfo_vif *wfo_vif_upsert(struct wfo_radio *r,
 			       const struct cortina_wfo_vif_info *info)
 {
-	return wfo_vif_store(r, info->iftype, info->mac_id, info->addr,
+	return wfo_vif_store(r, info->iftype, info->mac_id,
+			     info->ap_isolate ? 1 : 0, info->addr,
 			     info->netdev);
 }
 
@@ -209,7 +213,7 @@ struct wfo_vif *wfo_vif_upsert_peer(struct wfo_radio *r,
 {
 	bool sta = caps->iftype == CORTINA_WFO_IFTYPE_STA;
 
-	return wfo_vif_store(r, caps->iftype, sta ? caps->macid : -1,
+	return wfo_vif_store(r, caps->iftype, sta ? caps->macid : -1, -1,
 			     caps->bssid, caps->netdev);
 }
 
@@ -252,31 +256,86 @@ static void wfo_ni_program(struct wfo_radio *r)
 	       WFO_TX_AMSDU_QUEUES_BYTES);
 	memset(wfo_pe1_tbl(r, WFO_TX_PEER_BSSID), 0,
 	       WFO_MACIDS * WFO_BSSID_BYTES);
+	memset(wfo_pe1_tbl(r, WFO_TX_PEER_AIRTIME), 0, WFO_TX_AIRTIME_BYTES);
+	memset(wfo_pe1_tbl(r, WFO_TX_PEER_DROPS), 0, WFO_MACIDS * 4);
 
-	wfo_pe1_wr(r, WFO_TXM_PEER_HEAD, 0);
-	wfo_pe1_wr(r, WFO_TXM_RETIRE_FENCE, 0);
-	wfo_pe1_wr(r, WFO_TXM_NI_QUEUED, 0);
-	wfo_pe1_wr(r, WFO_TXM_NI_MPDUS, 0);
-	wfo_pe1_wr(r, WFO_TXM_NI_AMSDUS, 0);
-	wfo_pe1_wr(r, WFO_TXM_EPP_WRPTR, WFO_NI_EPP_WRPTR(r->ni.cpu));
-	wfo_pe1_wr(r, WFO_TXM_EPP_RDPTR, WFO_NI_EPP_RDPTR(r->ni.cpu));
-	wfo_pe1_wr(r, WFO_TXM_EQ_PUSH, WFO_NI_EQ_PUSH(r->ni.cpu));
-	wfo_pe1_wr(r, WFO_TXM_EQ, r->ni.eq);
-	wfo_pe1_wr(r, WFO_TXM_EPP_SHIFT, r->ni.epp_shift);
-	wfo_pe1_wr(r, WFO_TXM_EPP_BASE, r->ni.epp_base);
-	wfo_pe1_wr(r, WFO_TXM_EPP_CURSOR, r->ni.epp_cursor);
-	wfo_pe1_wr(r, WFO_TXM_LEGACY_MACID, 0);
+	wfo_pe1_wr(r, ps_queue_limit, WFO_PS_QUEUE_LIMIT);
+	wfo_pe1_wr(r, ni_burst, WFO_NI_BURST);
+	wfo_pe1_wr(r, airtime_quantum, WFO_AIRTIME_QUANTUM_NS);
+	wfo_pe1_wr(r, amsdu_timeout_us, WFO_AMSDU_TIMEOUT_US);
+	wfo_pe1_wr(r, amsdu_min_pkt, WFO_AMSDU_MIN_PKT);
+
+	wfo_pe1_wr(r, peer_head, 0);
+	wfo_pe1_wr(r, retire_fence, 0);
+	wfo_pe1_wr(r, ni_queued, 0);
+	wfo_pe1_wr(r, ni_mpdus, 0);
+	wfo_pe1_wr(r, ni_amsdus, 0);
+	wfo_pe1_wr(r, epp_wrptr, WFO_NI_EPP_WRPTR(r->ni.cpu));
+	wfo_pe1_wr(r, epp_rdptr, WFO_NI_EPP_RDPTR(r->ni.cpu));
+	wfo_pe1_wr(r, eq_push, WFO_NI_EQ_PUSH(r->ni.cpu));
+	wfo_pe1_wr(r, eq, r->ni.eq);
+	wfo_pe1_wr(r, epp_shift, r->ni.epp_shift);
+	wfo_pe1_wr(r, epp_base, r->ni.epp_base);
+	wfo_pe1_wr(r, epp_cursor, r->ni.epp_cursor);
+	wfo_pe1_wr(r, legacy_macid, 0);
 	for (i = 0; i < ARRAY_SIZE(r->ni.epp_cursors); i++)
 		consumers[i] = r->ni.epp_cursors[i];
 	for (i = 0; i < WFO_TX_RINGS; i++) {
-		wfo_pe1_wr(r, WFO_TXM_RING_PROD(i), 0);
-		wfo_pe1_wr(r, WFO_TXM_WD_NEXT(i), 0);
+		wfo_pe1_wr(r, ring_prod[i], 0);
+		wfo_pe1_wr(r, wd_next[i], 0);
 	}
-	wfo_pe1_wr(r, WFO_TXM_PUBLISH_WRITE, 0);
-	wfo_pe1_wr(r, WFO_TXM_PUBLISH_READ, 0);
-	wfo_pe1_wr(r, WFO_TXM_NI_ENABLE, 1);
+	wfo_pe1_wr(r, publish_write, 0);
+	wfo_pe1_wr(r, publish_read, 0);
+	wfo_pe1_wr(r, ni_enable, 1);
 	dma_wmb();
 }
+
+void wfo_ni_sync_tuning(struct wfo_radio *r)
+{
+	if (!r->ni.active || !r->pe1.memory)
+		return;
+	wfo_pe1_wr(r, ps_queue_limit, WFO_PS_QUEUE_LIMIT);
+	wfo_pe1_wr(r, ni_burst, WFO_NI_BURST);
+	wfo_pe1_wr(r, airtime_quantum,
+		   WFO_AIRTIME_QUANTUM_NS);
+	wfo_pe1_wr(r, amsdu_timeout_us,
+		   WFO_AMSDU_TIMEOUT_US);
+	wfo_pe1_wr(r, amsdu_min_pkt, WFO_AMSDU_MIN_PKT);
+}
+#else
+void wfo_ni_sync_tuning(struct wfo_radio *r)
+{
+}
+#endif
+
+#if IS_ENABLED(CONFIG_CORTINA_NI_WIFI)
+/*
+ * The NI resets its DMA-LSO engine after a TX wedge, which zeroes the uplink
+ * VP pointers: stop the PE feeding the VP first and re-sync it afterwards.
+ */
+static void wfo_ni_pre_dma_reset(void *ctx)
+{
+	struct wfo_radio *r = ctx;
+
+	if (!r->pe0.memory)
+		return;
+	wfo_pe0_wr(r, ul_enable, 0);
+	wfo_pe0_wr(r, vp_reg, 0);
+	dma_wmb();
+}
+
+static void wfo_ni_post_dma_reset(void *ctx)
+{
+	struct wfo_radio *r = ctx;
+
+	if (r->ul.armed)
+		wfo_ul_arm(r);
+}
+
+static const struct cortina_ni_dma_reset_ops wfo_ni_reset_ops = {
+	.pre_reset = wfo_ni_pre_dma_reset,
+	.post_reset = wfo_ni_post_dma_reset,
+};
 #endif
 
 /* Without the NI the radio is still offloaded, only uplink stays on ARM */
@@ -297,7 +356,37 @@ void wfo_ni_prepare(struct wfo_radio *r)
 	wfo_ni_store(r, &info);
 	r->ni.active = true;
 	wfo_ni_program(r);
+	cortina_ni_wifi_register_reset(r->ni.dev, r->slot, &wfo_ni_reset_ops, r);
 #endif
+}
+
+static void wfo_ni_reclaim_pe_bids(struct wfo_radio *r)
+{
+	u32 *tid_head = wfo_pe1_tbl(r, WFO_TX_TID_HEAD);
+	u32 *owners = wfo_pe1_tbl(r, WFO_TX_NI_OWNERS);
+	unsigned int i, total = 0;
+
+	for (i = 0; i < WFO_MACIDS * WFO_TIDS; i++) {
+		u32 pa = READ_ONCE(tid_head[i]);
+
+		if (!pa)
+			continue;
+		total += cortina_ni_wifi_bid_chain_return(r->ni.dev, r->slot, pa);
+		WRITE_ONCE(tid_head[i], 0);
+	}
+	for (i = 0; i <= WFO_TX_NI_REQUESTS; i++) {
+		u32 pa = READ_ONCE(owners[i * 2]);
+		u32 flags = READ_ONCE(owners[i * 2 + 1]);
+
+		if (!pa || !(flags & (WFO_OWN_VALID | WFO_OWN_DONE)))
+			continue;
+		total += cortina_ni_wifi_bid_chain_return(r->ni.dev, r->slot, pa);
+		WRITE_ONCE(owners[i * 2], 0);
+		WRITE_ONCE(owners[i * 2 + 1], 0);
+	}
+	if (total)
+		dev_dbg(r->dma_dev, "radio%u: reclaimed %u residual NI BIDs\n",
+			r->slot, total);
 }
 
 void wfo_ni_release(struct wfo_radio *r)
@@ -306,14 +395,16 @@ void wfo_ni_release(struct wfo_radio *r)
 	if (!r->ni.active)
 		return;
 	if (r->pe1.memory) {
-		wfo_pe1_wr(r, WFO_TXM_NI_ENABLE, 0);
+		wfo_pe1_wr(r, ni_enable, 0);
 		dma_wmb();
+		wfo_ni_reclaim_pe_bids(r);
 	}
 	if (r->pe0.memory) {
-		wfo_pe0_wr(r, WFO_RXM_UL_ENABLE, 0);
-		wfo_pe0_wr(r, WFO_RXM_VP_REG, 0);
+		wfo_pe0_wr(r, ul_enable, 0);
+		wfo_pe0_wr(r, vp_reg, 0);
 		dma_wmb();
 	}
+	cortina_ni_wifi_unregister_reset(r->ni.dev, r->slot);
 	cortina_ni_wifi_radio_detach(r->ni.dev, r->slot);
 	r->ni.active = false;
 	r->ul.armed = false;

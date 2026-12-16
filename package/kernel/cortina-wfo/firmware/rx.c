@@ -2,14 +2,32 @@
 /*
  * PE0 receive path. RX buffers are captured from the RXQ ring into a work
  * ring and the RXBD is refilled from an idle pool at once. Work items are
- * then processed in order: protected unicast TCP/UDP data of admitted
- * peers is checked against the BA window and PN, converted to Ethernet in
- * place and handed to the NI virtual port (the uplink). Everything else,
- * and every exception, goes to the host on the ARM ring.
+ * then processed in order: protected unicast IPv4/IPv6 uplink traffic (TCP,
+ * UDP, GRE, ESP, IPv4 ICMP, ICMPv6 echo) of admitted peers is checked against
+ * the BA window and PN, converted to Ethernet in place and handed to the NI
+ * virtual port (the uplink). Everything else, and every exception, goes to
+ * the host on the ARM ring.
  */
 #include "pe.h"
 
-#define RING_MASK		255
+#define RING_MASK		(WFO_ARM_ENTRIES - 1)
+#define RXQ_MASK		(WFO_RX_ENTRIES - 1)
+#define WORK_MASK		(WFO_RX_WORK_ENTRIES - 1)
+static inline u32 pnow(void)
+{
+	return *(volatile u32 *)PTP_TIMER & PTP_NS_MASK;
+}
+
+static inline u32 us_since(u32 t0)
+{
+	u32 n = pnow(), d = n >= t0 ? n - t0 : n + 1000000000U - t0;
+
+	return d / 1000;
+}
+
+#define OOO_BUDGET		32
+#define REORDER_HOLD_US		4000
+#define WORK_TAG(rd)		((rd) & RING_MASK)
 #define VP_MASK			(WFO_NI_UL_ENTRIES - 1)
 #define MAX_PLAN		63
 #define REORDER_SCAN		16
@@ -17,7 +35,7 @@
 #define NI_BUSY			BIT(29)	/* transient, never stored */
 #define KEY_VALID		BIT(23)
 
-/* Uplink reject counters, words WFO_RXM_REJECT + n */
+/* Uplink reject counters, mb->reject[reason] */
 enum {
 	REJ_PS,
 	REJ_CRYPTO,
@@ -41,7 +59,7 @@ struct rx_frame {
 	u32 len;
 	u32 macid;
 	u32 why;
-	u32 pfx[10];		/* aligned copy of the header */
+	u32 pfx[12];		/* aligned copy of the header */
 };
 
 /* PN/SN of one TID, kept local until the batch is published. */
@@ -90,9 +108,9 @@ static inline u32 fe_enabled(void)
 	       (*ni_reg(NI_FE_PARSER) & NI_FE_PARSER_ON);
 }
 
-static inline void reject(volatile u32 *mb, u32 why)
+static inline void reject(volatile struct wfo_rx_mbox *mb, u32 why)
 {
-	mb[WFO_RXM_REJECT + why]++;
+	mb->reject[why]++;
 }
 
 static u32 __boot_slack mac_equal(const u8 *a, const u8 *b)
@@ -100,45 +118,64 @@ static u32 __boot_slack mac_equal(const u8 *a, const u8 *b)
 	return get_u32(a) == get_u32(b) && a[4] == b[4] && a[5] == b[5];
 }
 
-static void __vec_slack idle_put(volatile u32 *mb, u8 *mem, u32 id,
+static void __vec_slack idle_put(volatile struct wfo_rx_mbox *mb, u8 *mem, u32 id,
 				 const u32 *bufs)
 {
-	u32 n = mb[WFO_RXM_IDLE_COUNT];
+	u32 n = mb->idle_count;
 	volatile u32 *info = kseg1(bufs[id]);
 
 	*info = 0;
 	/* The clear must land before PCIe can DMA into the buffer again. */
 	(void)*info;
 	tbl(mem, WFO_RX_IDLE_IDS)[n] = id;
-	mb[WFO_RXM_IDLE_COUNT] = n + 1;
+	mb->idle_count = n + 1;
 }
 
-/* LLC/SNAP of IPv4 or IPv6 carrying TCP or UDP */
-static u32 __vec_slack tcp_udp(const u8 *llc)
+/*
+ * LLC/SNAP of unicast IPv4 (TCP/UDP/ICMP/GRE/ESP) or IPv6 (TCP/UDP/GRE/ESP
+ * and ICMPv6 Echo Request/Reply 128/129). Keep ARP, EAPOL, IGMP, MLD, and
+ * Neighbor Discovery on ARM.
+ */
+static u32 __vec_slack ul_proto_ok(const u8 *llc, const u8 *wire_llc, u32 llc_len)
 {
 	u32 type;
+	u8 proto;
 
 	if (get_u32(llc) != 0x0003aaaa)
 		return 0;
 	type = get_u32(llc + 4);
-	if (type == 0x00080000)
-		return llc[8] == 0x45 && (llc[17] == 6 || llc[17] == 17);
-	return type == 0xdd860000 && llc[8] >> 4 == 6 &&
-	       (llc[14] == 6 || llc[14] == 17);
+	if (type == 0x00080000) {
+		if (llc[8] != 0x45)
+			return 0;
+		proto = llc[17];
+		return proto == 6 || proto == 17 || proto == 1 ||
+		       proto == 47 || proto == 50;
+	}
+	if (type != 0xdd860000 || (llc[8] >> 4) != 6)
+		return 0;
+	proto = llc[14];
+	if (proto == 6 || proto == 17 || proto == 47 || proto == 50)
+		return 1;
+	if (proto == 58 && llc_len >= 56) {
+		u8 icmp6_type = wire_llc[48];
+
+		return icmp6_type == 128 || icmp6_type == 129;
+	}
+	return 0;
 }
 
 /*
  * The NI keeps the last two descriptors it consumed, so their buffers
  * return to the pool only once the NI has moved two past them.
  */
-static void __attribute__((noinline)) tail_release(volatile u32 *mb, u8 *mem,
+static void __attribute__((noinline)) tail_release(volatile struct wfo_rx_mbox *mb, u8 *mem,
 						   const u32 *bufs)
 {
 	u32 *tail = tbl(mem, WFO_RX_NI_TAIL), i;
 
 #pragma clang loop unroll(disable)
 	for (i = 0; i < WFO_RX_NI_TAILS; i++, tail += 2) {
-		if (!tail[0] || seq_before(mb[WFO_RXM_VP_READ] - 2, tail[1]))
+		if (!tail[0] || seq_before(mb->vp_read - 2, tail[1]))
 			continue;
 		idle_put(mb, mem, tail[0] - 1, bufs);
 		tail[0] = 0;
@@ -146,19 +183,21 @@ static void __attribute__((noinline)) tail_release(volatile u32 *mb, u8 *mem,
 }
 
 /* Return finished work items to the idle pool, in ring order. */
-static void __attribute__((noinline)) work_release(volatile u32 *mb, u8 *mem,
+static void __attribute__((noinline)) work_release(volatile struct wfo_rx_mbox *mb, u8 *mem,
 						   const u32 *bufs)
 {
-	u32 rd = mb[WFO_RXM_WORK_READ], proc = mb[WFO_RXM_WORK_PROCESS];
-	u32 vp = mb[WFO_RXM_VP_READ], *st, owner, id, end, *tail;
+	u32 rd = mb->work_read, proc = mb->work_process;
+	u32 vp = mb->vp_read, *st, owner, id, end, *tail;
 
-	for (; rd != proc; rd = (rd + 1) & RING_MASK) {
-		/* The host's ARM_DONE must be seen before the buffer is reused. */
-		sync();
+	/* The host's ARM_DONE must be seen before the buffer is reused. */
+	sync();
+	for (; rd != proc; rd = (rd + 1) & WORK_MASK) {
 		st = work_status(mem) + rd;
 		owner = *st;
 		id = work_ids(mem)[rd] & ~WFO_WORK_ID_OLD;
-		if (owner & WFO_WORK_NI_PENDING) {
+		if (owner == WFO_WORK_FREED) {
+			/* already back in the pool */
+		} else if (owner & WFO_WORK_NI_PENDING) {
 			end = owner & ~WFO_WORK_NI_PENDING;
 			if (seq_before(vp, end))
 				break;
@@ -178,16 +217,55 @@ static void __attribute__((noinline)) work_release(volatile u32 *mb, u8 *mem,
 		}
 		*st = 0;
 	}
-	mb[WFO_RXM_WORK_READ] = rd;
+	mb->work_read = rd;
+}
+
+/*
+ * The oldest work item may wait for the host or for a missing MPDU while
+ * frames behind it are already done. Give their buffers back now instead
+ * of when it finishes; ring order only matters for the work slots.
+ */
+static void __attribute__((noinline)) ooo_release(volatile struct wfo_rx_mbox *mb, u8 *mem,
+						  const u32 *bufs)
+{
+	u32 rd = mb->work_read, wr = mb->work_write;
+	u32 cur = mb->ooo_cur, vp = mb->vp_read, *st, owner, n;
+	u32 len = (wr - rd) & WORK_MASK;
+
+	if (len < 2)
+		return;
+	if (((cur - rd) & WORK_MASK) - 1 >= len - 1)
+		cur = (rd + 1) & WORK_MASK;
+	sync();
+	for (n = 0; cur != wr && n < OOO_BUDGET; n++, cur = (cur + 1) & WORK_MASK) {
+		st = work_status(mem) + cur;
+		owner = *st;
+		if (owner == WFO_WORK_FREED)
+			continue;
+		if (owner & WFO_WORK_NI_PENDING) {
+			/* The NI keeps its last two descriptors, so wait for it to move on. */
+			if (seq_before(vp - 2, owner & ~WFO_WORK_NI_PENDING))
+				break;
+		} else if (owner != WFO_WORK_ARM_DONE) {
+			continue;
+		}
+		idle_put(mb, mem, work_ids(mem)[cur] & ~WFO_WORK_ID_OLD, bufs);
+		*st = WFO_WORK_FREED;
+	}
+	mb->ooo_cur = cur;
 }
 
 /* Copy the start of an unaligned frame into DMEM with aligned loads. */
 static inline __attribute__((always_inline)) u8 *
 stage(u32 *dst, const u8 *src, u32 words)
 {
-	const u32 *s = (const u32 *)((u32)src & ~3U);
-	u32 i;
+	const u32 *s = cached((void *)((u32)src & ~3U));
+	u32 i, line;
 
+	/* PCIe wrote this DDR: drop stale lines, then read through the cache. */
+	for (line = (u32)s & ~31U; line < (u32)s + words * 4; line += 32)
+		__asm__ volatile("cache 0x11, 0(%0)" :: "r"(line) : "memory");
+	sync();
 #pragma clang loop unroll(full)
 	for (i = 0; i < words; i++)
 		dst[i] = s[i];
@@ -214,26 +292,34 @@ static inline u32 rx_valid(u32 info, u32 wd, u32 limit)
  * addresses and key id. Returns the 802.11 header length, or 0 with the
  * reject reason in @f->why (REJ_NONE for frames that are no data at all).
  */
-static u32 __hi __attribute__((minsize)) rx_classify(volatile u32 *mb, u8 *buf,
+static u32 __hi __attribute__((minsize)) rx_classify(volatile struct wfo_rx_mbox *mb, u8 *buf,
 						     struct rx_frame *f)
 {
-	u32 info = *(u32 *)buf, wd = *(u32 *)(buf + 4), cfg_ps, sleeping;
-	u32 len = wd & WFO_RXWD0_LEN, off = rx_body_offset(wd);
-	u32 crypto, fc, macid = 128, cfg, sta, hdr, id;
-	u8 *tx = kseg1(mb[WFO_RXM_PE1_CTX]), *ul = kseg1(mb[WFO_RXM_UL_STATE_DMA]);
+	const u32 *cb = cached(buf);
+	u32 info, wd, cfg_ps, sleeping;
+	u32 len, off;
+	u32 crypto, fc, macid = 128, cfg, sta, a4, hdr, qoff, id;
+	u8 *tx = kseg1(mb->pe1_ctx), *ul = kseg1(mb->ul_state_dma);
 	const u32 *ap;
 	u8 *h;
 
+	dcache_inv_line(cb);
+	info = cb[0];
+	wd = cb[1];
+	len = wd & WFO_RXWD0_LEN;
+	off = rx_body_offset(wd);
 	if (WFO_GET(WFO_RXWD0_TYPE, wd) || !rx_valid(info, wd, WFO_RX_BUFFER_BYTES) ||
-	    len < 54 || (buf[off] & 0x0c) != 0x08)
+	    len < 54)
+		return 0;
+	h = stage(f->pfx, buf + off, 12);
+	if ((h[0] & 0x0c) != 0x08)
 		return 0;
 	f->why = REJ_PS;
-	crypto = *(u32 *)(buf + 16);
+	crypto = cb[4];
 	if (!(crypto & BIT(2)) || (crypto & (BIT(1) | BIT(9) | BIT(10)))) {
 		f->why = REJ_CRYPTO;
 		return 0;
 	}
-	h = stage(f->pfx, buf + off, 10);
 	fc = h[0] | h[1] << 8;
 	if ((fc & 0x44ff) != 0x4088) {
 		f->why = REJ_FC;
@@ -244,8 +330,8 @@ static u32 __hi __attribute__((minsize)) rx_classify(volatile u32 *mb, u8 *buf,
 		return 0;
 	}
 	/* WD5 carries the address CAM hit of long WDs. */
-	if ((wd & WFO_RXWD0_LONG) && (*(u32 *)(buf + 24) & BIT(28))) {
-		macid = buf[26];
+	if ((wd & WFO_RXWD0_LONG) && (cb[6] & BIT(28))) {
+		macid = cb[6] >> 16 & 255;
 	} else {
 		for (id = 1; id < 128; id++)
 			if ((tbl(ul, WFO_UL_PEER_CONFIG)[id] & WFO_UL_CFG_ADMIT) &&
@@ -268,7 +354,8 @@ static u32 __hi __attribute__((minsize)) rx_classify(volatile u32 *mb, u8 *buf,
 		return 0;
 	}
 	sta = !!(tbl(tx, WFO_TX_PEER_TMPL + macid * 32)[4] & WFO_REQ4_STA);
-	if ((fc & 0x0300) != (sta ? 0x0200 : 0x0100)) {
+	a4 = !!(cfg & WFO_UL_CFG_4ADDR);
+	if ((fc & 0x0300) != (a4 ? 0x0300 : (sta ? 0x0200 : 0x0100))) {
 		f->why = REJ_DIRECTION;
 		return 0;
 	}
@@ -278,13 +365,14 @@ static u32 __hi __attribute__((minsize)) rx_classify(volatile u32 *mb, u8 *buf,
 		f->why = REJ_ADDRESS;
 		return 0;
 	}
-	hdr = (fc & 0x80 ? 26 : 24) + (fc & 0x8000 ? 4 : 0);
+	hdr = (a4 ? 32 : 26) + (fc & 0x8000 ? 4 : 0);
+	qoff = a4 ? 30 : 24;
 	/* PS changes and U-APSD triggers of a client need mac80211. */
 	sleeping = !!(fc & BIT(12));
 	cfg_ps = !!*tbl(tx, WFO_TX_PEER_PS + macid * 16);
 	if (!sta && (sleeping != cfg_ps ||
-		     (sleeping && (WFO_GET(WFO_UL_CFG_TRIGGER_TIDS, cfg) & BIT(h[24] & 15))))) {
-		mb[WFO_RXM_UL_PS]++;
+		     (sleeping && (WFO_GET(WFO_UL_CFG_TRIGGER_TIDS, cfg) & BIT(h[qoff] & 15))))) {
+		mb->ul_ps++;
 		return 0;
 	}
 	if (h[hdr + 3] != (0x20 | (cfg & WFO_UL_CFG_KEYID) << 6)) {
@@ -363,20 +451,20 @@ static inline u32 vp_pending(u32 wr, u32 rd)
 }
 
 /* Collect VP completions and test the EPP gate again. */
-static u32 __hi epp_retry(volatile u32 *mb, u32 wr, u32 frames)
+static u32 __hi epp_retry(volatile struct wfo_rx_mbox *mb, u32 wr, u32 frames)
 {
-	volatile u32 *vp = (volatile u32 *)mb[WFO_RXM_VP_REG];
-	u32 rd = mb[WFO_RXM_VP_READ], done = (vp[VP_READ / 4] - rd) & VP_MASK;
+	volatile u32 *vp = (volatile u32 *)mb->vp_reg;
+	u32 rd = mb->vp_read, done = (vp[VP_READ / 4] - rd) & VP_MASK;
 
 	if (!done)
 		return 0;
 	rd += done;
-	mb[WFO_RXM_VP_READ] = rd;
+	mb->vp_read = rd;
 	return epp_peak() + vp_pending(wr, rd) + frames <= WFO_NI_EPP_GATE;
 }
 
 /* Publish a TID's PN/SN and counters under the odd/even guard word. */
-static void __hi ul_publish(volatile u32 *mb, struct ul_batch *b)
+static void __hi ul_publish(volatile struct wfo_rx_mbox *mb, struct ul_batch *b)
 {
 	volatile u32 *st = b->state;
 	u32 guard, before, after;
@@ -397,8 +485,8 @@ static void __hi ul_publish(volatile u32 *mb, struct ul_batch *b)
 	*b->rate = b->wd1;
 	sync();
 	st[WFO_UL_GUARD] = guard + 1;
-	mb[WFO_RXM_UL_MSDUS] += b->msdus;
-	mb[WFO_RXM_UL_NI_BYTES] += b->ni_bytes;
+	mb->ul_msdus += b->msdus;
+	mb->ul_ni_bytes += b->ni_bytes;
 	/* Let the host refresh its station counters every 1024 frames. */
 	if ((before ^ after) & ~1023U)
 		raise_event(mb);
@@ -406,8 +494,8 @@ static void __hi ul_publish(volatile u32 *mb, struct ul_batch *b)
 }
 
 /* Plan the Ethernet frames of an A-MSDU; returns their count or 0. */
-static u32 plan_amsdu(volatile u32 *mb, u8 *buf, const u8 *h, u8 *body,
-		      u32 left, u32 sta, u32 room, struct plan *p)
+static u32 plan_amsdu(volatile struct wfo_rx_mbox *mb, u8 *buf, const u8 *h, u8 *body,
+		      u32 left, u32 dir, u32 room, struct plan *p)
 {
 	u32 pfx[9], off = 0, n = 0, len;
 	u8 *sub;
@@ -416,16 +504,17 @@ static u32 plan_amsdu(volatile u32 *mb, u8 *buf, const u8 *h, u8 *body,
 		if (left - off < 14)
 			goto bad;
 		if (n == room) {
-			mb[WFO_RXM_UL_NI_BUSY]++;
+			mb->ul_ni_busy++;
 			return room == MAX_PLAN ? 0 : NI_BUSY;
 		}
 		sub = stage(pfx, body + off, 9);
 		len = sub[12] << 8 | sub[13];
 		if (len < 36 || len + 6 > 2048 || len > left - off - 14 ||
-		    (sub[0] & 1) || !tcp_udp(sub + 14))
+		    (sub[0] & 1) || !ul_proto_ok(sub + 14, body + off + 14, len))
 			goto bad;
-		/* A STA receives from behind the AP, but only for itself. */
-		if (sta ? !mac_equal(sub, h + 4) : !mac_equal(sub + 6, h + 10))
+		/* 3-addr STA receives only for itself; 3-addr AP only from the peer. */
+		if (dir == 2 ? !mac_equal(sub, h + 4) :
+		    (dir == 1 && !mac_equal(sub + 6, h + 10)))
 			goto bad;
 		p[n].addr[0] = get_u32(sub);
 		p[n].addr[1] = get_u32(sub + 4);
@@ -449,11 +538,11 @@ bad:
  * NI_BUSY to retry later, or 0 for the host. An out-of-order MPDU that is
  * otherwise acceptable sets @hole and goes to reorder.
  */
-static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
+static u32 __hi ul_forward(volatile struct wfo_rx_mbox *mb, u8 *buf, u32 dma, u32 *hole,
 			   struct ul_batch *b)
 {
-	u8 *ul = kseg1(mb[WFO_RXM_UL_STATE_DMA]);
-	u32 tid, amsdu, seq, sta, pn_lo, pn_hi, pend, ba, expect, ooo, last_hi;
+	u8 *ul = kseg1(mb->ul_state_dma);
+	u32 tid, amsdu, seq, sta, a4, qoff, pn_lo, pn_hi, pend, ba, expect, ooo, last_hi;
 	u32 replay, order, wr, rd, rel, room, left, frames, cfg, ring, total, n, len;
 	struct plan p[MAX_PLAN];
 	struct rx_frame f;
@@ -462,7 +551,7 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 	u8 *h, *iv, *body, *eth;
 	u32 hdr, pfx[5];
 
-	if (!mb[WFO_RXM_VP_REG] || !mb[WFO_RXM_UL_ENABLE])
+	if (!mb->vp_reg || !mb->ul_enable)
 		return 0;
 	/* With FE off the host owns TCP/UDP as well; keep the MPDU intact. */
 	if (!fe_enabled())
@@ -471,15 +560,17 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 	hdr = rx_classify(mb, buf, &f);
 	if (!hdr) {
 		if (f.why != REJ_NONE) {
-			mb[WFO_RXM_UL_FAIL]++;
+			mb->ul_fail++;
 			reject(mb, f.why);
 		}
 		return 0;
 	}
 	h = (u8 *)f.pfx + ((u32)f.wire & 3);
 	sta = !!(h[1] & 2);
-	tid = h[24] & 15;
-	amsdu = h[24] & 0x80;
+	a4 = (h[1] & 3) == 3;
+	qoff = a4 ? 30 : 24;
+	tid = h[qoff] & 15;
+	amsdu = h[qoff] & 0x80;
 	seq = frame_seq(h);
 	st = (volatile u32 *)(ul + (f.macid * WFO_UL_TIDS + tid) * WFO_UL_TID_BYTES);
 	iv = h + hdr;
@@ -489,7 +580,7 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 	pend = b->state == st;
 	ba = pend ? WFO_UL_SN_VALID | b->next : st[WFO_UL_SN];
 	if (!(ba & WFO_UL_SN_VALID)) {
-		mb[WFO_RXM_UL_NO_BA]++;
+		mb->ul_no_ba++;
 		return 0;
 	}
 	expect = ba & 4095;
@@ -500,12 +591,12 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 	order = (f.macid * WFO_UL_TIDS + tid) << 12 | expect;
 	if (ooo) {
 		/* Reorder already vetted this head; retry without counting. */
-		if (tbl(ctx_mem(mb), WFO_RX_REORDER_SEARCH)[0] ==
-		    (KEY_VALID | mb[WFO_RXM_WORK_PROCESS] << 24 | order)) {
+		if (!mb->skip_hole && tbl(ctx_mem(mb), WFO_RX_REORDER_SEARCH)[0] ==
+		    (KEY_VALID | WORK_TAG(mb->work_process) << 24 | order)) {
 			*hole = order;
 			return 0;
 		}
-		mb[WFO_RXM_UL_OOO]++;
+		mb->ul_ooo++;
 		/* A retry behind the window with an old PN is a duplicate. */
 		if ((h[1] & 8) && ((seq - expect) & 4095) >= 2048 && replay)
 			return WFO_WORK_ARM_DONE;
@@ -513,21 +604,21 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 			return 0;
 	}
 	if (replay) {
-		mb[WFO_RXM_UL_REPLAY]++;
+		mb->ul_replay++;
 		return 0;
 	}
 	/*
 	 * The NI holds two consumed descriptors and wants more than two free
 	 * before each submission; its read pointer alone does not free them.
 	 */
-	wr = mb[WFO_RXM_VP_WRITE];
-	rd = mb[WFO_RXM_VP_READ];
-	rel = mb[WFO_RXM_VP_RELEASED];
+	wr = mb->vp_write;
+	rd = mb->vp_read;
+	rel = mb->vp_released;
 	if (rd - rel > 2)
-		mb[WFO_RXM_VP_RELEASED] = rel = rd - 2;
+		mb->vp_released = rel = rd - 2;
 	room = (rel - wr - 1) & VP_MASK;
 	if (room <= 2) {
-		mb[WFO_RXM_UL_NI_BUSY]++;
+		mb->ul_ni_busy++;
 		return NI_BUSY;
 	}
 	room -= 2;
@@ -535,27 +626,51 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 		room = MAX_PLAN;
 	left = f.len - hdr - 20;
 	if (amsdu) {
-		frames = plan_amsdu(mb, buf, h, body, left, sta, room, p);
+		frames = plan_amsdu(mb, buf, h, body, left, h[1] & 3, room, p);
 		if (!frames || frames == NI_BUSY)
 			return frames;
 	} else {
 		/* LLC + IPv4 + UDP is 36 bytes: a 42-byte Ethernet frame. */
-		const u8 *da = h + (sta ? 4 : 16);
+		const u8 *da = h + (sta && !a4 ? 4 : 16);
 
 		if (left < 36 || left + 6 > 2048 || (da[0] & 1) ||
-		    !tcp_udp(stage(pfx, body, 5))) {
+		    !ul_proto_ok(stage(pfx, body, 5), body, left)) {
 			reject(mb, REJ_PROTO);
 			return 0;
 		}
 		copy_bytes((u8 *)p[0].addr, da, 6);
-		copy_bytes((u8 *)p[0].addr + 6, h + (sta ? 16 : 10), 6);
+		copy_bytes((u8 *)p[0].addr + 6,
+			   h + (a4 ? 24 : (sta ? 16 : 10)), 6);
 		p[0].range = (u32)(body - 6 - buf) | (left + 6) << 16;
 		frames = 1;
 	}
 	/* The host must see the exception before later TIDs move on. */
-	if (ooo) {
+	if (ooo && !mb->skip_hole) {
 		*hole = order;
 		return 0;
+	}
+	cfg = tbl(ul, WFO_UL_PEER_CONFIG)[f.macid];
+	if (cfg & WFO_UL_CFG_AP_ISOLATE) {
+		u8 *tx = kseg1(mb->pe1_ctx);
+		u32 wid = cfg & WFO_UL_CFG_WIFI_ID;
+
+		for (n = 0; n < frames; n++) {
+			const u32 *da_w = p[n].addr;
+			u32 id;
+
+			for (id = 1; id < 128; id++) {
+				u32 pcfg = tbl(ul, WFO_UL_PEER_CONFIG)[id];
+				const u32 *pa;
+
+				if ((pcfg & (WFO_UL_CFG_ADMIT | WFO_UL_CFG_WIFI_ID)) !=
+				    (WFO_UL_CFG_ADMIT | wid))
+					continue;
+				pa = tbl(tx, WFO_TX_PEER_ADDR + id * 8);
+				if (da_w[0] == pa[0] &&
+				    !((da_w[1] ^ pa[1]) & 0xffff))
+					return 0;
+			}
+		}
 	}
 	if (epp_peak() + vp_pending(wr, rd) + frames > WFO_NI_EPP_GATE &&
 	    !epp_retry(mb, wr, frames)) {
@@ -563,8 +678,7 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 		return NI_BUSY;
 	}
 	/* Commit only once every subframe and the NI room are known good. */
-	cfg = tbl(ul, WFO_UL_PEER_CONFIG)[f.macid];
-	ring = mb[WFO_RXM_UL_RING_DMA];
+	ring = mb->ul_ring_dma;
 	total = 0;
 	for (n = 0; n < frames; n++) {
 		len = p[n].range >> 16;
@@ -595,9 +709,9 @@ static u32 __hi ul_forward(volatile u32 *mb, u8 *buf, u32 dma, u32 *hole,
 	b->ni_bytes += total;
 	tbl(ctx_mem(mb), WFO_RX_PEER_BYTES)[f.macid] += f.len - 4;
 	if (amsdu)
-		mb[WFO_RXM_UL_AMSDU]++;
+		mb->ul_amsdu++;
 	/* The doorbell rings after the batch publishes the PN/SN. */
-	mb[WFO_RXM_VP_WRITE] = wr + frames;
+	mb->vp_write = wr + frames;
 	return WFO_WORK_NI_PENDING | ((wr + frames) & WFO_WORK_NI_SEQ);
 }
 
@@ -626,6 +740,15 @@ static u32 __hi __attribute__((minsize)) needs_barrier(const u8 *buf, u32 wd)
 	return fc != 0xb4 && fc != 0xc4 && fc != 0xd4 && fc != 0x94;
 }
 
+/* Whether the RXQ holds a frame capture has not taken yet. */
+static inline u32 rxq_more(volatile struct wfo_rx_mbox *mb, u8 *mem, const u32 *bufs)
+{
+	u32 id = tbl(mem, WFO_RX_SLOT_MAP)[mb->rxq_cons];
+
+	return WFO_GET(WFO_RXI_TAG, *(volatile u32 *)kseg1(bufs[id])) ==
+	       next_tag(mb->rxq_tag);
+}
+
 /*
  * The head MPDU at @rd is ahead of its BA window. Scan later work for the
  * missing MPDU, forwarding frames of other TIDs on the way. Returns 1 to
@@ -633,30 +756,29 @@ static u32 __hi __attribute__((minsize)) needs_barrier(const u8 *buf, u32 wd)
  * covers air retries before the TID is left to mac80211's reorder.
  */
 static inline __attribute__((always_inline)) u32
-reorder(volatile u32 *mb, u8 *mem, u32 rd, u32 order, struct ul_batch *b,
+reorder(volatile struct wfo_rx_mbox *mb, u8 *mem, u32 rd, u32 order, struct ul_batch *b,
 	const u32 *bufs)
 {
-	u32 wr = mb[WFO_RXM_WORK_WRITE], *search = tbl(mem, WFO_RX_REORDER_SEARCH);
-	u32 key = KEY_VALID | rd << 24 | order, scan, n, hint, item, dma, wd;
+	u32 wr = mb->work_write, *search = tbl(mem, WFO_RX_REORDER_SEARCH);
+	u32 key = KEY_VALID | WORK_TAG(rd) << 24 | order, scan, n, hint, item, dma, wd;
 	u32 same, seq, unused, owner, waited, hold, *st;
-	volatile u32 *bar = (volatile u32 *)mb[WFO_MB_BAR];
 	struct rx_frame f;
 	u8 *buf, *h;
 
 	if (search[0] != key) {
-		search[2] = bar[PCIE_TSF_LOW / 4];
-		mb[WFO_RXM_REORDER + WFO_REORDER_HOLES]++;
+		search[2] = pnow();
+		mb->reorder[WFO_REORDER_HOLES]++;
 	}
-	scan = search[0] == key ? search[1] : (rd + 1) & RING_MASK;
+	scan = search[0] == key ? search[1] : (rd + 1) & WORK_MASK;
 	search[0] = key;
 	sync();
-	for (n = 0; scan != wr && n < REORDER_SCAN; scan = (scan + 1) & RING_MASK, n++) {
+	for (n = 0; scan != wr && n < REORDER_SCAN; scan = (scan + 1) & WORK_MASK, n++) {
 		st = work_status(mem) + scan;
 		hint = *st;
 		if ((hint & WFO_WORK_NI_PENDING) || hint == WFO_WORK_ARM_DONE)
 			continue;
 		/* Skip what this head's scan already saw for its own TID. */
-		if (hint && hint >> 23 == rd && !((hint ^ order) & 0x7ff000) &&
+		if (hint && hint >> 23 == WORK_TAG(rd) && !((hint ^ order) & 0x7ff000) &&
 		    (hint & 4095) != (order & 4095))
 			continue;
 		item = work_ids(mem)[scan];
@@ -666,14 +788,14 @@ reorder(volatile u32 *mb, u8 *mem, u32 rd, u32 order, struct ul_batch *b,
 		if (!needs_barrier(buf, wd))
 			continue;
 		if (!rx_classify(mb, buf, &f)) {
-			mb[WFO_RXM_REORDER + WFO_REORDER_ABORT]++;
-			return 0;
+			/* Host-bound frame: it keeps its place, the scan moves on. */
+			continue;
 		}
 		h = (u8 *)f.pfx + ((u32)f.wire & 3);
 		same = f.macid == order >> 16 && (h[24] & 15) == ((order >> 12) & 15);
 		seq = frame_seq(h);
 		if (same && seq != (order & 4095)) {
-			*st = rd << 23 | f.macid << 16 | (h[24] & 15) << 12 | seq;
+			*st = WORK_TAG(rd) << 23 | f.macid << 16 | (h[24] & 15) << 12 | seq;
 			continue;
 		}
 		unused = 0;
@@ -683,134 +805,145 @@ reorder(volatile u32 *mb, u8 *mem, u32 rd, u32 order, struct ul_batch *b,
 			return 1;
 		}
 		if (!owner) {
-			mb[WFO_RXM_REORDER + WFO_REORDER_ABORT]++;
+			mb->reorder[WFO_REORDER_ABORT]++;
 			return 0;
 		}
 		*st = owner;
-		mb[WFO_RXM_LOOKAHEAD]++;
+		mb->lookahead++;
 		if (same) {
-			waited = bar[PCIE_TSF_LOW / 4] - search[2];
-			mb[WFO_RXM_REORDER + WFO_REORDER_FILLED]++;
-			mb[WFO_RXM_REORDER + WFO_REORDER_WAIT_1MS + (waited >= 1000) +
-			   (waited >= 4000) + (waited >= 16000)]++;
+			waited = us_since(search[2]);
+			mb->reorder[WFO_REORDER_FILLED]++;
+			mb->reorder[WFO_REORDER_WAIT_1MS + (waited >= 1000) +
+				    (waited >= 4000) + (waited >= 16000)]++;
 			return 1;
 		}
-		mb[WFO_RXM_CROSS_TID]++;
+		mb->cross_tid++;
 	}
 	search[1] = scan;
 	if (scan != wr)
 		return 1;
-	/* Capture may not have seen the latest RXQ batch yet; look again. */
-	if (((wr + 1) & RING_MASK) != mb[WFO_RXM_WORK_READ] &&
-	    wr == mb[WFO_RXM_WORK_WRITE] && mb[WFO_RXM_RXQ_CONS] == mb[WFO_RXM_HW_PROD])
-		mb[WFO_RXM_HW_PROD] = PCIE_IDX_HW(bar[PCIE_RXQ_IDX / 4]);
 	/*
 	 * Hold while capture has more to deliver or the wait is short; a full
-	 * work ring must fall back so the host can free its head. 2.4 GHz
+	 * work ring or an empty buffer pool must fall back so the host can free
+	 * its head. 2.4 GHz
 	 * retries take longer than 5 GHz ones.
 	 */
-	hold = ((wr + 1) & RING_MASK) != mb[WFO_RXM_WORK_READ] &&
-	       (wr != mb[WFO_RXM_WORK_WRITE] ||
-		mb[WFO_RXM_RXQ_CONS] != mb[WFO_RXM_HW_PROD] ||
-		bar[PCIE_TSF_LOW / 4] - search[2] <
-		(mb[WFO_MB_BAR] == WFO_PE_BAR_SLOT1 ? 16000 : 4000));
+	hold = ((wr + 1) & WORK_MASK) != mb->work_read &&
+	       mb->idle_count &&
+	       (wr != mb->work_write || rxq_more(mb, mem, bufs) ||
+		us_since(search[2]) <
+		(mb->bar == WFO_PE_BAR_SLOT1 ? 16000 :
+		 REORDER_HOLD_US));
 	if (!hold)
-		mb[WFO_RXM_REORDER + WFO_REORDER_TIMEOUT]++;
+		mb->reorder[WFO_REORDER_TIMEOUT]++;
 	return hold;
 }
 
-static void __attribute__((noinline)) rxq_poll(volatile u32 *mb)
+static void __attribute__((noinline)) rxq_poll(volatile struct wfo_rx_mbox *mb)
 {
-	volatile u32 *bar = (volatile u32 *)mb[WFO_MB_BAR];
+	volatile u32 *bar = (volatile u32 *)mb->bar;
 	u32 rdu;
 
-	mb[WFO_RXM_HW_PROD] = PCIE_IDX_HW(bar[PCIE_RXQ_IDX / 4]);
+	mb->hw_prod = PCIE_IDX_HW(bar[PCIE_RXQ_IDX / 4]);
 	rdu = bar[PCIE_ISR / 4] & (PCIE_ISR_RXQ_RDU | PCIE_ISR_RPQ_RDU);
 	if (!rdu)
 		return;
-	mb[WFO_RXM_RDU_RXQ] += !!(rdu & PCIE_ISR_RXQ_RDU);
-	mb[WFO_RXM_RDU_RPQ] += !!(rdu & PCIE_ISR_RPQ_RDU);
+	mb->rdu[0] += !!(rdu & PCIE_ISR_RXQ_RDU);
+	mb->rdu[1] += !!(rdu & PCIE_ISR_RPQ_RDU);
 	bar[PCIE_ISR / 4] = rdu;
 }
 
-static void __attribute__((noinline)) reclaim(volatile u32 *mb, const u32 *bufs)
+static void __attribute__((noinline)) reclaim(volatile struct wfo_rx_mbox *mb, const u32 *bufs)
 {
 	u8 *mem = ctx_mem(mb);
 	volatile u32 *vp;
 
-	if (mb[WFO_RXM_VP_REG]) {
-		vp = (volatile u32 *)mb[WFO_RXM_VP_REG];
-		mb[WFO_RXM_VP_READ] += (vp[VP_READ / 4] - mb[WFO_RXM_VP_READ]) & VP_MASK;
+	if (mb->vp_reg) {
+		vp = (volatile u32 *)mb->vp_reg;
+		mb->vp_read += (vp[VP_READ / 4] - mb->vp_read) & VP_MASK;
 	}
 	tail_release(mb, mem, bufs);
 	work_release(mb, mem, bufs);
+	ooo_release(mb, mem, bufs);
 }
 
 /*
  * Move up to RX_BATCH filled RXBDs to the work ring, refilling each RXBD
  * from the idle pool. The cursors are published once at the end.
  */
-static void __hi capture(volatile u32 *mb, const u32 *bufs)
+static u32 __hi capture(volatile struct wfo_rx_mbox *mb, const u32 *bufs)
 {
 	u8 *mem = ctx_mem(mb);
-	u32 slot = mb[WFO_RXM_RXQ_CONS], wr = mb[WFO_RXM_WORK_WRITE];
-	u32 rd = mb[WFO_RXM_WORK_READ], idle = mb[WFO_RXM_IDLE_COUNT];
-	u32 tag = mb[WFO_RXM_RXQ_TAG], rxbd = mb[WFO_RXM_RXBD_DMA];
+	u32 slot = mb->rxq_cons, wr = mb->work_write;
+	u32 rd = mb->work_read, idle = mb->idle_count;
+	u32 tag = mb->rxq_tag, rxbd = mb->rxbd_dma;
 	u32 *map = tbl(mem, WFO_RX_SLOT_MAP), n, id, info, fresh;
 	volatile u32 *bd;
 
-	if (!mb[WFO_RXM_ADDR_DMA])
-		return;
+	if (!mb->addr_dma)
+		return 0;
+	/* RDU and the producer index are PCIe reads: sample them now and then. */
+	if (!(++mb->poll_ctr & 15))
+		rxq_poll(mb);
 	for (n = 0; n < RX_BATCH; n++) {
-		if (slot == mb[WFO_RXM_HW_PROD])
-			rxq_poll(mb);
-		if (((wr + 1) & RING_MASK) == rd || mb[WFO_RXM_HW_PROD] == slot)
-			break;
 		id = map[slot];
 		info = *(volatile u32 *)kseg1(bufs[id]);
-		if (WFO_GET(WFO_RXI_TAG, info) != next_tag(tag)) {
-			/* Keep RDU visible even inside a sampled producer batch. */
-			rxq_poll(mb);
+		/* The buffer tag says a frame landed; the RXQ index is a slow PCIe read. */
+		if (WFO_GET(WFO_RXI_TAG, info) != next_tag(tag))
+			break;
+		if (!idle || ((wr + 1) & WORK_MASK) == rd) {
+			if (idle)
+				mb->stall_work++;
+			else
+				mb->stall_idle++;
 			break;
 		}
-		sync();
 		work_ids(mem)[wr] = id |
-			(dfs_stale(&mb[WFO_MB_DFS_EPOCH_RXQ], slot) ? WFO_WORK_ID_OLD : 0);
+			(dfs_stale(&mb->dfs_epoch[0], slot) ? WFO_WORK_ID_OLD : 0);
 		fresh = tbl(mem, WFO_RX_IDLE_IDS)[--idle];
 		map[slot] = fresh;
 		bd = kseg1(rxbd + slot * 8);
 		bd[1] = bufs[fresh];
-		/* Read back so the address is in DDR before PCIe gets the RXBD. */
-		(void)bd[1];
-		wr = (wr + 1) & RING_MASK;
+		wr = (wr + 1) & WORK_MASK;
 		tag = next_tag(tag);
-		slot = (slot + 1) & RING_MASK;
+		slot = (slot + 1) & RXQ_MASK;
 	}
 	if (!n)
-		return;
+		return 0;
+	/* Read back the last address so the batch is in DDR before PCIe gets the RXBDs. */
+	(void)bd[1];
 	sync();
-	mb[WFO_RXM_IDLE_COUNT] = idle;
-	mb[WFO_RXM_WORK_WRITE] = wr;
-	mb[WFO_RXM_RXQ_TAG] = tag;
-	mb[WFO_RXM_CAPTURED] += n;
-	mb[WFO_RXM_RXQ_CONS] = slot;
+	mb->idle_count = idle;
+	mb->work_write = wr;
+	mb->rxq_tag = tag;
+	mb->captured += n;
+	mb->rxq_cons = slot;
+	return n;
 }
 
-static void __attribute__((noinline)) rxbd_kick(volatile u32 *mb)
+static void __attribute__((noinline)) rxbd_kick(volatile struct wfo_rx_mbox *mb)
 {
-	if (mb[WFO_RXM_RXBD_IDX] == mb[WFO_RXM_RXQ_CONS])
+	if (mb->rxbd_idx == mb->rxq_cons)
 		return;
 	sync();
-	wr16(mb[WFO_MB_BAR] + PCIE_RXQ_IDX, mb[WFO_RXM_RXQ_CONS]);
-	mb[WFO_RXM_RXBD_IDX] = mb[WFO_RXM_RXQ_CONS];
+	wr16(mb->bar + PCIE_RXQ_IDX, mb->rxq_cons);
+	mb->rxbd_idx = mb->rxq_cons;
 }
 
-/* Reclaim with one completion snapshot, capture, then return the RXBDs. */
-void __hi rx_capture(volatile u32 *mb, const u32 *bufs)
+/*
+ * Reclaim with one completion snapshot, then capture and return the RXBDs
+ * batch by batch while the hardware keeps filling them: a large A-MPDU
+ * lands at once and must not wait for work processing between batches.
+ */
+void __hi rx_capture(volatile struct wfo_rx_mbox *mb, const u32 *bufs)
 {
+	u32 n;
+
 	reclaim(mb, bufs);
-	capture(mb, bufs);
-	rxbd_kick(mb);
+	do {
+		n = capture(mb, bufs);
+		rxbd_kick(mb);
+	} while (n == RX_BATCH);
 }
 
 /*
@@ -870,14 +1003,14 @@ static inline u32 physts_rssi(const u8 *d, u32 len, u32 ppdu, u32 to_self,
 }
 
 /* Returns whether a PPDU status report may be dropped. */
-static inline u32 physts_skip(volatile u32 *mb, u8 *mem, u8 *buf, u32 wd)
+static inline u32 physts_skip(volatile struct wfo_rx_mbox *mb, u8 *mem, u8 *buf, u32 wd)
 {
 	u32 len = wd & WFO_RXWD0_LEN, off = rx_body_offset(wd), macid, now;
 	u32 phy_off = 0, user = 0, rssi, cfo;
 
 	/* Keep room on the ARM ring before any clock advances. */
 	if (!(wd & WFO_RXWD0_MAC_INFO) ||
-	    ((mb[WFO_RXM_ARM_PROD] - mb[WFO_RXM_ARM_CONS]) & RING_MASK) >= ARM_RING_SLACK)
+	    ((mb->arm_prod - mb->arm_cons) & RING_MASK) >= ARM_RING_SLACK)
 		return 1;
 	if (len < 12 || off + len > (*(u32 *)buf & WFO_RXI_LEN))
 		return 1;
@@ -897,7 +1030,7 @@ static inline u32 physts_skip(volatile u32 *mb, u8 *mem, u8 *buf, u32 wd)
  * the host handles a frame that may change receive state, data with the
  * FE enabled waits; with FE off the host takes everything in order anyway.
  */
-static u32 __hi __attribute__((minsize)) work_one(volatile u32 *mb,
+static u32 __hi __attribute__((minsize)) work_one(volatile struct wfo_rx_mbox *mb,
 						  struct ul_batch *b,
 						  const u32 *bufs)
 {
@@ -905,17 +1038,17 @@ static u32 __hi __attribute__((minsize)) work_one(volatile u32 *mb,
 	u32 host_only = 0, rd, item, dma, wd, type, owner, hole = 0, prod, sticky;
 	u32 *st;
 
-	if (mb[WFO_RXM_ARM_BARRIER]) {
-		if (mb[WFO_RXM_ARM_PROD] == mb[WFO_RXM_ARM_CONS]) {
-			mb[WFO_RXM_ARM_BARRIER] = 0;
+	if (mb->arm_barrier) {
+		if (mb->arm_prod == mb->arm_cons) {
+			mb->arm_barrier = 0;
 		} else {
 			if (fe_enabled())
 				return 0;
 			host_only = 1;
 		}
 	}
-	rd = mb[WFO_RXM_WORK_PROCESS];
-	if (rd == mb[WFO_RXM_WORK_WRITE])
+	rd = mb->work_process;
+	if (rd == mb->work_write)
 		return 0;
 	sync();
 	st = work_status(mem) + rd;
@@ -930,8 +1063,8 @@ static u32 __hi __attribute__((minsize)) work_one(volatile u32 *mb,
 	type = WFO_GET(WFO_RXWD0_TYPE, wd);
 	if ((item & WFO_WORK_ID_OLD) && type == WFO_RX_TYPE_DFS)
 		owner = WFO_WORK_ARM_DONE;
-	else if (type == WFO_RX_TYPE_PPDU && !host_only && mb[WFO_RXM_VP_REG] &&
-		 mb[WFO_RXM_UL_ENABLE] && physts_skip(mb, mem, buf, wd))
+	else if (type == WFO_RX_TYPE_PPDU && !host_only && mb->vp_reg &&
+		 mb->ul_enable && physts_skip(mb, mem, buf, wd))
 		owner = WFO_WORK_ARM_DONE;
 	else if (host_only || type)
 		owner = 0;
@@ -940,51 +1073,69 @@ static u32 __hi __attribute__((minsize)) work_one(volatile u32 *mb,
 	/* Keep the head on NI congestion rather than pushing it to the host. */
 	if (owner == NI_BUSY)
 		return 0;
-	if (hole && reorder(mb, mem, rd, hole, b, bufs))
-		return 0;
+	if (hole) {
+		if (reorder(mb, mem, rd, hole, b, bufs))
+			return 0;
+		/*
+		 * The missing MPDU did not come. Take the head and move the
+		 * expected SN past the hole, as mac80211 would after its
+		 * timeout, instead of leaving the TID to the host.
+		 */
+		hole = 0;
+		mb->skip_hole = 1;
+		owner = ul_forward(mb, buf, dma, &hole, b);
+		mb->skip_hole = 0;
+		if (owner == NI_BUSY)
+			return 0;
+		if (owner)
+			mb->hole_skipped++;
+	}
 	*st = owner;
 	if (!owner) {
-		prod = mb[WFO_RXM_ARM_PROD];
-		if (((prod + 1) & RING_MASK) == mb[WFO_RXM_ARM_CONS])
+		prod = mb->arm_prod;
+		if (((prod + 1) & RING_MASK) == mb->arm_cons) {
+			mb->stall_arm++;
 			return 0;
+		}
 		/* The host syncs PN/SN from the batch before it dispatches. */
 		ul_publish(mb, b);
 		sticky = needs_barrier(buf, wd);
 		tbl(mem, WFO_RX_ARM_RING)[prod] = rd;
 		sync();
-		mb[WFO_RXM_ARM_PROD] = (prod + 1) & RING_MASK;
+		mb->arm_prod = (prod + 1) & RING_MASK;
 		if (sticky)
-			mb[WFO_RXM_ARM_BARRIER] = 1;
-		if (prod == mb[WFO_RXM_ARM_CONS])
+			mb->arm_barrier = 1;
+		if (prod == mb->arm_cons)
 			raise_event(mb);
 	}
 advance:
 	tbl(mem, WFO_RX_REORDER_SEARCH)[0] = 0;
 	sync();
-	mb[WFO_RXM_WORK_PROCESS] = (rd + 1) & RING_MASK;
+	mb->work_process = (rd + 1) & WORK_MASK;
 	return 1;
 }
 
 /* Process up to RX_BATCH work items, then ring the VP doorbell once. */
-void __hi rx_process(volatile u32 *mb, const u32 *bufs)
+void __hi rx_process(volatile struct wfo_rx_mbox *mb, const u32 *bufs)
 {
 	volatile u32 *vp;
 	struct ul_batch b;
 	u32 submitted, n;
 
-	if (mb[WFO_RXM_WORK_PROCESS] == mb[WFO_RXM_WORK_WRITE])
+	if (mb->work_process == mb->work_write)
 		return;
 	b.state = 0;
-	submitted = mb[WFO_RXM_VP_WRITE];
+	submitted = mb->vp_write;
 #pragma clang loop unroll(disable)
-	for (n = 0; n < RX_BATCH; n++)
+	for (n = 0; n < RX_BATCH; n++) {
 		if (!work_one(mb, &b, bufs))
 			break;
+	}
 	ul_publish(mb, &b);
-	if (submitted == mb[WFO_RXM_VP_WRITE])
+	if (submitted == mb->vp_write)
 		return;
-	vp = (volatile u32 *)mb[WFO_RXM_VP_REG];
+	vp = (volatile u32 *)mb->vp_reg;
 	sync();
-	vp[VP_WRITE / 4] = mb[WFO_RXM_VP_WRITE] & VP_MASK;
+	vp[VP_WRITE / 4] = mb->vp_write & VP_MASK;
 	vp[VP_DOORBELL / 4] = 1;
 }

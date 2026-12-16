@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/wireless/cortina,taurus-wfo.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Cortina Taurus Wi-Fi offload engine
+
+maintainers:
+  - Ifran Ali <khanu.i.i.k.2000@gmail.com>
+
+description:
+  The packet engines (PEs) of the Taurus network engine receive and
+  transmit Wi-Fi frames for PCIe radios without involving the CPU. The
+  PEs read DRAM only below 256 MiB and return 0xdeadbeef above it, so
+  everything they touch (firmware contexts, descriptor rings and RX
+  buffers) must come from a reserved region in that first bank.
+
+properties:
+  compatible:
+    const: cortina,taurus-wfo
+
+  memory-region:
+    maxItems: 1
+    description:
+      A shared-dma-pool node in the first 256 MiB of DRAM. All coherent
+      allocations of the engine are made from it.
+
+required:
+  - compatible
+  - memory-region
+
+additionalProperties: false
+
+examples:
+  - |
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        wfo_pool: wfo-pool@c000000 {
+            compatible = "shared-dma-pool";
+            reg = <0x0 0x0c000000 0x0 0x3000000>;
+            no-map;
+        };
+    };
+
+    wifi-offload {
+        compatible = "cortina,taurus-wfo";
+        memory-region = <&wfo_pool>;
+    };

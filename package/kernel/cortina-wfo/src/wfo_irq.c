@@ -20,24 +20,6 @@
 #define WFO_HWIRQ_FAULT		0
 #define WFO_HWIRQ_EVENT		1
 
-static DEFINE_MUTEX(wfo_irq_lock);
-static void __iomem *wfo_soft;
-static unsigned int wfo_event_irq;
-static unsigned int wfo_fault_irq;
-static struct wfo_radio *wfo_irq_radios[WFO_SLOTS];
-static u64 wfo_event_irqs;
-static u64 wfo_fault_irqs;
-
-u64 wfo_irq_event_count(void)
-{
-	return READ_ONCE(wfo_event_irqs);
-}
-
-u64 wfo_irq_fault_count(void)
-{
-	return READ_ONCE(wfo_fault_irqs);
-}
-
 void wfo_kick(struct wfo_radio *r)
 {
 	if (READ_ONCE(r->running))
@@ -46,14 +28,15 @@ void wfo_kick(struct wfo_radio *r)
 
 static irqreturn_t wfo_fault_handler(int irq, void *data)
 {
+	struct wfo_block *wfo = data;
 	unsigned int slot;
 
-	writel(0, wfo_soft + WFO_SOFT_FAULT);
-	readl(wfo_soft + WFO_SOFT_FAULT);
-	wfo_fault_irqs++;
-	wfo_engine_report_faults();
+	writel(0, wfo->soft + WFO_SOFT_FAULT);
+	readl(wfo->soft + WFO_SOFT_FAULT);
+	wfo->fault_irqs++;
+	wfo_engine_report_faults(wfo);
 	for (slot = 0; slot < WFO_SLOTS; slot++) {
-		struct wfo_radio *r = READ_ONCE(wfo_irq_radios[slot]);
+		struct wfo_radio *r = READ_ONCE(wfo->irq_radios[slot]);
 
 		if (r)
 			wake_up_all(&r->wait);
@@ -63,11 +46,11 @@ static irqreturn_t wfo_fault_handler(int irq, void *data)
 
 static bool wfo_ack_tx_event(struct wfo_radio *r)
 {
-	u32 gen = wfo_pe1_rd(r, WFO_MB_EVENT_GEN);
+	u32 gen = wfo_pe1_rd(r, event_gen);
 
-	if (gen == wfo_pe1_rd(r, WFO_MB_EVENT_ACK))
+	if (gen == wfo_pe1_rd(r, event_ack))
 		return false;
-	wfo_pe1_wr(r, WFO_MB_EVENT_ACK, gen);
+	wfo_pe1_wr(r, event_ack, gen);
 	return true;
 }
 
@@ -77,10 +60,10 @@ static bool wfo_ack_rx_event(struct wfo_radio *r)
 
 	if (!READ_ONCE(r->rx_owned) || !r->pe0.memory)
 		return false;
-	gen = wfo_pe0_rd(r, WFO_MB_EVENT_GEN);
-	if (gen == wfo_pe0_rd(r, WFO_MB_EVENT_ACK))
+	gen = wfo_pe0_rd(r, event_gen);
+	if (gen == wfo_pe0_rd(r, event_ack))
 		return false;
-	wfo_pe0_wr(r, WFO_MB_EVENT_ACK, gen);
+	wfo_pe0_wr(r, event_ack, gen);
 	return true;
 }
 
@@ -104,7 +87,7 @@ static void wfo_radio_event(struct wfo_radio *r)
 	 * queued one for it: it raises an event when a TIM changes, but
 	 * publishes the TIM through its cache, so recount PS_PENDING instead.
 	 */
-	sent = wfo_pe1_rd(r, WFO_TXM_NI_SENT);
+	sent = wfo_pe1_rd(r, ni_sent);
 	if (sent != r->tx.ni_sent_seen ||
 	    !bitmap_empty(r->ps_peers, WFO_MACIDS) ||
 	    !bitmap_empty(r->sp_peers, WFO_MACIDS)) {
@@ -115,13 +98,14 @@ static void wfo_radio_event(struct wfo_radio *r)
 
 static irqreturn_t wfo_event_handler(int irq, void *data)
 {
+	struct wfo_block *wfo = data;
 	unsigned int slot;
 
-	writel(0, wfo_soft + WFO_SOFT_EVENT);
-	readl(wfo_soft + WFO_SOFT_EVENT);
-	wfo_event_irqs++;
+	writel(0, wfo->soft + WFO_SOFT_EVENT);
+	readl(wfo->soft + WFO_SOFT_EVENT);
+	wfo->event_irqs++;
 	for (slot = 0; slot < WFO_SLOTS; slot++) {
-		struct wfo_radio *r = READ_ONCE(wfo_irq_radios[slot]);
+		struct wfo_radio *r = READ_ONCE(wfo->irq_radios[slot]);
 
 		if (r && r->pe1.memory)
 			wfo_radio_event(r);
@@ -129,7 +113,7 @@ static irqreturn_t wfo_event_handler(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
-static int wfo_irq_map(void)
+static int wfo_irq_map(struct wfo_block *wfo)
 {
 	struct irq_domain *domain;
 	struct device_node *np;
@@ -142,109 +126,111 @@ static int wfo_irq_map(void)
 	if (!domain)
 		return -ENODEV;
 
-	wfo_event_irq = irq_create_mapping(domain, WFO_HWIRQ_EVENT);
-	if (!wfo_event_irq)
+	wfo->event_irq = irq_create_mapping(domain, WFO_HWIRQ_EVENT);
+	if (!wfo->event_irq)
 		return -ENODEV;
-	wfo_fault_irq = irq_create_mapping(domain, WFO_HWIRQ_FAULT);
-	if (!wfo_fault_irq)
+	wfo->fault_irq = irq_create_mapping(domain, WFO_HWIRQ_FAULT);
+	if (!wfo->fault_irq)
 		return -ENODEV;
 	return 0;
 }
 
-static int wfo_irq_setup(void)
+static int wfo_irq_setup(struct wfo_block *wfo)
 {
 	int ret;
 
-	ret = wfo_irq_map();
+	ret = wfo_irq_map(wfo);
 	if (ret)
 		return ret;
 
-	wfo_soft = ioremap(WFO_SOFT_IRQ_PHYS, WFO_SOFT_IRQ_SIZE);
-	if (!wfo_soft)
+	wfo->soft = ioremap(WFO_SOFT_IRQ_PHYS, WFO_SOFT_IRQ_SIZE);
+	if (!wfo->soft)
 		return -ENOMEM;
 	/* A pending soft interrupt means someone else drives these lines */
-	if (readl(wfo_soft + WFO_SOFT_EVENT) ||
-	    readl(wfo_soft + WFO_SOFT_FAULT)) {
+	if (readl(wfo->soft + WFO_SOFT_EVENT) ||
+	    readl(wfo->soft + WFO_SOFT_FAULT)) {
 		ret = -EBUSY;
 		goto unmap;
 	}
 
-	ret = request_irq(wfo_event_irq, wfo_event_handler, IRQF_NO_AUTOEN,
-			  "cortina-wfo-event", wfo_irq_radios);
+	ret = request_irq(wfo->event_irq, wfo_event_handler, IRQF_NO_AUTOEN,
+			  "cortina-wfo-event", wfo);
 	if (ret)
 		goto unmap;
-	ret = request_irq(wfo_fault_irq, wfo_fault_handler, IRQF_NO_AUTOEN,
-			  "cortina-wfo-fault", wfo_irq_radios);
+	ret = request_irq(wfo->fault_irq, wfo_fault_handler, IRQF_NO_AUTOEN,
+			  "cortina-wfo-fault", wfo);
 	if (ret) {
-		free_irq(wfo_event_irq, wfo_irq_radios);
+		free_irq(wfo->event_irq, wfo);
 		goto unmap;
 	}
-	enable_irq(wfo_fault_irq);
-	enable_irq(wfo_event_irq);
-	wfo_engine_fault_notify(WFO_PE_SOFT_FAULT);
+	enable_irq(wfo->fault_irq);
+	enable_irq(wfo->event_irq);
+	wfo_engine_fault_notify(wfo, WFO_PE_SOFT_FAULT);
 	return 0;
 
 unmap:
-	iounmap(wfo_soft);
-	wfo_soft = NULL;
+	iounmap(wfo->soft);
+	wfo->soft = NULL;
 	return ret;
 }
 
-static void wfo_irq_teardown(void)
+static void wfo_irq_teardown(struct wfo_block *wfo)
 {
-	wfo_engine_fault_notify(0);
-	disable_irq(wfo_fault_irq);
-	writel(0, wfo_soft + WFO_SOFT_FAULT);
-	free_irq(wfo_fault_irq, wfo_irq_radios);
-	disable_irq(wfo_event_irq);
-	writel(0, wfo_soft + WFO_SOFT_EVENT);
-	free_irq(wfo_event_irq, wfo_irq_radios);
-	iounmap(wfo_soft);
-	wfo_soft = NULL;
+	wfo_engine_fault_notify(wfo, 0);
+	disable_irq(wfo->fault_irq);
+	writel(0, wfo->soft + WFO_SOFT_FAULT);
+	free_irq(wfo->fault_irq, wfo);
+	disable_irq(wfo->event_irq);
+	writel(0, wfo->soft + WFO_SOFT_EVENT);
+	free_irq(wfo->event_irq, wfo);
+	iounmap(wfo->soft);
+	wfo->soft = NULL;
 }
 
 int wfo_irq_register(struct wfo_radio *r)
 {
+	struct wfo_block *wfo = r->wfo;
 	u32 count;
 	int ret = 0;
 
-	mutex_lock(&wfo_irq_lock);
-	if (!wfo_soft)
-		ret = wfo_irq_setup();
+	mutex_lock(&wfo->irq_lock);
+	if (!wfo->soft)
+		ret = wfo_irq_setup(wfo);
 	if (!ret) {
-		WRITE_ONCE(wfo_irq_radios[r->slot], r);
-		count = wfo_pe1_rd(r, WFO_MB_EVENT_COUNT);
-		wfo_pe1_wr(r, WFO_TXM_PS_BUFFERED, 0);
-		wfo_pe1_wr(r, WFO_MB_EVENT_ACK, count);
-		wfo_pe1_wr(r, WFO_MB_EVENT_GEN, count);
-		wfo_pe1_wr(r, WFO_MB_EVENT_ADDR, WFO_PE_SOFT_EVENT);
+		WRITE_ONCE(wfo->irq_radios[r->slot], r);
+		count = wfo_pe1_rd(r, event_count);
+		wfo_pe1_wr(r, ps_buffered, 0);
+		wfo_pe1_wr(r, event_ack, count);
+		wfo_pe1_wr(r, event_gen, count);
+		wfo_pe1_wr(r, event_addr, WFO_PE_SOFT_EVENT);
 		dma_wmb();
 	}
-	mutex_unlock(&wfo_irq_lock);
+	mutex_unlock(&wfo->irq_lock);
 	return ret;
 }
 
 void wfo_irq_unregister(struct wfo_radio *r)
 {
+	struct wfo_block *wfo = r->wfo;
 	unsigned int slot;
 
-	mutex_lock(&wfo_irq_lock);
-	if (!wfo_soft || wfo_irq_radios[r->slot] != r)
+	mutex_lock(&wfo->irq_lock);
+	if (!wfo->soft || wfo->irq_radios[r->slot] != r)
 		goto out;
 
 	if (r->pe1.memory)
-		wfo_pe1_wr(r, WFO_MB_EVENT_ADDR, 0);
+		wfo_pe1_wr(r, event_addr, 0);
 	if (r->pe0.memory)
-		wfo_pe0_wr(r, WFO_MB_EVENT_ADDR, 0);
+		wfo_pe0_wr(r, event_addr, 0);
 	dma_wmb();
-	WRITE_ONCE(wfo_irq_radios[r->slot], NULL);
-	synchronize_irq(wfo_event_irq);
-	synchronize_irq(wfo_fault_irq);
+	WRITE_ONCE(wfo->irq_radios[r->slot], NULL);
+	synchronize_irq(wfo->event_irq);
+	synchronize_irq(wfo->fault_irq);
 
 	for (slot = 0; slot < WFO_SLOTS; slot++)
-		if (wfo_irq_radios[slot])
+		if (wfo->irq_radios[slot])
 			goto out;
-	wfo_irq_teardown();
+	wfo_irq_teardown(wfo);
 out:
-	mutex_unlock(&wfo_irq_lock);
+	mutex_unlock(&wfo->irq_lock);
 }

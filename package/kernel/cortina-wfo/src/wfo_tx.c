@@ -105,15 +105,15 @@ int wfo_tx_start(struct wfo_radio *r)
 
 	r->tx.command = 0;
 	r->tx.producer = 0;
-	wfo_pe1_wr(r, WFO_MB_MAGIC, 0);
-	wfo_pe1_wr(r, WFO_MB_BAR,
+	wfo_pe1_wr(r, magic, 0);
+	wfo_pe1_wr(r, bar,
 		   r->slot ? WFO_PE_BAR_SLOT1 : WFO_PE_BAR_SLOT0);
-	wfo_pe1_wr(r, WFO_MB_CMD, 0);
-	wfo_pe1_wr(r, WFO_TXM_REQ_PROD, 0);
-	wfo_pe1_wr(r, WFO_TXM_REQ_CONS, 0);
-	wfo_pe1_wr(r, WFO_TXM_RING_DMA, lower_32_bits(r->tx.ring_dma));
-	wfo_pe1_wr(r, WFO_TXM_WD_DMA, lower_32_bits(r->tx.wd_pages_dma));
-	wfo_pe1_wr(r, WFO_TXM_HDR_DMA, lower_32_bits(r->tx.headers_dma));
+	wfo_pe1_wr(r, cmd, 0);
+	wfo_pe1_wr(r, req_prod, 0);
+	wfo_pe1_wr(r, req_cons, 0);
+	wfo_pe1_wr(r, ring_dma, lower_32_bits(r->tx.ring_dma));
+	wfo_pe1_wr(r, wd_dma, lower_32_bits(r->tx.wd_pages_dma));
+	wfo_pe1_wr(r, hdr_dma, lower_32_bits(r->tx.headers_dma));
 	wfo_tx_ownership_init(r);
 	dma_wmb();
 
@@ -121,7 +121,7 @@ int wfo_tx_start(struct wfo_radio *r)
 	if (ret)
 		return ret;
 	ret = read_poll_timeout(wfo_pe1_rd, magic, magic == WFO_MBOX_MAGIC,
-				10, 100000, false, r, WFO_MB_MAGIC);
+				10, 100000, false, r, magic);
 	if (ret) {
 		wfo_engine_ctx_stop(&r->pe1);
 		return ret;
@@ -149,14 +149,14 @@ int wfo_tx_pause(struct wfo_radio *r)
 	if (!READ_ONCE(r->tx_active))
 		return 0;
 	ret = read_poll_timeout(wfo_pe1_rd, val, val == r->tx.producer,
-				10, 100000, false, r, WFO_TXM_REQ_CONS);
+				10, 100000, false, r, req_cons);
 	if (ret)
 		return ret;
 	cmd = r->tx.command + 2;
-	wfo_pe1_wr(r, WFO_MB_CMD, cmd);
+	wfo_pe1_wr(r, cmd, cmd);
 	dma_wmb();
 	ret = read_poll_timeout(wfo_pe1_rd, val, val == cmd,
-				10, 100000, false, r, WFO_MB_CMD_ACK);
+				10, 100000, false, r, cmd_ack);
 	if (!ret)
 		r->tx.command = cmd;
 	return ret;
@@ -170,7 +170,7 @@ void wfo_tx_open(struct wfo_radio *r)
 		return;
 	spin_lock_irqsave(&r->lock, flags);
 	r->tx.command += 2;
-	wfo_pe1_wr(r, WFO_MB_CMD, r->tx.command | WFO_CMD_RUN);
+	wfo_pe1_wr(r, cmd, r->tx.command | WFO_CMD_RUN);
 	dma_wmb();
 	r->tx.paused = false;
 	wfo_tx_wake_check(r);
@@ -199,7 +199,7 @@ static unsigned int wfo_tx_req_used(struct wfo_radio *r, bool refresh)
 			    (WFO_TX_REQ_ENTRIES - 1);
 
 	if (refresh || used >= WFO_TX_REQ_STOP - 1) {
-		r->tx.consumer_cached = wfo_pe1_rd(r, WFO_TXM_REQ_CONS);
+		r->tx.consumer_cached = wfo_pe1_rd(r, req_cons);
 		used = (r->tx.producer - r->tx.consumer_cached) &
 		       (WFO_TX_REQ_ENTRIES - 1);
 	}
@@ -570,7 +570,7 @@ static void wfo_tx_waiters_add(struct wfo_radio *r, int delta)
 	unsigned long flags;
 
 	spin_lock_irqsave(&r->lock, flags);
-	wfo_pe1_wr(r, WFO_TXM_WAITERS, wfo_pe1_rd(r, WFO_TXM_WAITERS) + delta);
+	wfo_pe1_wr(r, waiters, wfo_pe1_rd(r, waiters) + delta);
 	dma_wmb();
 	spin_unlock_irqrestore(&r->lock, flags);
 }
@@ -704,8 +704,10 @@ static int wfo_tx_classify(struct wfo_radio *r, struct wfo_tx_frame *f)
 	f->is_peer = f->macid && READ_ONCE(peer->is_sta);
 	f->encap = f->info->encap;
 	if (f->encap)
-		f->hdr_len = peer->qos ? sizeof(struct ieee80211_qos_hdr) :
-					 sizeof(struct ieee80211_hdr_3addr);
+		f->hdr_len = peer->use_4addr ?
+			     (peer->qos ? WFO_HDR_LEN_4ADDR_QOS : WFO_HDR_LEN_4ADDR) :
+			     (peer->qos ? sizeof(struct ieee80211_qos_hdr) :
+					  sizeof(struct ieee80211_hdr_3addr));
 	else
 		f->hdr_len = wfo_ieee80211_hdrlen(hdr->frame_control);
 	f->pkt_len = f->encap ?
@@ -721,7 +723,7 @@ static int wfo_tx_classify(struct wfo_radio *r, struct wfo_tx_frame *f)
 	hdr = (void *)skb->data;
 	fc = hdr->frame_control;
 	f->data = f->encap || ieee80211_is_data_present(fc);
-	if (f->encap && f->is_peer && peer->client)
+	if (f->encap && f->is_peer && (peer->client || peer->use_4addr))
 		f->mcast = false;
 	else
 		f->mcast = is_multicast_ether_addr(f->encap ? skb->data :
@@ -837,6 +839,8 @@ static u32 wfo_tx_word4(struct wfo_radio *r, const struct wfo_tx_frame *f)
 		flags |= WFO_REQ4_ENCAP;
 	if (r->peers[f->macid].client)
 		flags |= WFO_REQ4_STA;
+	if (r->peers[f->macid].use_4addr)
+		flags |= WFO_REQ4_4ADDR;
 	if (f->pe_seq)
 		flags |= WFO_REQ4_PE_SEQ;
 	return flags;
@@ -929,11 +933,20 @@ static bool wfo_tx_native_template(struct wfo_radio *r,
 {
 	const struct cortina_wfo_tx_info *info = f->info;
 	const struct ieee80211_hdr *hdr = (void *)f->skb->data;
+	const struct wfo_peer *peer = &r->peers[f->macid];
+	bool fromds = ieee80211_has_fromds(hdr->frame_control);
+	bool tods = ieee80211_has_tods(hdr->frame_control);
+	bool dir_ok;
+
+	if (peer->use_4addr)
+		dir_ok = fromds && tods;
+	else if (peer->client)
+		dir_ok = tods && !fromds;
+	else
+		dir_ok = info->is_ap_vif && fromds && !tods;
 
 	return f->pe_seq && (f->flags & WFO_REQ4_HW_PN) &&
-	       READ_ONCE(r->peers[f->macid].authorized) && info->is_ap_vif &&
-	       ieee80211_has_fromds(hdr->frame_control) &&
-	       !ieee80211_has_tods(hdr->frame_control) &&
+	       READ_ONCE(peer->authorized) && dir_ok &&
 	       !info->no_ack && !info->no_ps_buffer && !info->ps_response;
 }
 
@@ -955,16 +968,18 @@ static void wfo_tx_peer_template(struct wfo_radio *r,
 		memcpy(&tmpl[2], &req[2], (WFO_REQ_HDR_WORDS - 2) * 4);
 		if (peer->rate & WFO_PEER_RATE_VALID)
 			tmpl[3] = peer->rate & ~WFO_PEER_RATE_VALID;
-		da = peer->client ? NULL : f->skb->data;
+		da = (peer->client || peer->use_4addr) ? NULL : f->skb->data;
 	} else if (wfo_tx_native_template(r, f)) {
 		tmpl[2] = FIELD_PREP(WFO_REQ2_HDR_LEN,
-				     sizeof(struct ieee80211_qos_hdr));
+				     peer->use_4addr ? WFO_HDR_LEN_4ADDR_QOS :
+						       sizeof(struct ieee80211_qos_hdr));
 		tmpl[3] = (peer->rate & ~WFO_PEER_RATE_VALID) |
 			  WFO_REQ3_FW_RATE;
 		tmpl[4] = FIELD_PREP(WFO_REQ4_MACID, f->macid) |
 			  WFO_REQ4_ENCAP | WFO_REQ4_HW_PN |
 			  (r->tx.checksum ? WFO_REQ4_CSUM : 0) |
-			  (peer->client ? WFO_REQ4_STA : 0);
+			  (peer->client ? WFO_REQ4_STA : 0) |
+			  (peer->use_4addr ? WFO_REQ4_4ADDR : 0);
 		tmpl[5] = req[5];
 		da = hdr->addr1;
 	} else {
@@ -1033,7 +1048,7 @@ static void wfo_tx_commit(struct wfo_radio *r, struct wfo_tx_frame *f,
 	skb_tx_timestamp(skb);
 	dma_wmb();
 	r->tx.producer = (r->tx.producer + 1) & (WFO_TX_REQ_ENTRIES - 1);
-	wfo_pe1_wr(r, WFO_TXM_REQ_PROD, r->tx.producer);
+	wfo_pe1_wr(r, req_prod, r->tx.producer);
 	dma_wmb();
 	if (r->tx.occupied >= WFO_TX_STOP || used + 1 >= WFO_TX_REQ_STOP)
 		wfo_tx_stop_for_credit(r);

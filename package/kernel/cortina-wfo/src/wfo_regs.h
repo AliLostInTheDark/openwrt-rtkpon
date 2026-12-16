@@ -14,7 +14,6 @@
 #define WFO_R_HAXI_DMA_STOP1		0x1010
 #define  WFO_DMA_STOP_RXQ		BIT(0)
 #define  WFO_DMA_STOP_RPQ		BIT(1)
-#define  WFO_DMA_STOP_ACH(n)		BIT(8 + (n))
 #define  WFO_DMA_STOP_CH8		BIT(16)
 #define  WFO_DMA_STOP_CH9		BIT(17)
 #define  WFO_DMA_STOP_TX		(GENMASK(11, 8) | WFO_DMA_STOP_CH8 | \
@@ -34,9 +33,7 @@
 #define WFO_R_RXQ_RXBD_IDX		0x1218
 #define WFO_R_RPQ_RXBD_IDX		0x121c
 #define WFO_R_RXQ_RXBD_DESA_L		0x1220
-#define WFO_R_RXQ_RXBD_DESA_H		0x1224
 #define WFO_R_RPQ_RXBD_DESA_L		0x1228
-#define WFO_R_RPQ_RXBD_DESA_H		0x122c
 /* Host and hardware indices of one BD ring are packed in one register. */
 #define  WFO_BD_IDX_MASK		0x3ff03ff
 #define  WFO_BD_DESA_VALID		BIT(31)

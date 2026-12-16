@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Cortina Taurus packet engine Wi-Fi offload: backend registration and the
+ * Cortina Taurus packet engine Wi-Fi offload: the platform driver and the
  * radio lifecycle (probe, attach, detach, free) plus VIF bookkeeping.
  */
 #include <linux/etherdevice.h>
 #include <linux/ktime.h>
 #include <linux/module.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>
 #include <linux/slab.h>
 
 #include "wfo.h"
-
-bool wfo_pe_enable = true;
-module_param_named(pe_enable, wfo_pe_enable, bool, 0444);
-MODULE_PARM_DESC(pe_enable, "Enable the Taurus PE hardware Wi-Fi offload");
 
 const u8 wfo_tid_to_ac[WFO_TIDS] = { 0, 1, 1, 0, 2, 2, 3, 3 };
 
 static u8 *wfo_ap_addr(struct wfo_radio *r)
 {
-	return (u8 *)(wfo_mb(&r->pe1) + WFO_TXM_AP_ADDR);
+	return (u8 *)wfo_tx_mbox(r)->ap_addr;
 }
 
 static u8 *wfo_peer_bssid(struct wfo_radio *r, unsigned int macid)
@@ -138,6 +136,7 @@ static void wfo_cancel_all(struct wfo_radio *r)
 static void wfo_stop_engines(struct wfo_radio *r)
 {
 	unsigned long flags;
+	unsigned int macid;
 
 	r->host_ops->quiesce_irq_napi(r->host_ctx);
 
@@ -148,6 +147,10 @@ static void wfo_stop_engines(struct wfo_radio *r)
 	wfo_sync_state(r);
 
 	wfo_cancel_all(r);
+	for (macid = 1; macid < WFO_MACIDS; macid++) {
+		if (wfo_peer_routed(r, macid))
+			wfo_ni_route(r, macid, false);
+	}
 	if (READ_ONCE(r->tx_active))
 		wfo_tx_pause(r);
 
@@ -252,6 +255,31 @@ static void wfo_fill_caps(struct wfo_radio *r, struct cortina_wfo_hw_caps *caps)
 	caps->tx_sk_pacing_shift = is_5g ? 5 : 0;
 }
 
+static void wfo_cleanup(struct wfo_radio *r, bool restore_host);
+
+static void wfo_recovery_work(struct work_struct *work)
+{
+	struct wfo_radio *r = container_of(work, struct wfo_radio,
+					   recovery_work);
+
+	if (!READ_ONCE(r->attached))
+		return;
+	dev_warn(r->host_dma_dev,
+		 "WFO radio%u: falling back to host mode after PE fault\n",
+		 r->slot);
+	wfo_cleanup(r, true);
+	wfo_engine_note_recovery(r->wfo, r->pe0.core);
+	wfo_engine_note_recovery(r->wfo, r->pe1.core);
+}
+
+static void wfo_fault_fallback_cb(void *ctx)
+{
+	struct wfo_radio *r = ctx;
+
+	if (READ_ONCE(r->attached))
+		queue_work(system_wq, &r->recovery_work);
+}
+
 static void wfo_free_radio(void *wfo_ctx);
 
 static void *wfo_probe_radio(const struct cortina_wfo_radio_info *info,
@@ -260,19 +288,19 @@ static void *wfo_probe_radio(const struct cortina_wfo_radio_info *info,
 	struct wfo_radio *r;
 	int ret;
 
-	if (!wfo_pe_enable)
-		return ERR_PTR(-EOPNOTSUPP);
 	if (!info || info->abi_version != CORTINA_WFO_ABI_VERSION ||
-	    !info->host_ops || !info->dev || info->slot >= WFO_SLOTS)
+	    !info->wfo || !info->host_ops || !info->dev || info->slot >= WFO_SLOTS)
 		return ERR_PTR(-EINVAL);
 
 	r = kvzalloc(sizeof(*r), GFP_KERNEL);
 	if (!r)
 		return ERR_PTR(-ENOMEM);
+	r->wfo = to_wfo_block(info->wfo);
 	r->host_dma_dev = info->dev;
 	r->host_ops = info->host_ops;
 	r->host_ctx = info->host_ctx;
 	r->chip = info->chip;
+	r->rx.nbufs = r->chip == CORTINA_WFO_CHIP_8852C ? WFO_RX_BUFFERS_MAX : WFO_RX_BUFFERS_2G;
 	r->rfe_type = info->rfe_type;
 	r->slot = info->slot;
 
@@ -281,6 +309,7 @@ static void *wfo_probe_radio(const struct cortina_wfo_radio_info *info,
 	init_waitqueue_head(&r->wait);
 	INIT_DELAYED_WORK(&r->work, wfo_rx_work);
 	INIT_WORK(&r->ps_work, wfo_ps_work);
+	INIT_WORK(&r->recovery_work, wfo_recovery_work);
 	wfo_tx_init(r);
 	wfo_traffic_init(r);
 
@@ -296,13 +325,17 @@ static void *wfo_probe_radio(const struct cortina_wfo_radio_info *info,
 	ret = wfo_ni_get(r);
 	if (ret && ret != -ENODEV)
 		goto err;
-	ret = wfo_engine_ctx_alloc(&r->pe1, r->slot, 1, WFO_CTX_TX_BYTES);
+	ret = wfo_engine_ctx_alloc(r->wfo, &r->pe1, r->slot, 1, WFO_CTX_TX_BYTES);
 	if (ret)
 		goto err;
+	r->pe1.fault_cb = wfo_fault_fallback_cb;
+	r->pe1.fault_ctx = r;
 	r->dma_dev = r->pe1.dev;
-	ret = wfo_engine_ctx_alloc(&r->pe0, r->slot, 0, WFO_CTX_RX_BYTES);
+	ret = wfo_engine_ctx_alloc(r->wfo, &r->pe0, r->slot, 0, WFO_CTX_RX_BYTES);
 	if (ret)
 		goto err;
+	r->pe0.fault_cb = wfo_fault_fallback_cb;
+	r->pe0.fault_ctx = r;
 
 	if (hw_caps)
 		wfo_fill_caps(r, hw_caps);
@@ -326,6 +359,7 @@ static void wfo_free_radio(void *wfo_ctx)
 	wfo_cancel_all(r);
 	wfo_engine_ctx_free(&r->pe0);
 	wfo_engine_ctx_free(&r->pe1);
+	cancel_work_sync(&r->recovery_work);
 	wfo_ni_put(r);
 	mempool_destroy(r->tx.maps);
 	kvfree(r);
@@ -453,6 +487,9 @@ static const struct cortina_wfo_backend_ops cortina_wfo_backend_ops = {
 	.rate_report		= wfo_rate_report,
 	.ba_session		= wfo_ba_session,
 	.peer_ssn		= wfo_peer_ssn,
+	.peer_tx_kbits		= wfo_peer_tx_kbits,
+	.peer_rx_kbits		= wfo_peer_rx_kbits,
+	.peer_rx_cost		= wfo_peer_rx_cost,
 	.can_aggregate_in_amsdu	= wfo_can_aggregate_in_amsdu,
 	.key			= wfo_key,
 	.flush_key		= wfo_flush_key,
@@ -460,6 +497,7 @@ static const struct cortina_wfo_backend_ops cortina_wfo_backend_ops = {
 	.sta_add		= wfo_sta_add,
 	.sta_remove		= wfo_sta_remove,
 	.sta_assoc		= wfo_sta_assoc,
+	.sta_set_4addr		= wfo_sta_set_4addr,
 	.sta_notify		= wfo_sta_notify,
 	.release_buffered_frames = wfo_release_buffered_frames,
 	.has_buffered_frames	= wfo_has_buffered_frames,
@@ -469,18 +507,39 @@ static const struct cortina_wfo_backend_ops cortina_wfo_backend_ops = {
 	.status_show		= wfo_status_show,
 };
 
-static int __init cortina_wfo_init(void)
+static int cortina_wfo_probe(struct platform_device *pdev)
 {
-	return cortina_wfo_register_backend(&cortina_wfo_backend_ops);
+	struct wfo_block *wfo;
+
+	wfo = devm_kzalloc(&pdev->dev, sizeof(*wfo), GFP_KERNEL);
+	if (!wfo)
+		return -ENOMEM;
+
+	wfo->pub.dev = &pdev->dev;
+	wfo->pub.ops = &cortina_wfo_backend_ops;
+	mutex_init(&wfo->lifecycle);
+	mutex_init(&wfo->lock);
+	spin_lock_init(&wfo->fault_lock);
+	mutex_init(&wfo->irq_lock);
+	platform_set_drvdata(pdev, &wfo->pub);
+	return 0;
 }
 
-static void __exit cortina_wfo_exit(void)
-{
-	cortina_wfo_unregister_backend(&cortina_wfo_backend_ops);
-}
+static const struct of_device_id cortina_wfo_of_match[] = {
+	{ .compatible = "cortina,taurus-wfo" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, cortina_wfo_of_match);
 
-module_init(cortina_wfo_init);
-module_exit(cortina_wfo_exit);
-MODULE_FIRMWARE("cortina/pe-radio.bin");
+static struct platform_driver cortina_wfo_driver = {
+	.probe = cortina_wfo_probe,
+	.driver = {
+		.name = "cortina-wfo",
+		.of_match_table = cortina_wfo_of_match,
+	},
+};
+module_platform_driver(cortina_wfo_driver);
+MODULE_FIRMWARE("cortina/pe-rx.bin");
+MODULE_FIRMWARE("cortina/pe-tx.bin");
 MODULE_DESCRIPTION("Cortina Taurus packet engine Wi-Fi offload (WFO)");
 MODULE_LICENSE("GPL");

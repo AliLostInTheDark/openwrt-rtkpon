@@ -78,6 +78,7 @@ static void wfo_peer_tables_zero(struct wfo_radio *r, unsigned int macid)
 	memset(wfo_pe1_tid(r, WFO_TX_PS_PENDING, macid, 0), 0, WFO_TIDS * 4);
 	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_CAPS, macid), 0);
 	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_AMSDU, macid), 0);
+	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_DROPS, macid), 0);
 	memset(wfo_pe1_tbl(r, WFO_TX_PEER_FLOWS + macid * 256), 0, 256);
 	memset(wfo_pe1_tbl(r, WFO_TX_AMSDU_QUEUES + macid * 128), 0, 128);
 	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_ROUTE, macid), 0);
@@ -109,6 +110,7 @@ static void wfo_peer_host_zero(struct wfo_peer *p)
 	p->keyidx = 0;
 	p->qos = false;
 	p->client = false;
+	p->use_4addr = false;
 	p->asleep = false;
 	p->authorized = false;
 	p->preload = false;
@@ -157,6 +159,7 @@ void wfo_peer_set_vif(struct wfo_radio *r, unsigned int macid,
 		      struct wfo_vif *vif)
 {
 	r->peers[macid].wifi_id = vif->wifi_id;
+	r->peers[macid].ap_isolate = vif->ap_isolate;
 	memcpy(wfo_pe1_tbl(r, WFO_TX_PEER_BSSID + macid * 8), vif->addr,
 	       ETH_ALEN);
 	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_ROUTE, macid), 1);
@@ -227,9 +230,8 @@ static void wfo_rate_caps(struct wfo_radio *r,
 
 	if (caps->has_he) {
 		rate = WFO_RATE_HE;
-	} else if (caps->has_ht || (band5g && caps->has_vht)) {
-		/* VHT rates are 5 GHz only; 2.4 GHz VHT peers run HT */
-		rate = band5g && caps->has_vht ? WFO_RATE_VHT : WFO_RATE_HT;
+	} else if (caps->has_ht || caps->has_vht) {
+		rate = caps->has_vht ? WFO_RATE_VHT : WFO_RATE_HT;
 		hw_caps |= caps->ht_mcs_mask | (caps->sgi ? WFO_CAPS_SGI : 0);
 	} else {
 		rate = band5g ? WFO_RATE_OFDM6 : WFO_RATE_CCK1;
@@ -314,6 +316,35 @@ int wfo_peer_ssn(void *wfo_ctx, u8 macid, u16 tid)
 			 READ_ONCE(*wfo_pe1_tid(r, WFO_TX_SEQ, macid, tid)));
 }
 
+/* TX rate to a peer over the last traffic sample, both PE and host paths */
+u32 wfo_peer_tx_kbits(void *wfo_ctx, u8 macid)
+{
+	struct wfo_radio *r = wfo_ctx;
+
+	if (!wfo_peer_ok(r, macid) || !r->peers[macid].is_sta)
+		return 0;
+	return READ_ONCE(r->peers[macid].traffic.tx_kbits);
+}
+
+/* RX rate from a peer over the last traffic sample, both PE and host paths */
+u32 wfo_peer_rx_kbits(void *wfo_ctx, u8 macid)
+{
+	struct wfo_radio *r = wfo_ctx;
+
+	if (!wfo_peer_ok(r, macid) || !r->peers[macid].is_sta)
+		return 0;
+	return READ_ONCE(r->peers[macid].traffic.rx_kbits);
+}
+
+void wfo_peer_rx_cost(void *wfo_ctx, u8 macid, u32 cost)
+{
+	struct wfo_radio *r = wfo_ctx;
+
+	if (!wfo_peer_ok(r, macid) || !r->peers[macid].is_sta)
+		return;
+	WRITE_ONCE(r->peers[macid].traffic.rx_cost, cost);
+}
+
 bool wfo_can_aggregate_in_amsdu(void *wfo_ctx, u8 macid, u8 subframes,
 				u8 segments, u16 total_len, u8 tid,
 				bool has_tx_flags, bool is_ap_vif,
@@ -392,7 +423,15 @@ static u32 wfo_tmpl_w4(struct wfo_radio *r, unsigned int macid)
 {
 	return FIELD_PREP(WFO_REQ4_MACID, macid) | WFO_REQ4_ENCAP |
 	       (r->tx.checksum ? WFO_REQ4_CSUM : 0) |
-	       (r->peers[macid].client ? WFO_REQ4_STA : 0);
+	       (r->peers[macid].client ? WFO_REQ4_STA : 0) |
+	       (r->peers[macid].use_4addr ? WFO_REQ4_4ADDR : 0);
+}
+
+static u32 wfo_peer_hdr_len(bool qos, bool use_4addr)
+{
+	if (use_4addr)
+		return qos ? WFO_HDR_LEN_4ADDR_QOS : WFO_HDR_LEN_4ADDR;
+	return qos ? WFO_HDR_LEN_QOS : WFO_HDR_LEN;
 }
 
 static void wfo_key_uplink(struct wfo_radio *r, unsigned int macid,
@@ -459,7 +498,8 @@ static void wfo_peer_tables_fill(struct wfo_radio *r, unsigned int macid,
 		   WFO_PS_TIMEOUT_SEC);
 	WRITE_ONCE(wfo_tmpl(r, macid)[2],
 		   FIELD_PREP(WFO_REQ2_HDR_LEN,
-			      caps->wme ? WFO_HDR_LEN_QOS : WFO_HDR_LEN));
+			      wfo_peer_hdr_len(caps->wme,
+					       r->peers[macid].use_4addr)));
 	memcpy(wfo_pe1_tbl(r, WFO_TX_PEER_ADDR + macid * 8), caps->addr,
 	       ETH_ALEN);
 	memcpy(wfo_pe1_tbl(r, WFO_TX_PEER_BSSID + macid * 8), caps->bssid,
@@ -475,6 +515,7 @@ static void wfo_peer_set_ids(struct wfo_radio *r, unsigned int macid,
 	p->is_sta = true;
 	p->qos = caps->wme;
 	p->client = caps->iftype == CORTINA_WFO_IFTYPE_STA;
+	p->use_4addr |= caps->use_4addr;
 	ether_addr_copy(p->addr, caps->addr);
 	ether_addr_copy(p->bssid, caps->bssid);
 	p->netdev = caps->netdev;
@@ -523,10 +564,13 @@ void wfo_sta_remove(void *wfo_ctx, u8 macid)
 }
 
 static u32 wfo_peer_wifi_id(struct wfo_radio *r,
-			    const struct cortina_wfo_sta_caps *caps)
+			    const struct cortina_wfo_sta_caps *caps,
+			    bool *ap_isolate)
 {
 	struct wfo_vif *vif = wfo_vif_upsert_peer(r, caps);
 
+	if (ap_isolate)
+		*ap_isolate = vif ? vif->ap_isolate : false;
 	return vif ? vif->wifi_id : wfo_ni_wifi_id(r, caps->netdev);
 }
 
@@ -580,15 +624,16 @@ static void wfo_sta_authorize(struct wfo_radio *r,
 	unsigned int macid = caps->macid;
 	struct wfo_peer *p = &r->peers[macid];
 	unsigned long flags;
-	bool preload, short_wd = false;
+	bool preload, short_wd = false, ap_isolate = false;
 	u32 wifi_id;
 
-	wifi_id = wfo_peer_wifi_id(r, caps);
+	wifi_id = wfo_peer_wifi_id(r, caps, &ap_isolate);
 
 	spin_lock_irqsave(&r->lock, flags);
 	wfo_peer_set_ids(r, macid, caps);
 	p->ampdu_density = caps->ampdu_density;
 	p->wifi_id = wifi_id;
+	p->ap_isolate = ap_isolate;
 	wfo_peer_tables_fill(r, macid, caps);
 	wfo_peer_set_rate(r, macid, caps);
 	spin_unlock_irqrestore(&r->lock, flags);
@@ -642,6 +687,34 @@ void wfo_sta_assoc(void *wfo_ctx, const struct cortina_wfo_sta_caps *caps,
 		wfo_sta_authorize(r, caps);
 	else
 		wfo_sta_deauthorize(r, caps->macid);
+}
+
+void wfo_sta_set_4addr(void *wfo_ctx, u8 macid, bool enabled)
+{
+	struct wfo_radio *r = wfo_ctx;
+	struct wfo_peer *p;
+	unsigned long flags;
+	u32 *tmpl, w4;
+
+	if (!wfo_peer_ok(r, macid))
+		return;
+	p = &r->peers[macid];
+
+	spin_lock_irqsave(&r->lock, flags);
+	p->use_4addr = enabled;
+	tmpl = wfo_tmpl(r, macid);
+	WRITE_ONCE(tmpl[2],
+		   FIELD_PREP(WFO_REQ2_HDR_LEN,
+			      wfo_peer_hdr_len(p->qos, enabled)));
+	w4 = wfo_tmpl_w4(r, macid) | (READ_ONCE(tmpl[4]) & WFO_REQ4_HW_PN);
+	WRITE_ONCE(tmpl[4], w4);
+	dma_wmb();
+	spin_unlock_irqrestore(&r->lock, flags);
+
+	mutex_lock(&r->ul.lock);
+	if (r->ul.states)
+		wfo_ul_activate_locked(r, macid);
+	mutex_unlock(&r->ul.lock);
 }
 
 void wfo_sta_notify(void *wfo_ctx, u8 macid, bool asleep)

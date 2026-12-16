@@ -7,7 +7,43 @@
  */
 #include "pe.h"
 
-#define PS_QUEUE_LIMIT		2048
+#define PS_QUEUE_LIMIT		512
+/*
+ * MPDUs taken from one peer and TID before moving on. The MAC aggregates
+ * only consecutive WDs of one peer/TID, so a per-MPDU rotation over several
+ * peers sends one MPDU per PPDU.
+ */
+#define NI_BURST		64
+/*
+ * Airtime credit a peer in debt gets per pass of the ring. A peer is served
+ * while its credit is positive and charged the airtime of what it sends, so
+ * a slow peer cannot take more of the medium than a fast one.
+ */
+#define AIRTIME_QUANTUM_NS	2000000
+#define AIRTIME_PASSES		8
+
+static inline u32 ps_queue_limit(volatile struct wfo_tx_mbox *mb)
+{
+	u32 v = mb->ps_queue_limit;
+
+	return v ? v : PS_QUEUE_LIMIT;
+}
+
+static inline u32 ni_burst_limit(volatile struct wfo_tx_mbox *mb)
+{
+	u32 v = mb->ni_burst;
+
+	return v ? v : NI_BURST;
+}
+
+static inline u32 airtime_quantum(volatile struct wfo_tx_mbox *mb)
+{
+	u32 v = mb->airtime_quantum;
+
+	return v ? v : AIRTIME_QUANTUM_NS;
+}
+
+static u32 ni_burst;
 #define BIG_MSDU		1000
 #define EPP_LINE		32
 #define EPP_ENTRY		8
@@ -60,25 +96,30 @@ static inline u32 amsdu_max(u32 policy)
 	return n ? n : WFO_AMSDU_MAX_DEFAULT;
 }
 
-static inline u32 amsdu_timeout(u32 policy)
+static inline u32 amsdu_timeout(volatile struct wfo_tx_mbox *mb, u32 policy)
 {
-	return policy & WFO_AMSDU_SHORT_TIMER ? 500 : 1000;
+	u32 v = mb->amsdu_timeout_us;
+
+	return v ? v : (policy & WFO_AMSDU_SHORT_TIMER ? 500 : 1000);
 }
 
 /* A queue may go out once it holds a full A-MSDU by count or by size. */
-static inline u32 amsdu_ready(u32 policy, u32 n, u32 bytes)
+static inline u32 amsdu_ready(volatile struct wfo_tx_mbox *mb, u32 policy, u32 n, u32 bytes)
 {
 	u32 num = WFO_GET(WFO_AMSDU_NUM, policy);
+	u32 min_pkt = mb->amsdu_min_pkt;
 
 	if (!num)
 		return 1;
+	if (min_pkt > 1 && n < min_pkt)
+		return 0;
 	return n >= amsdu_max(policy) ||
 	       (n >= num && bytes + n * 8 >= WFO_GET(WFO_AMSDU_BYTES, policy));
 }
 
-static u64 tsf64(volatile u32 *mb)
+static u64 tsf64(volatile struct wfo_tx_mbox *mb)
 {
-	volatile u32 *bar = (volatile u32 *)mb[WFO_MB_BAR];
+	volatile u32 *bar = (volatile u32 *)mb->bar;
 	u32 hi, lo;
 
 	do {
@@ -113,7 +154,7 @@ static inline void owner_put(u8 *mem, u32 slot)
 }
 
 /* Publish which TIDs of a sleeping peer hold frames, for its TIM bit. */
-static void __attribute__((noinline)) tim_update(volatile u32 *mb, u8 *mem, u32 macid)
+static void __attribute__((noinline)) tim_update(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 macid)
 {
 	const u32 *pending = tbl(mem, WFO_TX_PS_PENDING) + macid * 8;
 	u32 *tim = tbl(cached(mem), WFO_TX_TIM) + macid;
@@ -237,14 +278,14 @@ static u32 epp_len(const u32 *entry, u32 bid, u32 *hdr)
 }
 
 /* Append a peer to the round-robin ring of peers with queued frames. */
-static inline void peer_link(volatile u32 *mb, u8 *mem, u32 macid)
+static inline void peer_link(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 macid)
 {
 	u32 *next = tbl(cached(mem), WFO_TX_PEER_NEXT);
 	u32 *prev = tbl(cached(mem), WFO_TX_PEER_PREV);
-	u32 head = mb[WFO_TXM_PEER_HEAD], node = macid + 1, tail;
+	u32 head = mb->peer_head, node = macid + 1, tail;
 
 	if (!head) {
-		mb[WFO_TXM_PEER_HEAD] = node;
+		mb->peer_head = node;
 		next[macid] = node;
 		prev[macid] = node;
 		return;
@@ -257,7 +298,7 @@ static inline void peer_link(volatile u32 *mb, u8 *mem, u32 macid)
 }
 
 /* Append a chain of BIDs, already linked from @head to @tail, to a queue. */
-static void __hi enqueue(volatile u32 *mb, u8 *mem, u32 q, u32 head, u32 tail,
+static void __hi enqueue(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 q, u32 head, u32 tail,
 			 u32 n, u32 bytes, u32 now)
 {
 	u32 *aq = tbl(mem, WFO_TX_AMSDU_QUEUES + q * 16);
@@ -268,7 +309,7 @@ static void __hi enqueue(volatile u32 *mb, u8 *mem, u32 q, u32 head, u32 tail,
 
 	/* A running A-MSDU timer survives a dequeue; an expired one restarts. */
 	if (!aq[WFO_AQ_ARMED] ||
-	    (!*qlen && now - aq[WFO_AQ_START] >= amsdu_timeout(policy))) {
+	    (!*qlen && now - aq[WFO_AQ_START] >= amsdu_timeout(mb, policy))) {
 		aq[WFO_AQ_START] = now;
 		aq[WFO_AQ_ARMED] = 1;
 	}
@@ -287,7 +328,7 @@ static void __hi enqueue(volatile u32 *mb, u8 *mem, u32 q, u32 head, u32 tail,
 	}
 	*active |= BIT(q & 7);
 	*peer_q += n;
-	mb[WFO_TXM_NI_QUEUED] += n;
+	mb->ni_queued += n;
 	*qlen += n;
 	if (macid)
 		tbl(mem, WFO_TX_PS_PENDING)[q] += n;
@@ -315,23 +356,23 @@ static u32 peer_lookup(u8 *mem, u32 lo, u32 hi)
 	return sta;
 }
 
-static void drop_bid(volatile u32 *mb, u8 *mem, u32 bid)
+static void drop_bid(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 bid)
 {
 	u32 *own = tbl(mem, WFO_TX_NI_OWNERS + WFO_TX_NI_DISCARD * 8);
 
 	*(u32 *)kseg1(bid) = 0;
 	own[0] = bid;
 	own[1] = WFO_OWN_DONE;
-	mb[WFO_TXM_NI_INFLIGHT]++;
-	mb[WFO_TXM_NI_DISCARD] = WFO_TX_NI_DISCARD + 1;
-	mb[WFO_TXM_NI_PS_DISCARDS]++;
+	mb->ni_inflight++;
+	mb->ni_discard = WFO_TX_NI_DISCARD + 1;
+	mb->ni_ps_discards++;
 }
 
 struct ingest {
 	u32 head, tail, q, n, bytes;
 };
 
-static inline void ingest_flush(volatile u32 *mb, u8 *mem, struct ingest *g,
+static inline void ingest_flush(volatile struct wfo_tx_mbox *mb, u8 *mem, struct ingest *g,
 				u32 now)
 {
 	enqueue(mb, mem, g->q, g->head, g->tail, g->n, g->bytes, now);
@@ -344,11 +385,11 @@ static inline void ingest_flush(volatile u32 *mb, u8 *mem, struct ingest *g,
  * by destination, classify the TID and link consecutive frames for one
  * queue into a chain that is appended in a single step.
  */
-u32 __hi ni_ingest(volatile u32 *mb, u8 *mem)
+u32 __hi ni_ingest(volatile struct wfo_tx_mbox *mb, u8 *mem)
 {
 	volatile u32 *ni = ni_reg(0);
 	volatile u32 *cursor = tbl(cached(mem), WFO_TX_EPP_CONSUMERS);
-	u32 epp = mb[WFO_TXM_EPP_WRPTR] - NI_EPP_WRPTR, ready, cos = 0;
+	u32 epp = mb->epp_wrptr - NI_EPP_WRPTR, ready, cos = 0;
 	u32 cons, prod, shift, mask, fence, target, crossed = 0, count = 0;
 	u32 queued, ring, desc, bid, len, hdr, macid, qos, tid, q, w0, w1, w2, w3;
 	u32 hit_peer = 0, hit_lo = 0, hit_hi = 0, hit_qos = 0;
@@ -358,7 +399,7 @@ u32 __hi ni_ingest(volatile u32 *mb, u8 *mem)
 	u8 *eth;
 	u64 now;
 
-	if (mb[WFO_TXM_NI_DISCARD])
+	if (mb->ni_discard)
 		return 0;
 	ready = *ni_reg(NI_EPP_STATUS + ((epp >> 5) & ~3U)) >> ((epp >> 2) & 31) & 255;
 	if (!ready)
@@ -374,16 +415,16 @@ u32 __hi ni_ingest(volatile u32 *mb, u8 *mem)
 	if (ready & 0x02)
 		cos++;
 	cons = cursor[cos];
-	shift = mb[WFO_TXM_EPP_SHIFT];
+	shift = mb->epp_shift;
 	mask = (1U << shift) - 1;
 	/* Take a producer snapshot; later arrivals wait for the next turn. */
-	prod = ni[mb[WFO_TXM_EPP_WRPTR] / 4 + cos] & mask;
+	prod = ni[mb->epp_wrptr / 4 + cos] & mask;
 	if (prod == cons)
 		return 0;
-	fence = mb[WFO_TXM_RETIRE_FENCE] & BIT(cos);
+	fence = mb->retire_fence & BIT(cos);
 	target = tbl(mem, WFO_TX_RETIRE_TARGET)[cos];
-	queued = mb[WFO_TXM_NI_QUEUED];
-	ring = mb[WFO_TXM_EPP_BASE] + (cos << shift);
+	queued = mb->ni_queued;
+	ring = mb->epp_base + (cos << shift);
 	sync();
 	now = tsf64(mb);
 	for (; count < INGEST_MAX && cons != prod; count++) {
@@ -426,13 +467,13 @@ u32 __hi ni_ingest(volatile u32 *mb, u8 *mem)
 		w3 = 0;
 		tid = 0;
 		if (!macid) {
-			mb[WFO_TXM_NO_DEST_EPP] = desc;
-			mb[WFO_TXM_NO_DEST_EPP + 1] = entry[1];
-			mb[WFO_TXM_NO_DEST_EPP + 2] = len;
-			mb[WFO_TXM_NO_DEST_EPP + 3] = hdr;
-			mb[WFO_TXM_NO_DEST_EPP + 4] = __builtin_bswap32(*(u32 *)eth);
-			mb[WFO_TXM_NO_DEST_EPP + 5] = __builtin_bswap32(*(u32 *)(eth + 4));
-			mb[WFO_TXM_NI_NO_DEST]++;
+			mb->no_dest_epp[0] = desc;
+			mb->no_dest_epp[1] = entry[1];
+			mb->no_dest_epp[2] = len;
+			mb->no_dest_epp[3] = hdr;
+			mb->no_dest_epp[4] = __builtin_bswap32(*(u32 *)eth);
+			mb->no_dest_epp[5] = __builtin_bswap32(*(u32 *)(eth + 4));
+			mb->ni_no_dest++;
 		} else {
 			w2 = pre[2];
 			w3 = len >= 16 ? pre[3] : eth[12] | (u32)eth[13] << 8;
@@ -461,12 +502,13 @@ u32 __hi ni_ingest(volatile u32 *mb, u8 *mem)
 			queued += g.n;
 			ingest_flush(mb, mem, &g, now);
 		}
-		/* A sleeping peer holds at most PS_QUEUE_LIMIT frames. */
-		if (macid && queued + g.n >= PS_QUEUE_LIMIT &&
+		/* A sleeping peer holds at most ps_queue_limit() frames. */
+		if (macid && queued + g.n >= ps_queue_limit(mb) &&
 		    *tbl(mem, WFO_TX_PEER_PS + macid * 16)) {
 			if (g.n)
 				ingest_flush(mb, mem, &g, now);
 			drop_bid(mb, mem, bid);
+			tbl(mem, WFO_TX_PEER_DROPS)[macid]++;
 			cons = (cons + EPP_ENTRY) & mask;
 			crossed |= fence && cons == target;
 			count++;
@@ -497,13 +539,13 @@ u32 __hi ni_ingest(volatile u32 *mb, u8 *mem)
 	if (fl_n)
 		flow_count(mem, fl_peer, fl_lo, fl_hi, now, fl_n);
 	cursor[cos] = cons;
-	mb[WFO_TXM_EPP_CURSOR] = cursor[0];
+	mb->epp_cursor = cursor[0];
 	sync();
-	ni[mb[WFO_TXM_EPP_RDPTR] / 4 + cos] = cons;
+	ni[mb->epp_rdptr / 4 + cos] = cons;
 	/* The retire fence clears only after the queues and RDPTR are out. */
 	if (crossed) {
 		sync();
-		mb[WFO_TXM_RETIRE_FENCE] &= ~BIT(cos);
+		mb->retire_fence &= ~BIT(cos);
 	}
 	return count;
 }
@@ -538,15 +580,15 @@ static u32 __hi ps_grant(u8 *mem, u32 macid, struct grant *g)
  * Visit one peer per turn. A grant for TIDs that have nothing queued is
  * consumed here and cancelled back to the host.
  */
-void __hi ni_ps_scan(volatile u32 *mb, u8 *mem)
+void __hi ni_ps_scan(volatile struct wfo_tx_mbox *mb, u8 *mem)
 {
-	u32 macid = mb[WFO_TXM_PS_SCAN] + 1, tid;
+	u32 macid = mb->ps_scan + 1, tid;
 	volatile u32 *ps, *rec;
 	struct grant g;
 
 	if (macid == 128)
 		macid = 1;
-	mb[WFO_TXM_PS_SCAN] = macid;
+	mb->ps_scan = macid;
 	ps = peer_ps(mem, macid);
 	if (*vtbl(mem, WFO_TX_PS_VERSION + macid * 4) == ps[WFO_PS_ACK])
 		return;
@@ -564,7 +606,7 @@ void __hi ni_ps_scan(volatile u32 *mb, u8 *mem)
 	raise_event(mb);
 }
 
-static inline void ps_done(volatile u32 *mb, u8 *mem, u32 macid, u32 gen)
+static inline void ps_done(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 macid, u32 gen)
 {
 	volatile u32 *rec = vtbl(mem, WFO_TX_PS_DONE + macid * 8);
 
@@ -615,26 +657,29 @@ static u32 gather(u32 *req, u32 len, u32 policy, u32 caps, u32 *next,
  * frames over the WMM quota are dropped and counted. A selected frame is
  * built into @req from the peer's request template.
  */
-u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
+u32 __hi ni_select(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 *req)
 {
 	u32 *next_peer = tbl(cached(mem), WFO_TX_PEER_NEXT);
 	u32 *prev_peer = tbl(cached(mem), WFO_TX_PEER_PREV);
-	u32 first = mb[WFO_TXM_PEER_HEAD], node = first, sampled = 0;
+	u32 first = mb->peer_head, node = first, sampled = 0;
 	u32 macid, retired, tids, tid, *active, *head, bid, *qe, asleep, drop;
-	u32 q, *aq, policy, quota, ac, over, slot, frames, tail, next, bytes;
-	u32 meta, len, caps, *peer_q, *qlen, i;
+	u32 q, *aq, policy, quota, cap, ac, over, slot, frames, tail, next, bytes;
+	u32 meta, len, caps, *peer_q, *qlen, i, skipped = 0, passes = 0;
+	u32 *cost = tbl(mem, WFO_TX_PEER_AIRTIME);
+	int *credit = (int *)tbl(mem, WFO_TX_PEER_DEFICIT);
 	volatile u32 *ps, *own;
 	const u32 *tmpl;
 	struct grant g;
 	u64 now = 0;
 
-	if (!mb[WFO_TXM_NI_QUEUED])
+	if (!mb->ni_queued)
 		return 0;
+again:
 	do {
 		macid = node - 1;
 		ps = peer_ps(mem, macid);
-		retired = !macid || mb[WFO_TXM_RETIRED_MACID] == RETIRE_ALL ||
-			  mb[WFO_TXM_RETIRED_MACID] == macid ||
+		retired = !macid || mb->retired_macid == RETIRE_ALL ||
+			  mb->retired_macid == macid ||
 			  !*vtbl(mem, WFO_TX_PEER_ROUTE + macid * 4);
 		active = tbl(cached(mem), WFO_TX_TID_ACTIVE) + macid;
 		tids = *active;
@@ -645,7 +690,14 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			node = next_peer[macid];
 			continue;
 		}
-		tid = mb[WFO_TXM_TID_CURSOR];
+		if (!retired && cost[macid] && credit[macid] < 0 &&
+		    next_peer[macid] != node) {
+			credit[macid] += airtime_quantum(mb);
+			skipped = 1;
+			node = next_peer[macid];
+			continue;
+		}
+		tid = mb->tid_cursor;
 		for (tids = (tids >> tid | tids << (8 - tid)) & 255; tids;
 		     tids >>= 1, tid = (tid + 1) & 7) {
 			if (!(tids & 1))
@@ -662,7 +714,7 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			drop = retired ||
 			       (asleep && now - ((u64)qe[QE_TIME_HI] << 32 | qe[QE_TIME_LO]) >=
 				(u64)tbl(mem, WFO_TX_PS_TIMEOUT)[macid] * 1000000);
-			if (drop && mb[WFO_TXM_NI_DISCARD])
+			if (drop && mb->ni_discard)
 				continue;
 			if (!drop && (!owner_free(mem) ||
 				      (asleep && (g.version == ps[WFO_PS_ACK] ||
@@ -673,10 +725,11 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			/* Hold an awake queue until its A-MSDU fills or times out. */
 			if (!drop && !asleep && WFO_GET(WFO_AMSDU_NUM, policy)) {
 				if (!aq[WFO_AQ_DRAIN] &&
-				    !amsdu_ready(policy, tbl(mem, WFO_TX_TID_QUEUED)[q],
+				    !amsdu_ready(mb, policy,
+						 tbl(mem, WFO_TX_TID_QUEUED)[q],
 						 aq[WFO_AQ_BYTES]) &&
 				    (!aq[WFO_AQ_ARMED] ||
-				     tsf_low(mb) - aq[WFO_AQ_START] < amsdu_timeout(policy)))
+				     tsf_low(mb) - aq[WFO_AQ_START] < amsdu_timeout(mb, policy)))
 					continue;
 				if (policy & WFO_AMSDU_BATCH)
 					aq[WFO_AQ_DRAIN] = 1;
@@ -685,11 +738,17 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			if (!drop && g.version != *vtbl(mem, WFO_TX_PS_VERSION + macid * 4))
 				continue;
 			quota = *vtbl(mem, WFO_TX_WMM_QUOTA);
+			/* A sole busy peer has no quota and keeps its full window. */
+			cap = tbl(mem, WFO_TX_PEER_AQL)[macid];
+			if (cap && quota && cap < quota)
+				quota = cap;
 			ac = macid * 4 + tid_ac[tid];
 			over = !drop && quota &&
 			       tbl(mem, WFO_TX_NI_AC_PENDING)[ac] +
 			       *vtbl(mem, WFO_TX_ARM_AC_PENDING + ac * 4) >= quota;
-			if (over && mb[WFO_TXM_NI_DISCARD])
+			if (over && tbl(mem, WFO_TX_PEER_QUEUED)[macid] < 1024)
+				continue;
+			if (over && mb->ni_discard)
 				continue;
 
 			slot = drop || over ? WFO_TX_NI_DISCARD : owner_get(mem);
@@ -705,8 +764,10 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			tbl(mem, WFO_TX_NI_TIDS)[slot] = tid;
 			if (drop) {
 				own[1] |= WFO_OWN_DONE;
-				mb[WFO_TXM_NI_DISCARD] = slot + 1;
-				mb[WFO_TXM_NI_PS_DISCARDS]++;
+				mb->ni_discard = slot + 1;
+				mb->ni_ps_discards++;
+				if (macid)
+					tbl(mem, WFO_TX_PEER_DROPS)[macid]++;
 			} else {
 				meta = qe[QE_META];
 				len = meta & QE_LEN;
@@ -731,7 +792,7 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 					own[1] |= WFO_OWN_PS;
 					tbl(mem, WFO_TX_NI_GENERATIONS)[slot] = g.gen;
 					ps[WFO_PS_ACK] = g.version;
-					mb[WFO_TXM_NI_PS_GRANTS]++;
+					mb->ni_ps_grants++;
 				} else {
 					ps[WFO_PS_ACK] = g.version;
 					if (!over && REQ2_HDR(req[2]) == 26 &&
@@ -742,7 +803,7 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			}
 			if (over) {
 				own[1] |= WFO_OWN_DONE;
-				mb[WFO_TXM_NI_DISCARD] = slot + 1;
+				mb->ni_discard = slot + 1;
 				tbl(mem, WFO_TX_WMM_QUOTA)[1]++;
 				if (asleep)
 					ps_done(mb, mem, macid, g.gen);
@@ -752,7 +813,7 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			/* Detach the selected prefix of the FIFO. */
 			*(u32 *)kseg1(tail) = 0;
 			*head = next;
-			mb[WFO_TXM_TID_CURSOR] = (tid + 1) & 7;
+			mb->tid_cursor = tid;
 			if (!next) {
 				tbl(cached(mem), WFO_TX_TID_TAIL)[q] = 0;
 				*active &= ~BIT(tid);
@@ -760,8 +821,8 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 			peer_q = tbl(mem, WFO_TX_PEER_QUEUED) + macid;
 			qlen = tbl(mem, WFO_TX_TID_QUEUED) + q;
 			*peer_q -= frames;
-			mb[WFO_TXM_NI_QUEUED] -= frames;
-			mb[WFO_TXM_NI_INFLIGHT]++;
+			mb->ni_queued -= frames;
+			mb->ni_inflight++;
 			*qlen -= frames;
 			aq[WFO_AQ_BYTES] -= bytes;
 			if (!(policy & WFO_AMSDU_BATCH) || !WFO_GET(WFO_AMSDU_NUM, policy) ||
@@ -771,17 +832,29 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 				aq[WFO_AQ_START] = 0;
 				aq[WFO_AQ_ARMED] = 0;
 			}
-			mb[WFO_TXM_PEER_HEAD] = next_peer[macid];
+			/* A peer alone on the ring is not charged. */
+			if (!drop && !over && next_peer[macid] != node)
+				credit[macid] -= (u64)bytes * cost[macid] >> 4;
+			if (*qlen && !over && ++ni_burst < ni_burst_limit(mb) &&
+			    (!cost[macid] || credit[macid] > 0 ||
+			     next_peer[macid] == node)) {
+				mb->peer_head = node;
+			} else {
+				ni_burst = 0;
+				mb->tid_cursor = (tid + 1) & 7;
+				mb->peer_head = next_peer[macid];
+			}
 			if (!*peer_q) {
+				credit[macid] = 0;
 				if (next_peer[macid] == node) {
-					mb[WFO_TXM_PEER_HEAD] = 0;
+					mb->peer_head = 0;
 				} else {
 					next_peer[prev_peer[macid] - 1] = next_peer[macid];
 					prev_peer[next_peer[macid] - 1] = prev_peer[macid];
 				}
 			}
 			tim_update(mb, mem, macid);
-			if (drop && mb[WFO_TXM_WAITERS])
+			if (drop && mb->waiters)
 				raise_event(mb);
 			if (drop || over)
 				return 0;
@@ -791,6 +864,10 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
 		}
 		node = next_peer[macid];
 	} while (node != first);
+	if (skipped && ++passes < AIRTIME_PASSES) {
+		skipped = 0;
+		goto again;
+	}
 	return 0;
 }
 
@@ -799,17 +876,17 @@ u32 __hi ni_select(volatile u32 *mb, u8 *mem, u32 *req)
  * frame's chain is released together; if EQ credit runs out midway the
  * rest stays with the owner slot for the next turn.
  */
-void __hi ni_recycle(volatile u32 *mb, u8 *mem)
+void __hi ni_recycle(volatile struct wfo_tx_mbox *mb, u8 *mem)
 {
-	volatile u32 *push = ni_reg(mb[WFO_TXM_EQ_PUSH]);
-	u32 eq = mb[WFO_TXM_EQ], recycled = 0, released = 0, credit = 0;
+	volatile u32 *push = ni_reg(mb->eq_push);
+	u32 eq = mb->eq, recycled = 0, released = 0, credit = 0;
 	u32 dropped, cons, slot, bid, next, n, macid, tid;
 	volatile u32 *own;
 
 	for (;;) {
-		dropped = mb[WFO_TXM_NI_DISCARD];
-		cons = mb[WFO_TXM_NI_COMPL_READ];
-		if (!dropped && cons == mb[WFO_TXM_NI_COMPL_WRITE])
+		dropped = mb->ni_discard;
+		cons = mb->ni_compl_read;
+		if (!dropped && cons == mb->ni_compl_write)
 			break;
 		sync();
 		slot = dropped ? dropped - 1 : tbl(mem, WFO_TX_NI_COMPLETIONS)[cons];
@@ -845,15 +922,79 @@ void __hi ni_recycle(volatile u32 *mb, u8 *mem)
 		own[1] = 0;
 		released++;
 		if (dropped) {
-			mb[WFO_TXM_NI_DISCARD] = 0;
+			mb->ni_discard = 0;
 			continue;
 		}
 		wp_release(mem, tbl(cached(mem), WFO_TX_NI_COOKIES)[slot]);
 		owner_put(mem, slot);
-		mb[WFO_TXM_NI_COMPL_READ] = (cons + 1) & WFO_NI_COMPLETION_MASK;
+		mb->ni_compl_read = (cons + 1) & WFO_NI_COMPLETION_MASK;
 	}
 	if (recycled)
-		mb[WFO_TXM_NI_RECYCLED] += recycled;
+		mb->ni_recycled += recycled;
 	if (released)
-		mb[WFO_TXM_NI_INFLIGHT] -= released;
+		mb->ni_inflight -= released;
+}
+
+/* Return all NI TID-queued BIDs back to the EQ during pause/teardown. */
+u32 __hi ni_drain_all(volatile struct wfo_tx_mbox *mb, u8 *mem)
+{
+	volatile u32 *push = ni_reg(mb->eq_push);
+	u32 eq = mb->eq, credit, q, bid, next, recycled = 0;
+
+	if (!mb->ni_enable)
+		return 1;
+	if (mb->ni_inflight)
+		ni_recycle(mb, mem);
+	if (!mb->ni_queued) {
+		mb->peer_head = 0;
+		return 1;
+	}
+
+	credit = *ni_reg(NI_EQ_CREDIT(eq)) & NI_EQ_CREDIT_MASK;
+	for (q = 0; q < 128 * 8; q++) {
+		u32 *head = tbl(cached(mem), WFO_TX_TID_HEAD) + q;
+		u32 macid = q >> 3, *aq;
+
+		while ((bid = *head)) {
+			if (!credit)
+				credit = *ni_reg(NI_EQ_CREDIT(eq)) &
+					 NI_EQ_CREDIT_MASK;
+			if (!credit || !(push[0] & NI_EQ_PUSH_READY)) {
+				if (recycled)
+					mb->ni_recycled += recycled;
+				return 0;
+			}
+			next = *(u32 *)kseg1(bid);
+			*(u32 *)kseg1(bid) = 0;
+			push[1] = bid | eq;
+			credit--;
+			sync();
+			*head = next;
+			tbl(mem, WFO_TX_TID_QUEUED)[q]--;
+			tbl(mem, WFO_TX_PEER_QUEUED)[macid]--;
+			mb->ni_queued--;
+			if (macid)
+				tbl(mem, WFO_TX_PS_PENDING)[q]--;
+			recycled++;
+			mb->ni_ps_discards++;
+			if (macid)
+				tbl(mem, WFO_TX_PEER_DROPS)[macid]++;
+			if (!next) {
+				tbl(cached(mem), WFO_TX_TID_TAIL)[q] = 0;
+				tbl(cached(mem), WFO_TX_TID_ACTIVE)[macid] &=
+					~BIT(q & 7);
+				if (macid)
+					tim_update(mb, mem, macid);
+			}
+		}
+		aq = tbl(mem, WFO_TX_AMSDU_QUEUES + q * 16);
+		aq[WFO_AQ_BYTES] = 0;
+		aq[WFO_AQ_START] = 0;
+		aq[WFO_AQ_ARMED] = 0;
+		aq[WFO_AQ_DRAIN] = 0;
+	}
+	if (recycled)
+		mb->ni_recycled += recycled;
+	mb->peer_head = 0;
+	return 1;
 }
