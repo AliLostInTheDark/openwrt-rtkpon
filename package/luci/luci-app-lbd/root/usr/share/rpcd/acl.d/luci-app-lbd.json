@@ -1,0 +1,14 @@
+{
+	"luci-app-lbd": {
+		"description": "Grant access to L2 Loopback Detection status and configuration",
+		"read": {
+			"ubus": {
+				"luci.lbd": [ "status" ]
+			},
+			"uci": [ "lbd" ]
+		},
+		"write": {
+			"uci": [ "lbd" ]
+		}
+	}
+}

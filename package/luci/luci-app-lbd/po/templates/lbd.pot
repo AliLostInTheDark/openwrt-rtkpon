@@ -1,0 +1,99 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:66
+msgid "Auto-Recovery Time (seconds)"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:56
+msgid "Enable Loopback Detection"
+msgstr ""
+
+#: package/luci/luci-app-lbd/root/usr/share/rpcd/acl.d/luci-app-lbd.json:3
+msgid "Grant access to L2 Loopback Detection status and configuration"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:50
+msgid "L2 Loopback Detection"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:32
+msgid "Loop Detected (Disabled)"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:24
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:35
+msgid "Loop Events"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:22
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:33
+msgid "Loop Origin"
+msgstr ""
+
+#: package/luci/luci-app-lbd/root/usr/share/luci/menu.d/luci-app-lbd.json:3
+msgid "Loopback Detection"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:40
+msgid "Loopback detection is disabled."
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:34
+msgid "Manual"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:58
+msgid "Monitored Ports"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:32
+msgid "Normal"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:20
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:31
+msgid "Port"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:84
+msgid "Port Status"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:71
+msgid "Probe EtherType"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:62
+msgid "Probe Interval (seconds)"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:23
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:34
+msgid "Recovery In"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:51
+msgid ""
+"Sends periodic Layer 2 probe frames on monitored LAN ports and temporarily "
+"disables any port where a loop is detected."
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:53
+msgid "Settings"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:21
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:32
+msgid "Status"
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:67
+msgid ""
+"Time before a disabled port is re-enabled automatically. Set to 0 to keep "
+"the port disabled until the lbd service is restarted."
+msgstr ""
+
+#: package/luci/luci-app-lbd/htdocs/luci-static/resources/view/network/lbd.js:40
+msgid "Waiting for daemon status..."
+msgstr ""
