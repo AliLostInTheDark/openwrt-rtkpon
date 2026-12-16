@@ -1,0 +1,295 @@
+'use strict';
+
+import { lsdir, open, stat } from 'fs';
+import { cursor } from 'uci';
+
+function read_text(path) {
+	const f = open(path, 'r');
+	if (!f)
+		return null;
+	const s = trim(f.read('all') || '');
+	f.close();
+	return s;
+}
+
+function read_bool_param(path) {
+	const s = read_text(path);
+	if (s === null)
+		return null;
+	return (s == 'Y' || s == '1' || s == 'y');
+}
+
+function parse_ppe() {
+	const res = {
+		available: false,
+		installed: 0,
+		ds_installed: 0,
+		pppoe_session: null,
+		data_gem: null,
+		data_tcont: null,
+		counts: { ipv4: 0, ipv6: 0, bridge: 0, mcast: 0, pppoe: 0 },
+		entries: []
+	};
+
+	const f = open('/sys/kernel/debug/cortina-ni/ppe_entries', 'r');
+	if (!f)
+		return res;
+
+	res.available = true;
+	let first = true;
+	for (let line = f.read('line'); length(line); line = f.read('line')) {
+		const s = trim(line);
+		if (!length(s))
+			continue;
+		if (first) {
+			first = false;
+			const hm = match(s, /^flows[ \t]+([0-9]+)[ \t]+\(ds[ \t]+([0-9]+)\),[ \t]+pppoe session[ \t]+(0x[0-9a-fA-F]+|0),[ \t]+data gem[ \t]+([0-9]+)[ \t]+t-cont[ \t]+([0-9]+)/);
+			if (hm) {
+				res.installed = int(hm[1]);
+				res.ds_installed = int(hm[2]);
+				res.pppoe_session = hm[3];
+				res.data_gem = int(hm[4]);
+				res.data_tcont = int(hm[5]);
+			}
+			continue;
+		}
+
+		const parts = split(s, /[ \t]+/);
+		const idx = parts[0] || '';
+		const kind = parts[1] || '';
+		let proto = '';
+		let tuple = '';
+		let pppoe = null;
+		let idle = null;
+
+		const pm = match(s, /(^|[ \t])pppoe[ \t]+(0x[0-9a-fA-F]+)/);
+		if (pm) {
+			pppoe = pm[2];
+			res.counts.pppoe++;
+		}
+		const im = match(s, /(^|[ \t])idle[ \t]+([0-9]+ms)/);
+		if (im)
+			idle = im[2];
+
+		if (kind == 'MC') {
+			res.counts.mcast++;
+			proto = 'mcast';
+			tuple = parts[2] || '';
+		} else if (kind == 'BR') {
+			res.counts.bridge++;
+			proto = 'l2-bridge';
+			tuple = (parts[2] || '') + ' ' + (parts[3] || '');
+		} else {
+			proto = parts[2] || '';
+			tuple = parts[3] || '';
+			if (index(tuple, '[') >= 0)
+				res.counts.ipv6++;
+			else
+				res.counts.ipv4++;
+		}
+
+		if (length(res.entries) < 100) {
+			push(res.entries, {
+				idx: idx,
+				dir: kind,
+				proto: proto,
+				tuple: tuple,
+				pppoe: pppoe,
+				idle: idle
+			});
+		}
+	}
+	f.close();
+	return res;
+}
+
+function read_wfo_engines(radios) {
+	const engines = [];
+	const base = '/sys/bus/platform/devices';
+	const entries = lsdir(base) || [];
+	sort(entries);
+	const rx_devs = [];
+	const tx_devs = [];
+	for (let r in (radios || [])) {
+		const lbl = r.route_dev ? (r.phy + ' (' + r.route_dev + ')') : r.phy;
+		if (r.rx_owned)
+			push(rx_devs, lbl);
+		if (r.tx_active)
+			push(tx_devs, lbl);
+	}
+	for (let name in entries) {
+		if (!match(name, /^cortina-pe-radio\./))
+			continue;
+		const txt = read_text(base + '/' + name + '/stats');
+		if (!txt)
+			continue;
+		const kv = { name: name };
+		for (let line in split(txt, '\n')) {
+			const m = match(trim(line), /^([^=]+)=(.*)$/);
+			if (m)
+				kv[m[1]] = m[2];
+		}
+		const is_pe0 = (name == 'cortina-pe-radio.0');
+		const is_pe1 = (name == 'cortina-pe-radio.1');
+		const pe_label = is_pe0 ? 'PE0' : (is_pe1 ? 'PE1' : name);
+		const role = is_pe0 ? 'Wi-Fi RX / Uplink' : (is_pe1 ? 'Wi-Fi TX / Downlink' : (kv.mode || '-'));
+		const attached = is_pe0 ? rx_devs : (is_pe1 ? tx_devs : []);
+		const uptime_ms = kv.uptime_ms ? int(kv.uptime_ms) : 0;
+		const heartbeat = kv.heartbeat ? int(kv.heartbeat) : 0;
+		const win_cyc = kv.window_cycles ? int(kv.window_cycles) : 0;
+		const busy_cyc = kv.busy_cycles ? int(kv.busy_cycles) : 0;
+		let clk_mhz = null;
+		if (win_cyc > 0 && uptime_ms > 0 && heartbeat > 0) {
+			const win_ms = uptime_ms / heartbeat;
+			if (win_ms > 0)
+				clk_mhz = int(((win_cyc / (win_ms * 1000.0)) + 25.0) / 50) * 50;
+		}
+		const prid = kv.cp0_prid || null;
+		const arch = (prid && match(prid, /dc02$/i))
+			? 'Taroko RLX (MIPS32)'
+			: (prid ? ('MIPS32 (' + prid + ')') : '-');
+		push(engines, {
+			name: pe_label,
+			device: name,
+			arch: arch,
+			cp0_prid: prid,
+			clk_mhz: clk_mhz,
+			role: role,
+			attached_hw: length(attached) ? join(', ', attached) : '-',
+			state: kv.state || 'unknown',
+			mode: kv.mode || '-',
+			util_pct: kv.util_permille ? (int(kv.util_permille) / 10.0) : 0,
+			uptime_ms: uptime_ms,
+			heartbeat: heartbeat,
+			busy_cycles: busy_cyc,
+			window_cycles: win_cyc,
+			faults: kv.fault_count ? int(kv.fault_count) : 0,
+			recoveries: kv.recovery_count ? int(kv.recovery_count) : 0
+		});
+	}
+	return engines;
+}
+
+function kv_get(line, key) {
+	const m = match(line, regexp('(^|[ \t])' + key + '=([^ \t]+)'));
+	return m ? m[2] : null;
+}
+
+function read_radios() {
+	const radios = [];
+	const base = '/sys/kernel/debug/ieee80211';
+	const entries = lsdir(base) || [];
+	sort(entries);
+	for (let phy in entries) {
+		const rdir = base + '/' + phy + '/rtw89';
+		if (!stat(rdir))
+			continue;
+		const pe_raw = read_text(base + '/' + phy + '/pe_status');
+		const r = {
+			phy: phy,
+			dl_ofdma: read_text(rdir + '/dl_ofdma'),
+			ul_ofdma: read_text(rdir + '/ul_ofdma'),
+			attached: false,
+			running: false,
+			tx_active: false,
+			rx_owned: false,
+			slot: null,
+			route_dev: null,
+			ni_cpu: null,
+			ni_vp: null,
+			wifi_id: null,
+			tx_ni_sent: null,
+			tx_amsdu: null,
+			rx_cap: null,
+			rx_ul_fwd: null,
+			pe_status: null
+		};
+		if (pe_raw) {
+			const lines = split(pe_raw, '\n');
+			r.pe_status = trim(lines[0] || '');
+			for (let line in lines) {
+				const s = trim(line);
+				if (index(s, 'slot:') == 0) {
+					const sm = match(s, /^slot:[ \t]+([0-9]+)/);
+					if (sm)
+						r.slot = int(sm[1]);
+					r.attached = (kv_get(s, 'attached') == '1');
+					r.running = (kv_get(s, 'running') == '1');
+					r.tx_active = (kv_get(s, 'tx_active') == '1');
+					r.rx_owned = (kv_get(s, 'rx_owned') == '1');
+				} else if (index(s, 'ni:') == 0) {
+					r.route_dev = kv_get(s, 'route_dev');
+					r.ni_cpu = kv_get(s, 'cpu');
+					r.ni_vp = kv_get(s, 'vp');
+					r.wifi_id = kv_get(s, 'wifi_id');
+				} else if (index(s, 'pe1_tx_mb:') == 0) {
+					r.tx_ni_sent = kv_get(s, 'ni_sent');
+				} else if (index(s, 'pe1_ni:') == 0) {
+					r.tx_amsdu = kv_get(s, 'amsdu');
+				} else if (index(s, 'pe0_rx_mb:') == 0) {
+					r.rx_cap = kv_get(s, 'cap');
+					r.rx_ul_fwd = kv_get(s, 'ul_fwd');
+				}
+			}
+		}
+		push(radios, r);
+	}
+	return radios;
+}
+
+return {
+	'luci.hw-offload': {
+		status: {
+			call: function() {
+				const uci = cursor();
+				const fw_fo = uci.get('firewall', '@defaults[0]', 'flow_offloading') == '1';
+				const fw_hw = uci.get('firewall', '@defaults[0]', 'flow_offloading_hw') == '1';
+				const pkt_steer = uci.get('network', 'globals', 'packet_steering') == '1';
+				const cfg = uci.get_all('hw_offload', 'main') || {};
+
+				const wfo_loaded = !!stat('/sys/module/cortina_wfo');
+				const rtw_loaded = !!stat('/sys/module/rtw89_core');
+				const rtw_fw_tx_live = read_bool_param('/sys/module/rtw89_core/parameters/fw_tx_mode');
+
+				const cfg_fw_tx = (cfg.rtw89_fw_tx_mode != '0');
+				const reboot_required = (rtw_fw_tx_live !== null && rtw_fw_tx_live !== cfg_fw_tx);
+
+				const radios = read_radios();
+				const engines = read_wfo_engines(radios);
+
+				return {
+					reboot_required: reboot_required,
+					ethernet: {
+						flow_offloading: fw_fo,
+						flow_offloading_hw: fw_hw,
+						packet_steering: pkt_steer,
+						ppe: parse_ppe()
+					},
+					wfo: {
+						loaded: wfo_loaded,
+						engines: engines
+					},
+					wireless: {
+						loaded: rtw_loaded,
+						fw_tx_mode: rtw_fw_tx_live,
+						disable_txpwr_lmt: read_bool_param('/sys/module/rtw89_core/parameters/disable_txpwr_lmt'),
+						disable_ps_mode: read_bool_param('/sys/module/rtw89_core/parameters/disable_ps_mode'),
+						radios: radios
+					}
+				};
+			}
+		},
+		apply: {
+			call: function() {
+				const rc = system(['/usr/libexec/hw-offload-apply.sh', 'apply']);
+				return { result: rc == 0 };
+			}
+		},
+		apply_reboot: {
+			call: function() {
+				const rc = system(['/usr/libexec/hw-offload-apply.sh', 'apply_reboot']);
+				return { result: rc == 0 };
+			}
+		}
+	}
+};

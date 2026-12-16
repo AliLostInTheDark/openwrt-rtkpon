@@ -1,0 +1,400 @@
+'use strict';
+
+import { lsdir, open, popen, stat } from 'fs';
+
+function read_text(path) {
+	const f = open(path, 'r');
+	if (!f)
+		return null;
+	const s = trim(f.read('all') || '');
+	f.close();
+	return s;
+}
+
+function read_int(path) {
+	const s = read_text(path);
+	return (s !== null && length(s) > 0) ? int(s) : null;
+}
+
+function read_list(path) {
+	const s = read_text(path);
+	if (!s || length(s) == 0)
+		return [];
+	return filter(split(s, /[ \t]+/), x => length(x) > 0);
+}
+
+function read_cpuinfo() {
+	const info = {
+		model: null,
+		hardware: null,
+		implementer: null,
+		variant: null,
+		part: null,
+		revision: null,
+		features: null,
+		bogomips: null,
+		arch: null,
+		cores: 0
+	};
+
+	const uts = read_text('/proc/sys/kernel/osrelease');
+	const f = open('/proc/cpuinfo', 'r');
+	if (f) {
+		for (let line = f.read('line'); length(line); line = f.read('line')) {
+			const m = match(trim(line), /^([^:]+):[ \t]*(.+)$/);
+			if (!m)
+				continue;
+			const k = trim(m[1]);
+			const v = trim(m[2]);
+			if (k == 'processor')
+				info.cores++;
+			else if (k == 'model name' && !info.model)
+				info.model = v;
+			else if (k == 'Hardware' && !info.hardware)
+				info.hardware = v;
+			else if (k == 'CPU implementer' && !info.implementer)
+				info.implementer = v;
+			else if (k == 'CPU variant' && !info.variant)
+				info.variant = v;
+			else if (k == 'CPU part' && !info.part)
+				info.part = v;
+			else if (k == 'CPU revision' && !info.revision)
+				info.revision = v;
+			else if (k == 'Features' && !info.features)
+				info.features = v;
+			else if (k == 'BogoMIPS' && !info.bogomips)
+				info.bogomips = v;
+		}
+		f.close();
+	}
+
+	const dt_model = read_text('/proc/device-tree/model');
+	if (dt_model)
+		info.board = replace(dt_model, '\0', '');
+
+	const cpu_compat = read_text('/proc/device-tree/cpus/cpu@0/compatible');
+	if (cpu_compat)
+		info.cpu_compatible = join(', ', filter(split(cpu_compat, '\0'), x => length(x) > 0));
+
+	info.kernel = uts;
+	info.online = read_text('/sys/devices/system/cpu/online');
+	info.present = read_text('/sys/devices/system/cpu/present');
+
+	/* Native kernel CPU topology (physical cores, threads, sockets) */
+	const phys_cores = {};
+	const sockets = {};
+	let logical = 0;
+	const cbase = '/sys/devices/system/cpu';
+	const centries = lsdir(cbase) || [];
+	for (let cname in centries) {
+		if (!match(cname, /^cpu[0-9]+$/))
+			continue;
+		logical++;
+		const tdir = cbase + '/' + cname + '/topology';
+		const pkg = read_text(tdir + '/physical_package_id') || '0';
+		const cid = read_text(tdir + '/core_id') || cname;
+		sockets[pkg] = true;
+		phys_cores[pkg + ':' + cid] = true;
+	}
+	info.logical_cpus = logical || info.cores;
+	info.physical_cores = length(keys(phys_cores)) || info.logical_cpus;
+	info.sockets = length(keys(sockets)) || 1;
+	info.threads_per_core = info.physical_cores > 0
+		? int(info.logical_cpus / info.physical_cores)
+		: 1;
+	info.uname_m = read_text('/proc/sys/kernel/osrelease') ? (stat('/lib64') || stat('/usr/lib64') || match(info.features || '', /asimd/) ? 'aarch64' : null) : null;
+
+	info.vulnerabilities = [];
+	const vbase = '/sys/devices/system/cpu/vulnerabilities';
+	const ventries = lsdir(vbase) || [];
+	sort(ventries);
+	for (let vname in ventries) {
+		const vtxt = read_text(vbase + '/' + vname);
+		if (vtxt)
+			push(info.vulnerabilities, { name: vname, status: vtxt });
+	}
+	return info;
+}
+
+function read_caches() {
+	const caches = [];
+	const base = '/sys/devices/system/cpu/cpu0/cache';
+	const entries = lsdir(base);
+	if (!entries)
+		return caches;
+
+	sort(entries);
+	for (let name in entries) {
+		if (!match(name, /^index[0-9]+$/))
+			continue;
+		const p = base + '/' + name;
+		push(caches, {
+			index: name,
+			level: read_int(p + '/level'),
+			type: read_text(p + '/type'),
+			size: read_text(p + '/size'),
+			ways: read_int(p + '/ways_of_associativity'),
+			line_size: read_int(p + '/coherency_line_size'),
+			shared_cpus: read_text(p + '/shared_cpu_list')
+		});
+	}
+	return caches;
+}
+
+function read_policies() {
+	const policies = [];
+	const base = '/sys/devices/system/cpu/cpufreq';
+	const entries = lsdir(base);
+	if (!entries)
+		return policies;
+
+	sort(entries);
+	for (let name in entries) {
+		if (!match(name, /^policy[0-9]+$/))
+			continue;
+		const p = base + '/' + name;
+		const avail = map(read_list(p + '/scaling_available_frequencies'), x => int(x));
+		const boost_freqs = map(read_list(p + '/scaling_boost_frequencies'), x => int(x));
+		push(policies, {
+			id: name,
+			affected_cpus: read_text(p + '/affected_cpus'),
+			related_cpus: read_text(p + '/related_cpus'),
+			driver: read_text(p + '/scaling_driver'),
+			governor: read_text(p + '/scaling_governor'),
+			available_governors: read_list(p + '/scaling_available_governors'),
+			available_frequencies: avail,
+			boost_frequencies: boost_freqs,
+			cpuinfo_min_freq: read_int(p + '/cpuinfo_min_freq'),
+			cpuinfo_max_freq: read_int(p + '/cpuinfo_max_freq'),
+			scaling_min_freq: read_int(p + '/scaling_min_freq'),
+			scaling_max_freq: read_int(p + '/scaling_max_freq'),
+			cur_freq: read_int(p + '/scaling_cur_freq'),
+			transition_latency: read_int(p + '/cpuinfo_transition_latency')
+		});
+	}
+	return policies;
+}
+
+function read_stat() {
+	const cpus = [];
+	const f = open('/proc/stat', 'r');
+	if (!f)
+		return cpus;
+
+	for (let line = f.read('line'); length(line); line = f.read('line')) {
+		const m = match(trim(line), /^(cpu[0-9]*)[ \t]+(.+)$/);
+		if (!m)
+			continue;
+		const vals = map(filter(split(trim(m[2]), /[ \t]+/), x => length(x) > 0), x => int(x));
+		if (length(vals) < 4)
+			continue;
+		const idle = (vals[3] || 0) + (vals[4] || 0);
+		let total = 0;
+		for (let v in vals)
+			total += v;
+		push(cpus, {
+			name: m[1],
+			total: total,
+			idle: idle
+		});
+	}
+	f.close();
+	return cpus;
+}
+
+function read_thermals() {
+	const zones = [];
+	let has_cpu = false;
+	const base = '/sys/class/thermal';
+	const entries = lsdir(base) || [];
+
+	sort(entries);
+	for (let name in entries) {
+		if (!match(name, /^thermal_zone[0-9]+$/))
+			continue;
+		const p = base + '/' + name;
+		const tname = read_text(p + '/type') || name;
+		if (!match(tname, /cpu/i))
+			continue;
+		const temp = read_int(p + '/temp');
+		if (temp === null)
+			continue;
+		let crit = null;
+		let passive = null;
+		const zfiles = lsdir(p) || [];
+		for (let zf in zfiles) {
+			const tm = match(zf, /^trip_point_([0-9]+)_type$/);
+			if (!tm)
+				continue;
+			const ttype = read_text(p + '/' + zf);
+			const ttemp = read_int(p + '/trip_point_' + tm[1] + '_temp');
+			if (ttype == 'critical' && ttemp !== null)
+				crit = ttemp;
+			else if (ttype == 'passive' && ttemp !== null)
+				passive = ttemp;
+		}
+		has_cpu = true;
+		push(zones, {
+			id: name,
+			type: tname,
+			temp: temp,
+			passive: passive,
+			critical: crit
+		});
+	}
+
+	const hbase = '/sys/class/hwmon';
+	const hentries = lsdir(hbase) || [];
+	sort(hentries);
+	for (let hname in hentries) {
+		if (!match(hname, /^hwmon[0-9]+$/))
+			continue;
+		const hp = hbase + '/' + hname;
+		const drv = read_text(hp + '/name') || hname;
+		const is_bosa = !!match(drv, /bosa|gpon|optic/i);
+		const is_cpu = !has_cpu && !!match(drv, /cpu|tsens|thermal|taurus|rtl9607/i);
+		if (!is_bosa && !is_cpu)
+			continue;
+		const hfiles = lsdir(hp) || [];
+		sort(hfiles);
+		for (let hf in hfiles) {
+			const hm = match(hf, /^temp([0-9]+)_input$/);
+			if (!hm)
+				continue;
+			const tval = read_int(hp + '/' + hf);
+			if (tval === null)
+				continue;
+			const lbl = read_text(hp + '/temp' + hm[1] + '_label');
+			const tcrit = read_int(hp + '/temp' + hm[1] + '_crit');
+			const tmax = read_int(hp + '/temp' + hm[1] + '_max');
+			push(zones, {
+				id: hname + '_temp' + hm[1],
+				type: lbl || (is_bosa ? 'Optical BOSA' : drv),
+				temp: tval,
+				passive: tmax,
+				critical: tcrit
+			});
+		}
+	}
+	return zones;
+}
+
+return {
+	'luci.cpufreq': {
+		info: {
+			call: function() {
+				const boost_path = '/sys/devices/system/cpu/cpufreq/boost';
+				const has_boost = !!stat(boost_path);
+				return {
+					cpu: read_cpuinfo(),
+					caches: read_caches(),
+					boost_supported: has_boost,
+					boost: has_boost ? read_int(boost_path) : null,
+					policies: read_policies()
+				};
+			}
+		},
+		telemetry: {
+			call: function() {
+				const boost_path = '/sys/devices/system/cpu/cpufreq/boost';
+				const has_boost = !!stat(boost_path);
+				const policies = [];
+				const base = '/sys/devices/system/cpu/cpufreq';
+				const entries = lsdir(base) || [];
+				sort(entries);
+				for (let name in entries) {
+					if (!match(name, /^policy[0-9]+$/))
+						continue;
+					const p = base + '/' + name;
+					push(policies, {
+						id: name,
+						governor: read_text(p + '/scaling_governor'),
+						cur_freq: read_int(p + '/scaling_cur_freq'),
+						min_freq: read_int(p + '/scaling_min_freq'),
+						max_freq: read_int(p + '/scaling_max_freq')
+					});
+				}
+				const cpus = [];
+				const cbase = '/sys/devices/system/cpu';
+				const centries = lsdir(cbase) || [];
+				sort(centries);
+				for (let cname in centries) {
+					if (!match(cname, /^cpu[0-9]+$/))
+						continue;
+					const cp = cbase + '/' + cname;
+					const onl_path = cp + '/online';
+					const onl = stat(onl_path) ? read_int(onl_path) : 1;
+					const cf = read_int(cp + '/cpufreq/scaling_cur_freq');
+					push(cpus, {
+						id: cname,
+						online: onl,
+						cur_freq: cf
+					});
+				}
+				return {
+					timestamp: time(),
+					loadavg: read_text('/proc/loadavg'),
+					boost: has_boost ? read_int(boost_path) : null,
+					policies: policies,
+					cpus: cpus,
+					stat: read_stat(),
+					thermals: read_thermals()
+				};
+			}
+		},
+		apply: {
+			call: function() {
+				const rc = system(['/usr/libexec/cpufreq-apply.sh']);
+				return { result: rc == 0 };
+			}
+		},
+		bench_status: {
+			call: function() {
+				const p = popen('/usr/libexec/cpufreq-bench.sh status', 'r');
+				if (!p)
+					return { error: 'Failed to query benchmark status' };
+				const out = p.read('all') || '';
+				p.close();
+				try {
+					return json(out);
+				} catch (e) {
+					return { error: 'Invalid status output' };
+				}
+			}
+		},
+		benchmark: {
+			args: { suite: 'string' },
+			call: function(req) {
+				const suite = req.args.suite;
+				if (suite != 'coremark' && suite != 'crypto' && suite != 'stress')
+					return { ok: false, error: 'Unsupported benchmark suite' };
+				const rc = system(['/usr/libexec/cpufreq-bench.sh', 'start', suite]);
+				return { started: rc == 0, busy: rc == 2 };
+			}
+		},
+		bench_result: {
+			call: function() {
+				const p = popen('/usr/libexec/cpufreq-bench.sh result', 'r');
+				if (!p)
+					return { ok: false, error: 'Failed to read the result' };
+				const out = p.read('all') || '';
+				p.close();
+				try {
+					return json(out);
+				} catch (e) {
+					return { ok: false, error: 'Invalid benchmark output', log: out };
+				}
+			}
+		},
+		install_bench: {
+			args: { pkg: 'string' },
+			call: function(req) {
+				const pkg = req.args.pkg || 'all';
+				if (pkg != 'all' && pkg != 'stress-ng' && pkg != 'coremark' && pkg != 'openssl')
+					return { ok: false, offline: false, message: 'Invalid package target' };
+				const rc = system(['/usr/libexec/cpufreq-bench.sh', 'start', 'install', pkg]);
+				return { started: rc == 0, busy: rc == 2 };
+			}
+		}
+	}
+};

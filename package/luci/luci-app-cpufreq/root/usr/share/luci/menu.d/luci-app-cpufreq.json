@@ -1,0 +1,28 @@
+{
+	"admin/services/cpufreq": {
+		"title": "CPU Scaling",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-cpufreq" ]
+		}
+	},
+	"admin/services/cpufreq/scaling": {
+		"title": "Scaling & Telemetry",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "services/cpufreq"
+		}
+	},
+	"admin/services/cpufreq/benchmarks": {
+		"title": "Benchmarks",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "services/cpufreq-bench"
+		}
+	}
+}

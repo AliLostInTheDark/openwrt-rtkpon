@@ -1,0 +1,431 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:100
+msgid ""
+"A boot-only kernel module parameter (rtw89 fw_tx_mode) has changed. Use "
+"\"Save, Apply & Reboot\" in the Wireless tab to activate it."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:53
+msgid "ASIC Forwarding Engine (Line-Rate)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:61
+msgid "ASIC QoS / Policer Pipeline"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:23
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:40
+msgid "Active (HW)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:43
+msgid "Active (PE0 RX + PE1 TX)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:218
+msgid "Active PPE Offloaded Flows (First 100)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:33
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:53
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:61
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:87
+msgid "Architecture / Clock"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:136
+msgid "Attached (Stopped)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:136
+msgid "Attached / Running"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:74
+msgid ""
+"Boot-time module parameter for rtw89_core. Required for AP scheduler/OFDMA. "
+"Requires reboot to take effect."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:66
+msgid "Configured via Ethernet & xPON tab (tc red / matchall police)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:41
+msgid ""
+"Controls Cortina L2/L3 PPE flow offloading, CPU packet steering, GPON WAN "
+"Hardware WRED (L3 TE), and LAN ingress policing (L2 TE)."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:79
+msgid "Controls rtw89 downlink OFDMA scheduling at runtime."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:85
+msgid "Controls rtw89 uplink OFDMA scheduling at runtime."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:52
+msgid "Cortina L2/L3 PPE"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:60
+msgid "Cortina L2/L3 Traffic Engine"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:137
+msgid "Detached"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:76
+msgid "Disable Power-Save Mode (disable_ps_mode)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:75
+msgid "Disable Regulatory TX Power Cap (disable_txpwr_lmt)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:23
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:24
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:75
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:30
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:81
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:87
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:40
+msgid "Disabled"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:78
+msgid "Downlink OFDMA (DL OFDMA)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:24
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:28
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:82
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:88
+msgid "Enabled"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/root/usr/share/luci/menu.d/luci-app-hw-offload.json:21
+msgid "Ethernet & xPON"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:40
+msgid "Ethernet & xPON Hardware Offload"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:55
+msgid ""
+"Ethernet (lan1-lan4) & GPON/xPON (pon0): IPv4/IPv6 NAT, Routing, PPPoE, L2 "
+"Bridge, Multicast"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:46
+msgid "Ethernet / PON Hardware PPE Offload"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:44
+msgid "FW TX Mode"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:170
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:181
+msgid "Flow Tuple"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:27
+msgid "GPON Data GEM / T-CONT"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:63
+msgid "GPON WAN (pon0) WRED AQM & LAN (lan1-lan4) L2 Ingress Rate Policer"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:55
+msgid "GPON WAN Hardware WRED (pon0)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/root/usr/share/rpcd/acl.d/luci-app-hw-offload.json:3
+msgid ""
+"Grant access to Cortina PPE, WFO, and rtw89 hardware offload status and "
+"controls"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:32
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:52
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:60
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:86
+msgid "Hardware Engine"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/root/usr/share/luci/menu.d/luci-app-hw-offload.json:3
+msgid "Hardware Offload"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:210
+msgid "Hardware Offload Engines & Architecture"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:208
+msgid "Hardware Offload Status"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:52
+msgid "Hardware QoS (Cortina L2/L3 Traffic Engine)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:64
+msgid "Hardware Ready"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:133
+msgid "Host Only"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:44
+msgid "Host TX Mode"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:172
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:183
+msgid "Idle"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:167
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:178
+msgid "Index"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:25
+msgid "Installed Flows"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:73
+msgid "LAN Ingress Hardware Policer Port"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:86
+msgid "LAN Policer Burst (KB)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:81
+msgid "LAN Policer Rate (Mbit/s)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:100
+msgid "Live Ethernet & xPON Offload Status"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:36
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:57
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:65
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:91
+msgid "Live Usage / Telemetry"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:112
+msgid "Live Wireless Offload Status"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:43
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:44
+msgid "Module Not Loaded"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:187
+msgid "No active hardware-offloaded PPE flows."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:156
+msgid "No rtw89 wireless radios detected."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:114
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:151
+msgid "OFDMA (DL / UL)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:115
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:152
+msgid "Offloaded (TX / RX)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:34
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:54
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:62
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:88
+msgid "Offloaded Hardware & Subsystems"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:56
+msgid ""
+"Offloads RED active queue management to Cortina L3 TE while keeping PPE flow "
+"offload active."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:74
+msgid ""
+"Offloads ingress rate policing to Cortina L2 TE on the selected LAN port."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:112
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:149
+msgid "PE Binding"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:43
+msgid "PPE & Steering"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:23
+msgid "PPE Hardware Offload"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:48
+msgid "PPE debugfs unavailable"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:171
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:182
+msgid "PPPoE SID"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:24
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:49
+msgid "Packet Steering (RPS / XPS)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:31
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:57
+msgid "Property"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:169
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:180
+msgid "Protocol"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:26
+msgid "Protocol Breakdown"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:111
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:148
+msgid "Radio / Interface"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:101
+msgid "Save, Apply & Reboot"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:98
+msgid "Settings saved. Rebooting device..."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:68
+msgid ""
+"Shows the Taurus PE0/PE1 Wi-Fi Packet Offload (cortina-wfo) and controls the "
+"rtw89 firmware TX and OFDMA parameters."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:23
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:40
+msgid "Software Only"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:50
+msgid "Spreads non-offloaded RX/TX packets across all Cortex-A55 cores."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:35
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:56
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:64
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:90
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:113
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:150
+msgid "State"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/root/usr/share/luci/menu.d/luci-app-hw-offload.json:13
+msgid "Status"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:53
+msgid ""
+"The boot-only rtw89 parameter fw_tx_mode has changed. Use \"Save, Apply & "
+"Reboot\" below to activate it."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:47
+msgid ""
+"Toggles firewall4 hardware flow offloading (IPv4/IPv6 routing, NAT, PPPoE, "
+"L2TP/PPTP, DS-Lite/6rd, L2 bridge). Applied immediately."
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:168
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:179
+msgid "Type / Dir"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:25
+msgid "Unavailable"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:80
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:86
+msgid "Unchanged"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:84
+msgid "Uplink OFDMA (UL OFDMA)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:78
+msgid "Uptime: %ds | HB: %d | Faults/Rec: %d/%d"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:43
+msgid "WFO Packet Engine (cortina-wfo)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:68
+msgid "WRED Drop Probability (0.01 - 1.0)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:63
+msgid "WRED Max Threshold (bytes)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-eth.js:58
+msgid "WRED Min Threshold (bytes)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/root/usr/share/luci/menu.d/luci-app-hw-offload.json:29
+msgid "Wireless (WFO & rtw89)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:67
+msgid "Wireless Offload (WFO & rtw89)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload.js:214
+msgid "Wireless Radios & PE Binding (rtw89)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:44
+msgid "rtw89 AP Scheduler"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:73
+msgid "rtw89 Firmware TX Mode (fw_tx_mode)"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:45
+msgid "rtw89 Flags"
+msgstr ""
+
+#: package/luci/luci-app-hw-offload/htdocs/luci-static/resources/view/services/hw-offload-wifi.js:70
+msgid "rtw89 Wireless Driver"
+msgstr ""

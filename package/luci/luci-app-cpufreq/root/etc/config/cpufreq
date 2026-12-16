@@ -1,0 +1,8 @@
+config global 'main'
+	option enabled '0'
+	option boost '0'
+	option mode 'all'
+	option governor ''
+	option min_freq ''
+	option max_freq ''
+	option lock_freq ''

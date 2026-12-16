@@ -1,0 +1,529 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:154
+msgid "%s failed: %s"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:172
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:193
+msgid "ARMv8 Crypto & NEON (OpenSSL)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:318
+msgid "All Cores"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:467
+msgid "All Cores / Shared Cluster"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:36
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:37
+msgid "Another benchmark is still running."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:238
+msgid "Architecture / ISA"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:267
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:278
+msgid "Associativity"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/root/usr/share/luci/menu.d/luci-app-cpufreq.json:21
+msgid "Benchmarks"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:237
+msgid "Board / Model"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:250
+msgid "BogoMIPS"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:313
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:320
+msgid "CPU"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:242
+msgid "CPU & Crypto Benchmarks"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:65
+msgid "CPU Cores / Clock"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:452
+msgid "CPU Frequency Scaling & Telemetry"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/root/usr/share/luci/menu.d/luci-app-cpufreq.json:3
+msgid "CPU Scaling"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:66
+msgid "CPU Temperature"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:368
+msgid "CPU Usage"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:305
+msgid "CPU Vulnerabilities"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:506
+msgid "CPU%d Frequency Control"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:301
+msgid "Cache Hierarchy"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:220
+msgid ""
+"Checking internet reachability and installing missing packages via apk..."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:244
+msgid "Clock Policies"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:85
+msgid "Completed (exit 0) — %s MHz, Temp: %s → %s °C"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:74
+msgid "Component"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:498
+msgid ""
+"Configure independent governor, fixed lock, and min/max frequencies per CPU "
+"core."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:466
+msgid "Control Scope"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:67
+msgid "CoreMark (DMIPS equivalent)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:164
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:192
+msgid "CoreMark 1.0"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:328
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:337
+msgid "Current"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:414
+msgid "Default"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:102
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:108
+msgid "Details"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:458
+msgid "Enable CPU Scaling Settings"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:461
+msgid "Enable Turbo Boost"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:244
+msgid "Environment & Installed Tools"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:36
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:37
+msgid "Failed to start the job."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:89
+msgid "Failed%s: %s"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:387
+msgid "Frequency"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:549
+msgid "Frequency & Temperature History"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:479
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:517
+msgid "Frequency Lock (Fixed)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:327
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:336
+msgid "Governor"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:510
+msgid "Governor / Policy"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:471
+msgid "Governor / Scheduler"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/root/usr/share/rpcd/acl.d/luci-app-cpufreq.json:3
+msgid ""
+"Grant access to native kernel cpufreq scaling and CPU hardware telemetry"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:553
+msgid "Hardware CPU Details"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:491
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:528
+msgid "Hardware Maximum"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:486
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:523
+msgid "Hardware Minimum"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:251
+msgid "ISA & Crypto Extensions"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:237
+msgid "Install Missing Packages (apk)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:67
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:68
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:69
+msgid "Installed"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:473
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:512
+msgid "Keep Kernel Default"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:511
+msgid "Kernel cpufreq governor applied to CPU%d."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:472
+msgid ""
+"Kernel cpufreq governor controlling how clock frequency scales with load."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:264
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:275
+msgid "Level"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:268
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:279
+msgid "Line Size"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:545
+msgid "Live Telemetry"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:330
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:339
+msgid "Load Average"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:518
+msgid "Locks CPU%d min and max frequency to a single OPP."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:480
+msgid ""
+"Locks min and max frequency to a single OPP. Leave unlocked for dynamic "
+"scaling."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:522
+msgid "Lower frequency floor for CPU%d during dynamic scaling."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:485
+msgid "Lower frequency floor when dynamic scaling is active."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:489
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:526
+msgid "Maximum Frequency"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:101
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:107
+msgid "Measured"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:100
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:106
+msgid "Metric"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:329
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:338
+msgid "Min / Max"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:484
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:521
+msgid "Minimum Frequency"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:290
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:295
+msgid "Mitigation Status"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:453
+msgid ""
+"Native Linux kernel cpufreq control and hardware telemetry. Settings apply "
+"immediately and persist across reboots when enabled."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:284
+msgid "No cache topology exposed in sysfs."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:363
+msgid "No thermal sensors reported."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:249
+msgid "Not exposed by kernel"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:67
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:68
+msgid "Not installed"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:69
+msgid "Not installed (optional via apk)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:497
+msgid ""
+"Note: All cores share clock domain %s (%s); changing one core updates the "
+"shared cluster clock."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:241
+msgid "Online / Present CPUs"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:68
+msgid "OpenSSL (ARMv8 CE / NEON)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:223
+msgid "Package installation failed."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:347
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:359
+msgid "Passive / Critical"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:468
+msgid "Per-CPU Frequency Control"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:405
+msgid "Per-Core Frequency History"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:240
+msgid "Physical Cores / Threads"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:326
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:335
+msgid "Policy"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:257
+msgid "Property"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:116
+msgid "Raw output / stderr"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:213
+msgid "Run All"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:248
+msgid "Run Benchmarks"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:166
+msgid "Run CoreMark"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:174
+msgid "Run Crypto"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:182
+msgid "Run stress-ng"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:147
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:199
+msgid "Running %s..."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/root/usr/share/luci/menu.d/luci-app-cpufreq.json:13
+msgid "Scaling & Telemetry"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:242
+msgid "Scaling Driver"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:455
+msgid "Scaling Policy"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:129
+msgid ""
+"Select a benchmark below to measure CPU compute (CoreMark), ARMv8 Crypto/"
+"NEON throughput, or stress-ng CPU/Cache/RAM performance."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:269
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:280
+msgid "Shared CPUs"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:266
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:277
+msgid "Size"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:248
+msgid "Supported (Disabled)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:248
+msgid "Supported (Enabled)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:345
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:357
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:395
+msgid "Temperature"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:346
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:358
+msgid "Thermal Headroom"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:407
+msgid "Thermal History (CPU & Optical BOSA)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:370
+msgid "Thermal Sensors"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:344
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:356
+msgid "Thermal Zone"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:243
+msgid "Transition Latency"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:435
+msgid "Turbo"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:247
+msgid "Turbo Boost"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:265
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:276
+msgid "Type"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:242
+msgid "Unavailable"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:91
+msgid "Unknown error"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:481
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:519
+msgid "Unlocked (Dynamic)"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:462
+msgid ""
+"Unlocks turbo-mode OPPs (e.g. 1100/1200 MHz on RTL9607DQ) via /sys/devices/"
+"system/cpu/cpufreq/boost."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:527
+msgid "Upper frequency ceiling for CPU%d during dynamic scaling."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:490
+msgid "Upper frequency ceiling when dynamic scaling is active."
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:314
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:321
+msgid "Utilization"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:239
+msgid "Vendor / Core / Rev"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:289
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:294
+msgid "Vulnerability"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:228
+msgid "apk output"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq.js:245
+msgid "shared CPUs"
+msgstr ""
+
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:69
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:180
+#: package/luci/luci-app-cpufreq/htdocs/luci-static/resources/view/services/cpufreq-bench.js:194
+msgid "stress-ng (CPU / Cache / RAM)"
+msgstr ""

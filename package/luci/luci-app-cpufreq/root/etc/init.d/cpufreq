@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+
+START=94
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/cpufreq-apply.sh
+}
+
+reload_service() {
+	/usr/libexec/cpufreq-apply.sh
+}
+
+service_triggers() {
+	procd_add_reload_trigger "cpufreq"
+}
