@@ -1,0 +1,13 @@
+{
+	"admin/network/lbd": {
+		"title": "Loopback Detection",
+		"order": 56,
+		"action": {
+			"type": "view",
+			"path": "network/lbd"
+		},
+		"depends": {
+			"acl": [ "luci-app-lbd" ]
+		}
+	}
+}
