@@ -9,7 +9,9 @@ define Device/vsol_hg325ax30
   SOC := rtl9607dq
   DEVICE_PACKAGES := dxs-firmware xpon-agent kmod-rtw89-8852ce kmod-rtw89-8192xbe \
 	rtw89-vsol-hg325ax30 wpad-mbedtls \
-	kmod-usb3 kmod-usb-dwc3 kmod-usb-ledtrig-usbport
+	kmod-usb3 kmod-usb-dwc3 kmod-usb-ledtrig-usbport \
+	lbd luci-app-lbd luci-app-pppoe-halfbridge \
+	luci-app-cpufreq luci-app-hw-offload lscpu
   DEVICE_PACKAGES += fitblk
   DEVICE_COMPAT_VERSION := 2.0
   DEVICE_COMPAT_MESSAGE := The kernel and rootfs moved into one "fit" UBI \
