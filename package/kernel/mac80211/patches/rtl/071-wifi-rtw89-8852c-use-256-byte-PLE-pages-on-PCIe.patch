@@ -1,0 +1,87 @@
+From 7b04a726ec7be534a6f2e6dd20d8d1b5e22c5398 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 13 Dec 2026 22:30:00 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: use 256-byte PLE pages on PCIe
+
+The 8852C PCIe single-band layout shares ple_size19 and ple_qt46/47 with
+the other users of those tables: 1904 PLE pages of 128 bytes with large
+CMAC0 TX, WCPU, CMAC0 DMA and BB report quotas.
+
+The vendor driver lays out the same PLE memory as 952 pages of 256 bytes
+with 8 unlinked pages, and sizes the quotas for that page count. Add
+those as ple_size19_v1 and ple_qt46_v1/ple_qt47_v1 and use them for the
+8852C PCIe SCC mode, so the other chips keep their tables. On the board
+this gives the vendor register values: R_AX_PLE_PKTBUF_CFG 0x03b81a02
+and R_AX_PLE_QTA0_CFG 0x03030064.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac.c      | 5 +++++
+ drivers/net/wireless/realtek/rtw89/mac.h      | 3 +++
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 6 +++---
+ 3 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index afaa2f3..4256b58 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -1778,6 +1778,8 @@ const struct rtw89_mac_size_set rtw89_mac_size = {
+ 	.ple_size18 = {RTW89_PLE_PG_128, 2544, 16,},
+ 	/* 8852C PCIE SCC */
+ 	.ple_size19 = {RTW89_PLE_PG_128, 1904, 16,},
++	/* 8852C PCIE SCC, 256-byte pages */
++	.ple_size19_v1 = {RTW89_PLE_PG_256, 952, 8,},
+ 	.ple_size20_v1 = {RTW89_PLE_PG_128, 2554, 182, 40960,},
+ 	.ple_size22_v1 = {RTW89_PLE_PG_128, 2736, 0, 40960,},
+ 	/* 8851B USB2.0 SCC turbo */
+@@ -1863,6 +1865,9 @@ const struct rtw89_mac_size_set rtw89_mac_size = {
+ 	.ple_qt46 = {525, 0, 16, 20, 13, 13, 178, 0, 32, 62, 8, 16,},
+ 	/* 8852C PCIE SCC */
+ 	.ple_qt47 = {525, 0, 32, 20, 1034, 13, 1199, 0, 1053, 62, 160, 1037,},
++	/* 8852C PCIE SCC, 256-byte pages */
++	.ple_qt46_v1 = {100, 0, 8, 10, 7, 7, 90, 0, 16, 31, 4, 8,},
++	.ple_qt47_v1 = {771, 0, 16, 10, 678, 7, 761, 0, 687, 31, 80, 679,},
+ 	.ple_qt47_v2 = {0, 0, 32, 2703, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,},
+ 	.ple_qt57 = {147, 0, 16, 20, 13, 13, 178, 0, 32, 14, 8, 0,},
+ 	/* PCIE 64 */
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.h b/drivers/net/wireless/realtek/rtw89/mac.h
+index eb2b729..3338c19 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.h
++++ b/drivers/net/wireless/realtek/rtw89/mac.h
+@@ -964,6 +964,7 @@ struct rtw89_mac_size_set {
+ 	const struct rtw89_dle_size ple_size17;
+ 	const struct rtw89_dle_size ple_size18;
+ 	const struct rtw89_dle_size ple_size19;
++	const struct rtw89_dle_size ple_size19_v1;
+ 	const struct rtw89_dle_size ple_size20_v1;
+ 	const struct rtw89_dle_size ple_size22_v1;
+ 	const struct rtw89_dle_size ple_size27;
+@@ -1017,6 +1018,8 @@ struct rtw89_mac_size_set {
+ 	const struct rtw89_ple_quota ple_qt45_v2;
+ 	const struct rtw89_ple_quota ple_qt46;
+ 	const struct rtw89_ple_quota ple_qt47;
++	const struct rtw89_ple_quota ple_qt46_v1;
++	const struct rtw89_ple_quota ple_qt47_v1;
+ 	const struct rtw89_ple_quota ple_qt47_v2;
+ 	const struct rtw89_ple_quota ple_qt57;
+ 	const struct rtw89_ple_quota ple_qt58;
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 5d5f717..e2961b9 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+@@ -97,9 +97,9 @@ static const struct rtw89_hfc_param_ini rtw8852c_hfc_param_ini_usb[] = {
+ 
+ static const struct rtw89_dle_mem rtw8852c_dle_mem_pcie[] = {
+ 	[RTW89_QTA_SCC] = {RTW89_QTA_SCC, &rtw89_mac_size.wde_size19,
+-			   &rtw89_mac_size.ple_size19, &rtw89_mac_size.wde_qt18,
+-			   &rtw89_mac_size.wde_qt18, &rtw89_mac_size.ple_qt46,
+-			   &rtw89_mac_size.ple_qt47},
++			   &rtw89_mac_size.ple_size19_v1, &rtw89_mac_size.wde_qt18,
++			   &rtw89_mac_size.wde_qt18, &rtw89_mac_size.ple_qt46_v1,
++			   &rtw89_mac_size.ple_qt47_v1},
+ 	[RTW89_QTA_DLFW] = {RTW89_QTA_DLFW, &rtw89_mac_size.wde_size18,
+ 			    &rtw89_mac_size.ple_size18, &rtw89_mac_size.wde_qt17,
+ 			    &rtw89_mac_size.wde_qt17, &rtw89_mac_size.ple_qt44,
+-- 
+2.43.0
+

@@ -1,4 +1,6 @@
+From d8d42dbbf3776623070ee41cc983c4f480505edd Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: apply the TX power set through mac80211
 
 rtw89 ignores the TX power a user sets with "iw dev <dev> set txpower"
@@ -21,6 +23,14 @@ rises with the setting.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/core.h     |  3 ++
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 11 ++++-
+ drivers/net/wireless/realtek/rtw89/phy.c      |  2 +
+ drivers/net/wireless/realtek/rtw89/regd.c     | 46 +++++++++++++++++++
+ 4 files changed, 61 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 84f5b41..ba13318 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -5883,6 +5883,8 @@ struct rtw89_regulatory_info {
@@ -40,6 +50,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  void rtw89_core_update_p2p_ps(struct rtw89_dev *rtwdev,
  			      struct rtw89_vif_link *rtwvif_link,
  			      struct ieee80211_bss_conf *bss_conf);
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index aade5c5..c79336a 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
 @@ -795,6 +795,9 @@ static void rtw89_ops_link_info_changed(struct ieee80211_hw *hw,
@@ -52,7 +64,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
-@@ -1375,17 +1378,22 @@ static int rtw89_ops_assign_vif_chanctx(struct ieee80211_hw *hw,
+@@ -1375,6 +1378,7 @@ static int rtw89_ops_assign_vif_chanctx(struct ieee80211_hw *hw,
  	struct rtw89_dev *rtwdev = hw->priv;
  	struct rtw89_vif *rtwvif = vif_to_rtwvif(vif);
  	struct rtw89_vif_link *rtwvif_link;
@@ -60,11 +72,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  	lockdep_assert_wiphy(hw->wiphy);
  
- 	rtwvif_link = rtwvif->links[link_conf->link_id];
- 	if (unlikely(!rtwvif_link)) {
- 		rtw89_err(rtwdev,
- 			  "%s: rtwvif link (link_id %u) is not active\n",
- 			  __func__, link_conf->link_id);
+@@ -1386,7 +1390,11 @@ static int rtw89_ops_assign_vif_chanctx(struct ieee80211_hw *hw,
  		return -ENOLINK;
  	}
  
@@ -76,6 +84,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	return ret;
  }
  
+ static void rtw89_ops_unassign_vif_chanctx(struct ieee80211_hw *hw,
 @@ -1409,6 +1417,7 @@ static void rtw89_ops_unassign_vif_chanctx(struct ieee80211_hw *hw,
  	}
  
@@ -84,6 +93,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 5298d9d..13bcb32 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
 @@ -2529,6 +2529,8 @@ static s8 rtw89_phy_get_tpe_constraint(struct rtw89_dev *rtwdev, u8 band)
@@ -95,6 +106,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	return rtw89_phy_txpwr_dbm_to_mac(rtwdev, cstr);
  }
  
+diff --git a/drivers/net/wireless/realtek/rtw89/regd.c b/drivers/net/wireless/realtek/rtw89/regd.c
+index 14fab6b..04fd8ae 100644
 --- a/drivers/net/wireless/realtek/rtw89/regd.c
 +++ b/drivers/net/wireless/realtek/rtw89/regd.c
 @@ -722,6 +722,7 @@ int rtw89_regd_setup(struct rtw89_dev *rtwdev)
@@ -157,3 +170,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  int rtw89_reg_6ghz_recalc(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
  			  bool active)
  {
+-- 
+2.43.0
+

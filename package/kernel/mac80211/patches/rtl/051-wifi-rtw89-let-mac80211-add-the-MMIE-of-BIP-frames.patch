@@ -1,4 +1,6 @@
+From 1d85a77c43a25ab9e8b04a8a83aaa48ee5276836 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: let mac80211 add the MMIE of BIP frames
 
 The AES-CMAC (BIP) group management key is installed in the security
@@ -13,9 +15,15 @@ setting up hardware encryption. The CAM entry still checks BIP on RX.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/cam.c  | 2 ++
+ drivers/net/wireless/realtek/rtw89/core.c | 3 +++
+ 2 files changed, 5 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/cam.c b/drivers/net/wireless/realtek/rtw89/cam.c
+index 7c62ece..c07c586 100644
 --- a/drivers/net/wireless/realtek/rtw89/cam.c
 +++ b/drivers/net/wireless/realtek/rtw89/cam.c
-@@ -515,6 +515,8 @@
+@@ -515,6 +515,8 @@ int rtw89_cam_sec_key_add(struct rtw89_dev *rtwdev,
  		break;
  	case WLAN_CIPHER_SUITE_AES_CMAC:
  		hw_key_type = RTW89_SEC_KEY_TYPE_BIP_CCMP128;
@@ -24,9 +32,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		break;
  	default:
  		return -EOPNOTSUPP;
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 8edf54c..b8ec08d 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -697,6 +697,9 @@
+@@ -697,6 +697,9 @@ rtw89_core_tx_update_sec_key(struct rtw89_dev *rtwdev,
  	case WLAN_CIPHER_SUITE_GCMP_256:
  		sec_type = RTW89_SEC_KEY_TYPE_GCMP256;
  		break;
@@ -36,3 +46,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	default:
  		rtw89_warn(rtwdev, "key cipher not supported %d\n", key->cipher);
  		return;
+-- 
+2.43.0
+

@@ -1,0 +1,62 @@
+From 944e3efef6394c8f66843bb0a61f01028cc98599 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:54 +0530
+Subject: [PATCH] wifi: rtw89: wfo: drop the set, clear and mask register
+ callbacks
+
+rtw89_write32_set(), rtw89_write32_clr() and rtw89_write32_mask() read the
+register and write it back, with no lock and no atomicity. The offload
+driver can do the same on top of the read32 and write32 callbacks, so it
+no longer needs a callback for each of them.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/wfo.c | 25 ------------------------
+ 1 file changed, 25 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index edecc32..2c6332f 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -190,28 +190,6 @@ static void rtw89_wfo_host_write8_clr(void *host_ctx, u32 addr, u8 mask)
+ 	rtw89_write8_clr(wfo->rtwdev, addr, mask);
+ }
+ 
+-static void rtw89_wfo_host_write32_set(void *host_ctx, u32 addr, u32 mask)
+-{
+-	struct rtw89_wfo *wfo = host_ctx;
+-
+-	rtw89_write32_set(wfo->rtwdev, addr, mask);
+-}
+-
+-static void rtw89_wfo_host_write32_clr(void *host_ctx, u32 addr, u32 mask)
+-{
+-	struct rtw89_wfo *wfo = host_ctx;
+-
+-	rtw89_write32_clr(wfo->rtwdev, addr, mask);
+-}
+-
+-static void rtw89_wfo_host_write32_mask(void *host_ctx, u32 addr, u32 mask,
+-					u32 data)
+-{
+-	struct rtw89_wfo *wfo = host_ctx;
+-
+-	rtw89_write32_mask(wfo->rtwdev, addr, mask, data);
+-}
+-
+ static void rtw89_wfo_host_set_state(void *host_ctx, bool attached,
+ 				     bool tx_active, bool rx_owned)
+ {
+@@ -951,9 +929,6 @@ static const struct cortina_wfo_host_ops rtw89_wfo_host_ops = {
+ 	.write16 = rtw89_wfo_host_write16,
+ 	.write32 = rtw89_wfo_host_write32,
+ 	.write8_clr = rtw89_wfo_host_write8_clr,
+-	.write32_set = rtw89_wfo_host_write32_set,
+-	.write32_clr = rtw89_wfo_host_write32_clr,
+-	.write32_mask = rtw89_wfo_host_write32_mask,
+ 	.set_state = rtw89_wfo_host_set_state,
+ 	.quiesce_irq_napi = rtw89_wfo_host_quiesce_irq_napi,
+ 	.restore_irq = rtw89_wfo_host_restore_irq,
+-- 
+2.43.0
+

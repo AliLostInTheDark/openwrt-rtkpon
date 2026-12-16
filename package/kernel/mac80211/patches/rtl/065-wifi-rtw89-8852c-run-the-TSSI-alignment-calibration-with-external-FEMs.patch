@@ -1,8 +1,8 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From b3b9eccca78650e667f113fddc087d7f35abca5b Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Fri, 11 Dec 2026 01:56:59 +0530
-Subject: [PATCH] wifi: rtw89: 8852c: run the TSSI alignment calibration
- with external FEMs
+Subject: [PATCH] wifi: rtw89: 8852c: run the TSSI alignment calibration with
+ external FEMs
 
 The vendor driver of the board (rtk_wifi6 v2.2.1.9) runs a TSSI
 alignment calibration on every channel switch: it sends a single tone
@@ -23,7 +23,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  4 files changed, 200 insertions(+)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
-index 3f7b6c8..be9493d 100644
+index 70ea976..2fdb32c 100644
 --- a/drivers/net/wireless/realtek/rtw89/reg.h
 +++ b/drivers/net/wireless/realtek/rtw89/reg.h
 @@ -9275,6 +9275,7 @@
@@ -277,3 +277,6 @@ index 953a960..9669081 100644
  extern const struct rtw89_rfk_tbl rtw8852c_tssi_slope_defs_a_tbl;
  extern const struct rtw89_rfk_tbl rtw8852c_tssi_slope_defs_b_tbl;
  extern const struct rtw89_rfk_tbl rtw8852c_tssi_run_slope_defs_a_tbl;
+-- 
+2.43.0
+

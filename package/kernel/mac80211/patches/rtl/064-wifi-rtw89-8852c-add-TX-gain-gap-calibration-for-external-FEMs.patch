@@ -1,8 +1,8 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From c4d393ef65e8612a37bffb76c4f7422f1d5d32b2 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Fri, 11 Dec 2026 01:48:01 +0530
-Subject: [PATCH] wifi: rtw89: 8852c: add TX gain-gap calibration for
- external FEMs
+Subject: [PATCH] wifi: rtw89: 8852c: add TX gain-gap calibration for external
+ FEMs
 
 The vendor driver runs a TX gain-gap calibration (TXGAPK) on every
 channel switch when the RTL8852C drives an external FEM (RFE type > 50):
@@ -23,7 +23,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  4 files changed, 163 insertions(+)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
-index 32fe314..3f7b6c8 100644
+index b48f6ad..70ea976 100644
 --- a/drivers/net/wireless/realtek/rtw89/reg.h
 +++ b/drivers/net/wireless/realtek/rtw89/reg.h
 @@ -8558,6 +8558,7 @@
@@ -34,7 +34,7 @@ index 32fe314..3f7b6c8 100644
  #define RR_CFGCH_BAND1 GENMASK(17, 16)
  #define CFGCH_BAND1_2G 0
  #define CFGCH_BAND1_5G 1
-@@ -10124,6 +10125,7 @@
+@@ -10121,6 +10122,7 @@
  #define R_IQK_COM 0x8018
  #define R_IQK_DIF 0x801C
  #define B_IQK_DIF_TRX GENMASK(1, 0)
@@ -42,7 +42,7 @@ index 32fe314..3f7b6c8 100644
  #define R_IQK_DIF1 0x8020
  #define B_IQK_DIF1_TXPI GENMASK(19, 0)
  #define R_IQK_DIF2 0x8024
-@@ -10134,6 +10136,8 @@
+@@ -10131,6 +10133,8 @@
  #define IQK_DF4_TXT_8_25MHZ 0x021
  #define R_IQK_CFG 0x8034
  #define B_IQK_CFG_SET GENMASK(5, 4)
@@ -51,7 +51,7 @@ index 32fe314..3f7b6c8 100644
  #define R_IQK_RXA 0x8044
  #define B_IQK_RXAGC GENMASK(15, 13)
  #define R_TPG_SEL 0x8068
-@@ -10176,6 +10180,10 @@
+@@ -10173,6 +10177,10 @@
  #define B_IDL_MD500 BIT(0)
  #define R_GAPK 0x80E0
  #define B_GAPK_ADR BIT(0)
@@ -62,7 +62,7 @@ index 32fe314..3f7b6c8 100644
  #define R_SRAM_IQRX2 0x80E8
  #define R_DPK_MPA 0x80EC
  #define B_DPK_MPA_T0 BIT(10)
-@@ -10234,6 +10242,9 @@
+@@ -10231,6 +10239,9 @@
  #define B_CFIR_LUT_G2 BIT(2)
  #define B_CFIR_LUT_GP_V1 GENMASK(2, 0)
  #define B_CFIR_LUT_GP GENMASK(1, 0)
@@ -73,10 +73,10 @@ index 32fe314..3f7b6c8 100644
  #define B_DPK_GN_EN GENMASK(17, 16)
  #define B_DPK_GN_AG GENMASK(9, 0)
 diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-index 16eb6ba..5ab2348 100644
+index 9671b20..2a1013c 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -1241,6 +1241,7 @@ static void rtw8852c_rfk_init(struct rtw89_dev *rtwdev)
+@@ -1240,6 +1240,7 @@ static void rtw8852c_rfk_init(struct rtw89_dev *rtwdev)
  	memset(rfk_mcc, 0, sizeof(*rfk_mcc));
  	rtw8852c_lck_init(rtwdev);
  	rtw8852c_dpk_init(rtwdev);
@@ -84,7 +84,7 @@ index 16eb6ba..5ab2348 100644
  
  	rtw8852c_rck(rtwdev);
  	rtw8852c_dack(rtwdev, RTW89_CHANCTX_0);
-@@ -1257,6 +1258,7 @@ static void rtw8852c_rfk_channel(struct rtw89_dev *rtwdev,
+@@ -1256,6 +1257,7 @@ static void rtw8852c_rfk_channel(struct rtw89_dev *rtwdev,
  	rtw89_btc_ntfy_conn_rfk(rtwdev, true);
  
  	rtw8852c_rx_dck(rtwdev, phy_idx, false);
@@ -264,3 +264,6 @@ index 306dd0a..2c8053b 100644
  void rtw8852c_rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx, bool is_afe);
  void rtw8852c_rx_dck_track(struct rtw89_dev *rtwdev);
  void rtw8852c_dpk_init(struct rtw89_dev *rtwdev);
+-- 
+2.43.0
+

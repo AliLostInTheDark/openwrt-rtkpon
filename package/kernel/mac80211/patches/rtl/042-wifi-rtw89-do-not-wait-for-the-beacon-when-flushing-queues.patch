@@ -1,4 +1,6 @@
+From 59735c10c9aeb6e0633f71440883b5964c634b59 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: do not wait for the beacon when flushing queues
 
 In AP mode the firmware keeps the beacon in the CMAC MBH queue and the
@@ -8,6 +10,12 @@ to flush queues". Leave those out of the flush check; the AC, WMM, MPDU
 and host interface queues are still waited for.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 489221f..a0a6b95 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac.c
 @@ -2388,13 +2388,13 @@ static bool dle_is_txq_empty(struct rtw89_dev *rtwdev)
@@ -27,3 +35,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		B_AX_PLE_EMPTY_QTA_DMAC_B0_TXPL |
  		B_AX_PLE_EMPTY_QTA_DMAC_B1_TXPL |
  		B_AX_PLE_EMPTY_QTA_DMAC_MPDU_TX |
+-- 
+2.43.0
+

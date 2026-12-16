@@ -1,4 +1,4 @@
-From 154d3668b645ad196fe922f371eb9c26f1f61c5b Mon Sep 17 00:00:00 2001
+From c4188131238b3390f7666d3c4bfdac60437a3ce6 Mon Sep 17 00:00:00 2001
 From: Vincent Schurink <spam@acio.nl>
 Date: Mon, 16 Nov 2026 09:55:34 +0100
 Subject: [PATCH] wifi: rtw89: set RA init rate level when the station RSSI is
@@ -39,9 +39,11 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  drivers/net/wireless/realtek/rtw89/phy.c  | 37 +++++++++++++++++------
  2 files changed, 32 insertions(+), 10 deletions(-)
 
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index db102d9..37658ec 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
-@@ -3509,6 +3509,11 @@ struct rtw89_ra_info {
+@@ -3512,6 +3512,11 @@ struct rtw89_ra_info {
  	u8 macid_msb:2;
  	u8 band:2; /* enum rtw89_band */
  	u8 is_new_dbgreg:1;
@@ -53,9 +55,11 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  };
  
  #define RTW89_PPDU_MAC_INFO_USR_SIZE 4
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index b1111f9..8d10f53 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
-@@ -343,7 +343,7 @@ static void rtw89_phy_ra_sta_update(stru
+@@ -343,7 +343,7 @@ static void rtw89_phy_ra_sta_update(struct rtw89_dev *rtwdev,
  	bool sgi = false;
  	bool fix_giltf_en = false;
  
@@ -64,7 +68,7 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  	/* Set the ra mask from sta's capability */
  	if (link_sta->eht_cap.has_eht) {
  		mode |= RTW89_RA_MODE_EHT;
-@@ -502,6 +502,20 @@ static void rtw89_phy_ra_sta_update(stru
+@@ -502,6 +502,20 @@ static void rtw89_phy_ra_sta_update(struct rtw89_dev *rtwdev,
  	ra->csi_mode = csi_mode;
  }
  
@@ -85,7 +89,7 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  void rtw89_phy_ra_update_sta_link(struct rtw89_dev *rtwdev,
  				  struct rtw89_sta_link *rtwsta_link,
  				  u32 changed)
-@@ -510,6 +524,7 @@ void rtw89_phy_ra_update_sta_link(struct
+@@ -510,6 +524,7 @@ void rtw89_phy_ra_update_sta_link(struct rtw89_dev *rtwdev,
  	struct ieee80211_vif *vif = rtwvif_link_to_vif(rtwvif_link);
  	struct rtw89_ra_info *ra = &rtwsta_link->ra;
  	struct ieee80211_link_sta *link_sta;
@@ -93,7 +97,7 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  
  	rcu_read_lock();
  
-@@ -519,6 +534,15 @@ void rtw89_phy_ra_update_sta_link(struct
+@@ -519,6 +534,15 @@ void rtw89_phy_ra_update_sta_link(struct rtw89_dev *rtwdev,
  
  	rcu_read_unlock();
  
@@ -109,7 +113,7 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  	if (changed & IEEE80211_RC_SUPP_RATES_CHANGED)
  		ra->upd_mask = 1;
  	if (changed & (IEEE80211_RC_BW_CHANGED | IEEE80211_RC_NSS_CHANGED))
-@@ -733,7 +757,6 @@ void rtw89_phy_ra_assoc(struct rtw89_dev
+@@ -733,7 +757,6 @@ void rtw89_phy_ra_assoc(struct rtw89_dev *rtwdev, struct rtw89_sta_link *rtwsta_
  	struct rtw89_vif_link *rtwvif_link = rtwsta_link->rtwvif_link;
  	struct ieee80211_vif *vif = rtwvif_link_to_vif(rtwvif_link);
  	struct rtw89_ra_info *ra = &rtwsta_link->ra;
@@ -117,7 +121,7 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  	struct ieee80211_link_sta *link_sta;
  	bool csi;
  
-@@ -747,14 +770,8 @@ void rtw89_phy_ra_assoc(struct rtw89_dev
+@@ -747,14 +770,8 @@ void rtw89_phy_ra_assoc(struct rtw89_dev *rtwdev, struct rtw89_sta_link *rtwsta_
  
  	rcu_read_unlock();
  
@@ -134,3 +138,6 @@ Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
  	ra->upd_all = 1;
  	rtw89_debug(rtwdev, RTW89_DBG_RA,
  		    "ra assoc: macid = %d, mode = %d, bw = %d, nss = %d, lv = %d",
+-- 
+2.43.0
+

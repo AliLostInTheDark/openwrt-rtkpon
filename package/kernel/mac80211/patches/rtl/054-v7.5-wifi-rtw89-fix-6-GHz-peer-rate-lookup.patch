@@ -1,4 +1,4 @@
-From b64d6b5ae79cebd13aef6f9afb284899768cbc46 Mon Sep 17 00:00:00 2001
+From f29c8103b14e5b75b53fd638d02bd0323a15ed7d Mon Sep 17 00:00:00 2001
 From: Josef Schlehofer <pepe.schlehofer@gmail.com>
 Date: Sun, 29 Nov 2026 09:44:40 +0100
 Subject: [PATCH] wifi: rtw89: fix 6 GHz peer rate lookup
@@ -19,9 +19,11 @@ Link: https://patch.msgid.link/20261129084440.57834-1-pepe.schlehofer@gmail.com
  drivers/net/wireless/realtek/rtw89/core.c | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index b8ec08d..cd91979 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -1050,6 +1050,7 @@ static u16 rtw89_core_get_data_rate(stru
+@@ -1065,6 +1065,7 @@ static u16 rtw89_core_get_data_rate(struct rtw89_dev *rtwdev,
  	enum rtw89_chanctx_idx idx = rtwvif_link->chanctx_idx;
  	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, idx);
  	struct ieee80211_link_sta *link_sta;
@@ -29,7 +31,7 @@ Link: https://patch.msgid.link/20261129084440.57834-1-pepe.schlehofer@gmail.com
  	u16 lowest_rate;
  	u16 rate;
  
-@@ -1069,12 +1070,13 @@ static u16 rtw89_core_get_data_rate(stru
+@@ -1084,12 +1085,13 @@ static u16 rtw89_core_get_data_rate(struct rtw89_dev *rtwdev,
  	rcu_read_lock();
  
  	link_sta = rtw89_sta_rcu_dereference_link(rtwsta_link, false);
@@ -45,3 +47,6 @@ Link: https://patch.msgid.link/20261129084440.57834-1-pepe.schlehofer@gmail.com
  
  out:
  	rcu_read_unlock();
+-- 
+2.43.0
+

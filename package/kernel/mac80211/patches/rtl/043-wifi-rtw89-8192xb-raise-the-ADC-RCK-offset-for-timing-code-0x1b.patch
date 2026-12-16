@@ -1,5 +1,8 @@
+From 659e1978adfab3174c3a78f1b0b3fdeac88cc0c5 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] wifi: rtw89: 8192xb: raise the ADC RCK offset for timing code 0x1b
+Date: Sat, 5 Dec 2026 20:02:21 +0530
+Subject: [PATCH] wifi: rtw89: 8192xb: raise the ADC RCK offset for timing code
+ 0x1b
 
 Dies with ADC timing code 0x1b used RCK offset 0xc and reset count 0x9
 at 20/40 MHz, as in the older vendor tables. The vendor firmware on the
@@ -8,6 +11,12 @@ the higher values raised RX throughput by about 18% (142 to 167 Mbit/s
 over five rounds) with TX unchanged.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8192xb.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+index c8eabb3..0d90394 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 @@ -654,7 +654,8 @@ static const struct rtw8192xb_adc_cfg rtw8192xb_adc_cfgs[] = {
@@ -20,3 +29,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	{0x1a, 3, 0xe, 0xf, 5, 0, 0x9, 0},
  	{0x12, 3, 0xd, 0xf, 5, 0, 0x9, 0},
  	{0x0a, 3, 0xc, 0xf, 5, 0, 0x9, 0},
+-- 
+2.43.0
+

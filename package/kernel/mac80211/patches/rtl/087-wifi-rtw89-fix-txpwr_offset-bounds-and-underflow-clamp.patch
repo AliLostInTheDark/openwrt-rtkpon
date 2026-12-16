@@ -1,0 +1,61 @@
+From 71791a8457f36593fe154f425ea93304bd4f9df1 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 14:15:36 +0530
+Subject: [PATCH] wifi: rtw89: fix txpwr_offset bounds and underflow clamp
+
+rtw8852c and rtw8192xb use txpwr_factor_mac = 1 (0.5 dBm per MAC unit), so the previous -40..+16 range allowed up to +8 dB (which drove the 5 GHz eFEM into compression). Tighten txpwr_offset debugfs bounds to -20..+8 (-10.0 to +4.0 dB at 0.5 dBm/step) and clamp byrate/limit/limit_ru outputs to [0, 63] so negative offsets cannot underflow and wrap 0xd2c0..0xd2e8 MAC power registers.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/debug.c | 2 +-
+ drivers/net/wireless/realtek/rtw89/phy.c   | 7 +++----
+ 2 files changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index 7031a7f..ea27dca 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -5634,7 +5634,7 @@ rtw89_debug_priv_txpwr_offset_set(struct rtw89_dev *rtwdev,
+ 
+ 	lockdep_assert_wiphy(rtwdev->hw->wiphy);
+ 
+-	if (kstrtos8(buf, 0, &val) || val < -40 || val > 16)
++	if (kstrtos8(buf, 0, &val) || val < -20 || val > 8)
+ 		return -EINVAL;
+ 
+ 	WRITE_ONCE(rtwdev->txpwr_offset, val);
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 2586e07..e0825db 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -2567,7 +2567,7 @@ s8 rtw89_phy_read_txpwr_byrate(struct rtw89_dev *rtwdev, u8 band, u8 bw,
+ 	pwr = rtw89_phy_txpwr_rf_to_mac(rtwdev, *byr) +
+ 	      READ_ONCE(rtwdev->txpwr_offset);
+ 
+-	return clamp_t(s32, pwr, S8_MIN, S8_MAX);
++	return clamp_t(s32, pwr, 0, 63);
+ }
+ 
+ static u8 rtw89_channel_6g_to_idx(struct rtw89_dev *rtwdev, u8 channel_6g)
+@@ -2709,8 +2709,7 @@ s8 rtw89_phy_read_txpwr_limit(struct rtw89_dev *rtwdev, u8 band,
+ 		offset = rtw89_phy_ant_gain_offset(rtwdev, freq);
+ 
+ 	lmt = rtw89_phy_txpwr_rf_to_mac(rtwdev, min(lmt + offset, da_lmt));
+-	lmt = clamp_t(s32, (s32)lmt + READ_ONCE(rtwdev->txpwr_offset),
+-		      S8_MIN, S8_MAX);
++	lmt = clamp_t(s32, (s32)lmt + READ_ONCE(rtwdev->txpwr_offset), 0, 63);
+ 	sar = rtw89_query_sar(rtwdev, &sar_parm);
+ 	cstr = rtw89_phy_get_tpe_constraint(rtwdev, band);
+ 
+@@ -2999,7 +2998,7 @@ s8 rtw89_phy_read_txpwr_limit_ru(struct rtw89_dev *rtwdev, u8 band,
+ 
+ 	lmt_ru = rtw89_phy_txpwr_rf_to_mac(rtwdev, min(lmt_ru + offset, da_lmt_ru));
+ 	lmt_ru = clamp_t(s32, (s32)lmt_ru + READ_ONCE(rtwdev->txpwr_offset),
+-			 S8_MIN, S8_MAX);
++			 0, 63);
+ 	sar = rtw89_query_sar(rtwdev, &sar_parm);
+ 	cstr = rtw89_phy_get_tpe_constraint(rtwdev, band);
+ 
+-- 
+2.43.0
+

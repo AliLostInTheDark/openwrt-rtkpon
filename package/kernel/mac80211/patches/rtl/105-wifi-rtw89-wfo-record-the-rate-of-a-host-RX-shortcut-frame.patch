@@ -1,0 +1,40 @@
+From 8048093083042a6bae0045d25291156c0425b6a0 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:54 +0530
+Subject: [PATCH] wifi: rtw89: wfo: record the rate of a host RX shortcut frame
+
+A frame that takes the host RX shortcut carries the HE rate of its
+sender. Keep it in the station link too, so the OFDMA grouping reads the
+same last rate as for a frame the host received itself.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/wfo.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index 0534b61..d588593 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -712,8 +712,17 @@ static void rtw89_wfo_host_rx_shortcut_rate(void *host_ctx,
+ 	rcu_read_lock();
+ 	sta = ieee80211_find_sta_by_ifaddr(rtwdev->hw, sta_addr,
+ 					   rtw89_wfo_bssid_arg(bssid));
+-	if (sta)
++	if (sta) {
++		struct rtw89_sta *rtwsta = sta_to_rtwsta(sta);
++		struct rtw89_sta_link *rtwsta_link;
++
++		rtwsta_link = rtw89_sta_get_link_inst(rtwsta, 0);
++		if (rtwsta_link && rtwsta_link->mac_id == macid) {
++			rtwsta_link->rx_status = status;
++			rtwsta_link->rx_hw_rate = data_rate;
++		}
+ 		ieee80211_rx_shortcut_rate(sta, &status);
++	}
+ 	rcu_read_unlock();
+ 	local_bh_enable();
+ }
+-- 
+2.43.0
+

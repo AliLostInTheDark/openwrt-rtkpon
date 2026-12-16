@@ -1,0 +1,140 @@
+From 098296c44890680eb9eb46c72dcc7edd63210818 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 04:43:42 +0530
+Subject: [PATCH] wifi: rtw89: wire 4-address WDS/STA offload to Cortina WFO
+
+Notify cortina-wfo when a station enables or disables 4-address mode via
+mac80211's .sta_set_4addr callback, recognize AP_VLAN interfaces in
+rtw89_wfo_map_iftype(), and propagate wdev->use_4addr in vif and station
+capability descriptors.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 12 ++++++++
+ drivers/net/wireless/realtek/rtw89/wfo.c      | 30 ++++++++++++++++++-
+ drivers/net/wireless/realtek/rtw89/wfo.h      |  7 +++++
+ 3 files changed, 48 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 2e4ec82..67e92ce 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -1108,6 +1108,17 @@ static int rtw89_ops_sta_state(struct ieee80211_hw *hw,
+ 	return __rtw89_ops_sta_state(hw, vif, sta, old_state, new_state);
+ }
+ 
++static void rtw89_ops_sta_set_4addr(struct ieee80211_hw *hw,
++				    struct ieee80211_vif *vif,
++				    struct ieee80211_sta *sta, bool enabled)
++{
++	struct rtw89_dev *rtwdev = hw->priv;
++
++	lockdep_assert_wiphy(hw->wiphy);
++
++	rtw89_wfo_sta_set_4addr(rtwdev, vif, sta, enabled);
++}
++
+ static int rtw89_ops_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
+ 			     struct ieee80211_vif *vif,
+ 			     struct ieee80211_sta *sta,
+@@ -2446,6 +2457,7 @@ const struct ieee80211_ops rtw89_ops = {
+ 	.conf_tx		= rtw89_ops_conf_tx,
+ 	.get_txpower		= rtw89_ops_get_txpower,
+ 	.sta_state		= rtw89_ops_sta_state,
++	.sta_set_4addr		= rtw89_ops_sta_set_4addr,
+ 	.sta_notify		= rtw89_ops_sta_notify,
+ 	.release_buffered_frames = rtw89_ops_release_buffered_frames,
+ 	.set_key		= rtw89_ops_set_key,
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index ec2e611..0534b61 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -60,7 +60,7 @@ static enum cortina_wfo_iftype rtw89_wfo_map_iftype(struct ieee80211_vif *vif)
+ {
+ 	if (!vif)
+ 		return CORTINA_WFO_IFTYPE_UNSPEC;
+-	if (vif->type == NL80211_IFTYPE_AP)
++	if (vif->type == NL80211_IFTYPE_AP || vif->type == NL80211_IFTYPE_AP_VLAN)
+ 		return CORTINA_WFO_IFTYPE_AP;
+ 	if (vif->type == NL80211_IFTYPE_STATION)
+ 		return CORTINA_WFO_IFTYPE_STA;
+@@ -96,7 +96,10 @@ static void rtw89_wfo_fill_sta_caps(struct rtw89_dev *rtwdev,
+ 	out->iftype = rtw89_wfo_map_iftype(vif);
+ 	ether_addr_copy(out->addr, sta->addr);
+ 	if (vif) {
++		struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
++
+ 		ether_addr_copy(out->bssid, vif->addr);
++		out->use_4addr = !!(wdev && wdev->use_4addr);
+ 		out->netdev = rtw89_wfo_vif_netdev(vif);
+ 	} else if (fallback_bssid) {
+ 		ether_addr_copy(out->bssid, fallback_bssid);
+@@ -1929,15 +1932,40 @@ void rtw89_wfo_sta_notify(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
+ 	rcu_read_unlock();
+ }
+ 
++void rtw89_wfo_sta_set_4addr(struct rtw89_dev *rtwdev,
++			     struct ieee80211_vif *vif,
++			     struct ieee80211_sta *sta, bool enabled)
++{
++	struct rtw89_wfo *wfo = rtwdev->wfo;
++	const struct cortina_wfo_backend_ops *ops;
++	void *ctx;
++	unsigned int macid;
++
++	if (!wfo || !READ_ONCE(wfo->tx_active) || !sta)
++		return;
++	macid = rtw89_sta_get_main_macid(sta_to_rtwsta(sta));
++	if (!macid || macid >= CORTINA_WFO_MAX_MACIDS)
++		return;
++
++	rcu_read_lock();
++	ops = rcu_dereference(wfo->ops);
++	ctx = READ_ONCE(wfo->wfo_ctx);
++	if (ops && ctx && ops->sta_set_4addr)
++		ops->sta_set_4addr(ctx, macid, enabled);
++	rcu_read_unlock();
++}
++
+ static void rtw89_wfo_fill_vif_info(struct ieee80211_vif *vif,
+ 				    struct cortina_wfo_vif_info *info)
+ {
+ 	struct rtw89_vif *rtwvif = vif_to_rtwvif(vif);
++	struct wireless_dev *wdev = ieee80211_vif_to_wdev(vif);
+ 
+ 	memset(info, 0, sizeof(*info));
+ 	info->iftype = rtw89_wfo_map_iftype(vif);
+ 	info->mac_id = rtw89_vif_get_main_macid(rtwvif);
+ 	info->ap_isolate = ieee80211_vif_ap_isolate(vif);
++	info->use_4addr = !!(wdev && wdev->use_4addr);
+ 	ether_addr_copy(info->addr, vif->addr);
+ 	info->netdev = rtw89_wfo_vif_netdev(vif);
+ }
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.h b/drivers/net/wireless/realtek/rtw89/wfo.h
+index c47e680..3ecb4a3 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.h
++++ b/drivers/net/wireless/realtek/rtw89/wfo.h
+@@ -71,6 +71,9 @@ bool rtw89_wfo_release_buffered_frames(struct rtw89_dev *rtwdev,
+ 				       bool more_data);
+ void rtw89_wfo_sta_notify(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
+ 			  struct ieee80211_sta *sta, bool asleep);
++void rtw89_wfo_sta_set_4addr(struct rtw89_dev *rtwdev,
++			     struct ieee80211_vif *vif,
++			     struct ieee80211_sta *sta, bool enabled);
+ void rtw89_wfo_vif_up(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif);
+ void rtw89_wfo_vif_down(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif);
+ void rtw89_wfo_conf_tx(struct rtw89_dev *rtwdev, u16 ac, u32 val);
+@@ -161,6 +164,10 @@ static inline void rtw89_wfo_sta_notify(struct rtw89_dev *rtwdev,
+ 					struct ieee80211_vif *vif,
+ 					struct ieee80211_sta *sta,
+ 					bool asleep) {}
++static inline void rtw89_wfo_sta_set_4addr(struct rtw89_dev *rtwdev,
++					   struct ieee80211_vif *vif,
++					   struct ieee80211_sta *sta,
++					   bool enabled) {}
+ static inline void rtw89_wfo_vif_up(struct rtw89_dev *rtwdev,
+ 				    struct ieee80211_vif *vif) {}
+ static inline void rtw89_wfo_vif_down(struct rtw89_dev *rtwdev,
+-- 
+2.43.0
+

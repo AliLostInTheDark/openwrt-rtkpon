@@ -1,18 +1,21 @@
+From df5089e63faab73ee0f387615ab4b5158059e5a5 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] wifi: rtw89: 8852c: set up eFEM boards and the regulator like the vendor
+Date: Sat, 5 Dec 2026 20:02:21 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: set up eFEM boards and the regulator like
+ the vendor
 
 Four places where rtw89 left the RTL8852C in a different state from the
 vendor driver, found by sweeping every BB/RF/MAC write of the vendor
 halbb/halrf/mac code against rtw89:
 
-- set_enable_bb_rf sets SPS_DIG_ON_CTRL0 ZCDC_H to 1; rtw89 left the
+* set_enable_bb_rf sets SPS_DIG_ON_CTRL0 ZCDC_H to 1; rtw89 left the
   reset value 3. Stock reads 1.
-- With an external front-end module (RFE type above 50) the vendor
+* With an external front-end module (RFE type above 50) the vendor
   never runs the internal DPK, which models the on-chip PA. Skip it.
-- The vendor lowers the TSSI C upper limit (0x58d8) to 0x16c on
+* The vendor lowers the TSSI C upper limit (0x58d8) to 0x16c on
   internal-FEM boards only; eFEM boards keep 0x174 from the BB table,
   as on stock. rtw89's table parse wrote 0x16c on every board.
-- After the channel and bandwidth are programmed the vendor restarts
+* After the channel and bandwidth are programmed the vendor restarts
   the LO IQ generator (RF 0xdd bit 3, RF 0xa0 bit 6). Do the same.
 
 On the HG325AX30 (RFE 54) the registers now match stock. None of these
@@ -20,6 +23,14 @@ changes the per-start loss of 2SS TX quality seen on this board, which
 the vendor driver shows too.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/reg.h      |  4 ++++
+ .../wireless/realtek/rtw89/rtw8852c_common.c  |  2 ++
+ .../net/wireless/realtek/rtw89/rtw8852c_rfk.c | 22 +++++++++++++++++++
+ 3 files changed, 28 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 87ec792..e91df91 100644
 --- a/drivers/net/wireless/realtek/rtw89/reg.h
 +++ b/drivers/net/wireless/realtek/rtw89/reg.h
 @@ -8731,6 +8731,7 @@
@@ -47,6 +58,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  #define R_P0_TSSI_TRK 0x5818
  #define B_P0_TSSI_TRK_EN BIT(30)
  #define B_P0_TSSI_RFC GENMASK(28, 27)
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+index 60ee67c..315db4c 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
 @@ -1048,6 +1048,8 @@ static int __rtw8852cx_mac_enable_bb_rf(struct rtw89_dev *rtwdev)
@@ -58,6 +71,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	rtw89_write32_set(rtwdev, R_AX_WLRF_CTRL, B_AX_AFC_AFEDIG);
  	rtw89_write32_clr(rtwdev, R_AX_WLRF_CTRL, B_AX_AFC_AFEDIG);
  	rtw89_write32_set(rtwdev, R_AX_WLRF_CTRL, B_AX_AFC_AFEDIG);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+index cfff0cd..628d55a 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
 @@ -2781,6 +2781,9 @@ static bool _dpk_bypass_check(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy,
@@ -110,3 +125,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	_rxbb_bw(rtwdev, phy, bw);
  }
  
+-- 
+2.43.0
+

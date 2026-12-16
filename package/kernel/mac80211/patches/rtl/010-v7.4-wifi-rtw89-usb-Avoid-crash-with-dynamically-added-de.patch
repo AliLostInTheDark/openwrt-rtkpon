@@ -1,4 +1,4 @@
-From b1827227176821af9bba0cb643728d23328f3660 Mon Sep 17 00:00:00 2001
+From 880236a5226acfc2e0a60d65c5dffe21e391dd37 Mon Sep 17 00:00:00 2001
 From: Bitterblue Smith <rtl8821cerfe2@gmail.com>
 Date: Wed, 19 Aug 2026 23:06:10 +0300
 Subject: [PATCH] wifi: rtw89: usb: Avoid crash with dynamically added device
@@ -15,9 +15,20 @@ Acked-by: Ping-Ke Shih <pkshih@realtek.com>
 Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
 Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
 ---
+ drivers/net/wireless/realtek/rtw89/rtw8851bu.c | 8 +++++++-
+ drivers/net/wireless/realtek/rtw89/rtw8852au.c | 8 +++++++-
+ drivers/net/wireless/realtek/rtw89/rtw8852bu.c | 8 +++++++-
+ drivers/net/wireless/realtek/rtw89/rtw8852cu.c | 8 +++++++-
+ drivers/net/wireless/realtek/rtw89/rtw8922au.c | 8 +++++++-
+ drivers/net/wireless/realtek/rtw89/usb.c       | 5 ++++-
+ drivers/net/wireless/realtek/rtw89/usb.h       | 3 ++-
+ 7 files changed, 41 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8851bu.c b/drivers/net/wireless/realtek/rtw89/rtw8851bu.c
+index 34ba566..9a7a755 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8851bu.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8851bu.c
-@@ -58,10 +58,16 @@ static const struct usb_device_id rtw_88
+@@ -58,10 +58,16 @@ static const struct usb_device_id rtw_8851bu_id_table[] = {
  };
  MODULE_DEVICE_TABLE(usb, rtw_8851bu_id_table);
  
@@ -35,9 +46,11 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  	.disconnect = rtw89_usb_disconnect,
  };
  module_usb_driver(rtw_8851bu_driver);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852au.c b/drivers/net/wireless/realtek/rtw89/rtw8852au.c
+index 29b7f77..d9626c7 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852au.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852au.c
-@@ -72,10 +72,16 @@ static const struct usb_device_id rtw_88
+@@ -72,10 +72,16 @@ static const struct usb_device_id rtw_8852au_id_table[] = {
  };
  MODULE_DEVICE_TABLE(usb, rtw_8852au_id_table);
  
@@ -55,9 +68,11 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  	.disconnect = rtw89_usb_disconnect,
  };
  module_usb_driver(rtw_8852au_driver);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852bu.c b/drivers/net/wireless/realtek/rtw89/rtw8852bu.c
+index 308d3d5..f23fbaa 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852bu.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852bu.c
-@@ -72,10 +72,16 @@ static const struct usb_device_id rtw_88
+@@ -72,10 +72,16 @@ static const struct usb_device_id rtw_8852bu_id_table[] = {
  };
  MODULE_DEVICE_TABLE(usb, rtw_8852bu_id_table);
  
@@ -75,9 +90,11 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  	.disconnect = rtw89_usb_disconnect,
  };
  module_usb_driver(rtw_8852bu_driver);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852cu.c b/drivers/net/wireless/realtek/rtw89/rtw8852cu.c
+index 81ee96b..85793ac 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852cu.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852cu.c
-@@ -78,10 +78,16 @@ static const struct usb_device_id rtw_88
+@@ -78,10 +78,16 @@ static const struct usb_device_id rtw_8852cu_id_table[] = {
  };
  MODULE_DEVICE_TABLE(usb, rtw_8852cu_id_table);
  
@@ -95,9 +112,11 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  	.disconnect = rtw89_usb_disconnect,
  };
  module_usb_driver(rtw_8852cu_driver);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8922au.c b/drivers/net/wireless/realtek/rtw89/rtw8922au.c
+index 2b81de5..cda703a 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8922au.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8922au.c
-@@ -73,10 +73,16 @@ static const struct usb_device_id rtw_89
+@@ -73,10 +73,16 @@ static const struct usb_device_id rtw_8922au_id_table[] = {
  };
  MODULE_DEVICE_TABLE(usb, rtw_8922au_id_table);
  
@@ -115,9 +134,11 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  	.disconnect = rtw89_usb_disconnect,
  };
  module_usb_driver(rtw_8922au_driver);
+diff --git a/drivers/net/wireless/realtek/rtw89/usb.c b/drivers/net/wireless/realtek/rtw89/usb.c
+index aafa8b9..dbad42c 100644
 --- a/drivers/net/wireless/realtek/rtw89/usb.c
 +++ b/drivers/net/wireless/realtek/rtw89/usb.c
-@@ -1201,7 +1201,8 @@ static const struct attribute_group rtw8
+@@ -1201,7 +1201,8 @@ static const struct attribute_group rtw89_usb_group = {
  __ATTRIBUTE_GROUPS(rtw89_usb);
  
  int rtw89_usb_probe(struct usb_interface *intf,
@@ -127,7 +148,7 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  {
  	const struct rtw89_driver_info *info;
  	struct rtw89_dev *rtwdev;
-@@ -1209,6 +1210,8 @@ int rtw89_usb_probe(struct usb_interface
+@@ -1209,6 +1210,8 @@ int rtw89_usb_probe(struct usb_interface *intf,
  	int ret;
  
  	info = (const struct rtw89_driver_info *)id->driver_info;
@@ -136,9 +157,11 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  
  	rtwdev = rtw89_alloc_ieee80211_hw(&intf->dev,
  					  sizeof(struct rtw89_usb), info);
+diff --git a/drivers/net/wireless/realtek/rtw89/usb.h b/drivers/net/wireless/realtek/rtw89/usb.h
+index bdf3125..d2af29d 100644
 --- a/drivers/net/wireless/realtek/rtw89/usb.h
 +++ b/drivers/net/wireless/realtek/rtw89/usb.h
-@@ -95,7 +95,8 @@ static inline struct rtw89_usb *rtw89_us
+@@ -95,7 +95,8 @@ static inline struct rtw89_usb *rtw89_usb_priv(struct rtw89_dev *rtwdev)
  }
  
  int rtw89_usb_probe(struct usb_interface *intf,
@@ -148,3 +171,6 @@ Link: https://patch.msgid.link/7a537b2e-67d2-40fb-8ef2-fcbc7bbc93af@gmail.com
  void rtw89_usb_disconnect(struct usb_interface *intf);
  
  #endif
+-- 
+2.43.0
+

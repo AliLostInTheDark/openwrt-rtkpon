@@ -1,0 +1,29 @@
+From 1bb65943c417d43a94ea064f846f6c087b7ba1e1 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 21:00:00 +0530
+Subject: [PATCH] wifi: rtw89: clear stale HISR0 halt/WDT bits when enabling
+ the AX WCPU
+
+A warm reboot without cutting AON power can leave B_AX_HALT_C2H_INT_EN or B_AX_WDT_TIMEOUT_INT_EN latched in R_AX_HISR0 while R_AX_HALT_C2H_CTRL is clear. Unmasking the PCIe interrupts on the first interface start then raises a spurious SER and a 100 ms timeout. Clear R_AX_HISR0 next to R_AX_HALT_C2H. The BE wcpu_on path clears the halt C2H bit the same way; the AX one also needs the WDT bit.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index fe455d1..d4286ae 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -4228,6 +4228,8 @@ static int rtw89_mac_enable_cpu_ax(struct rtw89_dev *rtwdev, u8 boot_reason,
+ 	rtw89_write32(rtwdev, R_AX_HALT_C2H_CTRL, 0);
+ 	rtw89_write32(rtwdev, R_AX_HALT_H2C, 0);
+ 	rtw89_write32(rtwdev, R_AX_HALT_C2H, 0);
++	rtw89_write32(rtwdev, R_AX_HISR0,
++		      B_AX_HALT_C2H_INT_EN | B_AX_WDT_TIMEOUT_INT_EN);
+ 
+ 	rtw89_write32_set(rtwdev, R_AX_SYS_CLK_CTRL, B_AX_CPU_CLK_EN);
+ 
+-- 
+2.43.0
+

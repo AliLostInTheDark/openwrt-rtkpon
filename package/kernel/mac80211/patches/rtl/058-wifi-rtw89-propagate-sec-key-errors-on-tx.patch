@@ -1,4 +1,4 @@
-From 98ff98425aca52d76287217089dc968122f26af8 Mon Sep 17 00:00:00 2001
+From da8b6fcf3853ab6a163ecc94b569561c86609e92 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 7 Dec 2026 23:38:30 +0530
 Subject: [PATCH] wifi: rtw89: propagate security key errors on TX
@@ -14,7 +14,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  1 file changed, 38 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index 69e67e5..cc3c102 100644
+index c17148e..e3c8fbe 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -651,7 +651,7 @@ rtw89_core_tx_update_ampdu_info(struct rtw89_dev *rtwdev,
@@ -200,3 +200,6 @@ index 69e67e5..cc3c102 100644
  	rtw89_core_tx_wake(rtwdev, &tx_req);
  
  	rcu_assign_pointer(skb_data->wait, wait);
+-- 
+2.43.0
+

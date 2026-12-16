@@ -1,4 +1,4 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From ba3bda9c3bc873a13e8cc74413774de11ca000b6 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Fri, 11 Dec 2026 18:33:31 +0530
 Subject: [PATCH] wifi: rtw89: support shared-crystal CFO tracking from DT
@@ -23,10 +23,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  3 files changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index ff99328..c0d4b4e 100644
+index 92815b3..40af5f3 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -7346,6 +7346,8 @@ static int rtw89_chip_efuse_dt_override(struct rtw89_dev *rtwdev)
+@@ -7309,6 +7309,8 @@ static int rtw89_chip_efuse_dt_override(struct rtw89_dev *rtwdev)
  		efuse->rfe_type = val;
  	if (!of_property_read_u32(np, "realtek,xtal-cap", &val) && val <= U8_MAX)
  		efuse->xtal_cap = val;
@@ -36,7 +36,7 @@ index ff99328..c0d4b4e 100644
  	return 0;
  }
 diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
-index 63694ff..b320617 100644
+index 5f93f35..dbfc2ee 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -5798,6 +5798,7 @@ struct rtw89_cfo_tracking_info {
@@ -48,10 +48,10 @@ index 63694ff..b320617 100644
  	bool apply_compensation;
  	u8 crystal_cap;
 diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
-index e8a33e4..1037880 100644
+index 39c2916..6cfd89d 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
-@@ -5048,7 +5048,7 @@ static void rtw89_phy_cfo_reset(struct rtw89_dev *rtwdev)
+@@ -5043,7 +5043,7 @@ static void rtw89_phy_cfo_reset(struct rtw89_dev *rtwdev)
  
  	cfo->def_x_cap = cfo->crystal_cap_default & B_AX_XTAL_SC_MASK;
  	cfo->is_adjust = false;
@@ -60,7 +60,7 @@ index e8a33e4..1037880 100644
  		return;
  	cap = cfo->crystal_cap;
  	cap += (cap > cfo->def_x_cap ? -1 : 1);
-@@ -5144,6 +5144,9 @@ static void rtw89_phy_cfo_crystal_cap_adjust(struct rtw89_dev *rtwdev,
+@@ -5139,6 +5139,9 @@ static void rtw89_phy_cfo_crystal_cap_adjust(struct rtw89_dev *rtwdev,
  	s32 cfo_abs = abs(curr_cfo);
  	int sign;
  

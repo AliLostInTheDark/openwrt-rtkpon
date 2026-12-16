@@ -1,4 +1,6 @@
+From 0fd66ba4613394c604e200dc8590f0004957b735 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: add a hwmon sensor and a thermal cooling device
 
 rtw89 reads the thermal meter of every RF path every two seconds for
@@ -29,6 +31,17 @@ vendor's TX-load correction table is zero at idle and is not applied.
 Chips without a fit register neither device.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c     | 165 ++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/core.h     |   7 +
+ drivers/net/wireless/realtek/rtw89/phy.c      |  12 +-
+ drivers/net/wireless/realtek/rtw89/phy.h      |   1 +
+ .../net/wireless/realtek/rtw89/rtw8192xb.c    |   2 +
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c |   2 +
+ 6 files changed, 188 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index f8970be..e9e7f65 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -1,7 +1,9 @@
@@ -41,7 +54,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  #include <linux/of.h>
  #include <linux/of_net.h>
  #include <linux/sort.h>
-@@ -6630,6 +6632,9 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
+@@ -6654,6 +6656,9 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
  	rtw89_tas_fw_timer_enable(rtwdev, true);
  	rtwdev->ps_hang_cnt = 0;
  
@@ -51,7 +64,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	return 0;
  }
  
-@@ -7533,6 +7538,164 @@ static void rtw89_core_unregister_hw(struct rtw89_dev *rtwdev)
+@@ -7565,6 +7570,164 @@ static void rtw89_core_unregister_hw(struct rtw89_dev *rtwdev)
  	ieee80211_unregister_hw(hw);
  }
  
@@ -216,7 +229,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  int rtw89_core_register(struct rtw89_dev *rtwdev)
  {
  	int ret;
-@@ -7545,6 +7706,7 @@ int rtw89_core_register(struct rtw89_dev *rtwdev)
+@@ -7577,6 +7740,7 @@ int rtw89_core_register(struct rtw89_dev *rtwdev)
  
  	rtw89_phy_dm_init_data(rtwdev);
  	rtw89_debugfs_init(rtwdev);
@@ -224,7 +237,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  	return 0;
  }
-@@ -7552,6 +7714,7 @@ EXPORT_SYMBOL(rtw89_core_register);
+@@ -7584,6 +7748,7 @@ EXPORT_SYMBOL(rtw89_core_register);
  
  void rtw89_core_unregister(struct rtw89_dev *rtwdev)
  {
@@ -232,6 +245,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	rtw89_core_unregister_hw(rtwdev);
  
  	rtw89_debugfs_deinit(rtwdev);
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 0dc9b2a..0a40ada 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -27,6 +27,7 @@ struct rtw89_phy_calc_efuse_gain;
@@ -269,9 +284,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	struct rtw89_vif *pure_monitor_mode_vif;
  
  	/* HCI related data, keep last */
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index efddd30..5298d9d 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
-@@ -5806,7 +5806,17 @@ static void rtw89_phy_thermal_protect(struct rtw89_dev *rtwdev)
+@@ -5780,7 +5780,17 @@ static void rtw89_phy_thermal_protect(struct rtw89_dev *rtwdev)
  
  	rtw89_debug(rtwdev, RTW89_DBG_RFK_TRACK, "thermal protection lv=%d\n", lv);
  
@@ -290,6 +307,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static void rtw89_phy_stat_thermal_update(struct rtw89_dev *rtwdev)
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.h b/drivers/net/wireless/realtek/rtw89/phy.h
+index 5322328..8799829 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.h
 +++ b/drivers/net/wireless/realtek/rtw89/phy.h
 @@ -1009,6 +1009,7 @@ void rtw89_phy_config_rf_reg_v1(struct rtw89_dev *rtwdev,
@@ -300,6 +319,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  void rtw89_phy_dm_reinit(struct rtw89_dev *rtwdev);
  void rtw89_phy_dm_init_data(struct rtw89_dev *rtwdev);
  void rtw89_physts_parsing_init(struct rtw89_dev *rtwdev);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+index 0d90394..cb286c2 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 @@ -1358,6 +1358,8 @@ const struct rtw89_chip_info rtw8192xb_chip_info = {
@@ -311,6 +332,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.pwr_on_seq		= NULL,
  	.pwr_off_seq		= NULL,
  	.bb_table		= NULL,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index ef699f3..067a034 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 @@ -1662,6 +1662,8 @@ const struct rtw89_chip_info rtw8852c_chip_info = {
@@ -322,3 +345,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.pwr_on_seq		= NULL,
  	.pwr_off_seq		= NULL,
  	.bb_table		= &rtw89_8852c_phy_bb_table,
+-- 
+2.43.0
+

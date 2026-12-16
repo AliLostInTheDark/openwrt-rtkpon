@@ -1,5 +1,8 @@
+From 9f047024db13d26cdd420d8500deb55a5b827c80 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] wifi: rtw89: 8852c: clear R_AX_PATH_COM9 like the vendor driver
+Date: Sat, 5 Dec 2026 20:02:21 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: clear R_AX_PATH_COM9 like the vendor
+ driver
 
 rtw8852c_ctrl_tx_path_tmac() writes the shared AX default 0x7c0 to
 R_AX_PATH_COM9 (0xd824). The vendor driver writes 0 there for RTL8852C
@@ -9,9 +12,15 @@ RTL8852C so the T-MAC path registers match the vendor. Every other
 PATH_COM word already matches.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 067a034..03eec0b 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -1423,7 +1423,7 @@
+@@ -1412,7 +1412,7 @@ static void rtw8852c_ctrl_tx_path_tmac(struct rtw89_dev *rtwdev, u8 tx_path,
  		{R_AX_PATH_COM6, AX_PATH_COM6_DFVAL},
  		{R_AX_PATH_COM7, AX_PATH_COM7_DFVAL},
  		{R_AX_PATH_COM8, AX_PATH_COM8_DFVAL},
@@ -20,3 +29,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		{R_AX_PATH_COM10, AX_PATH_COM10_DFVAL},
  		{R_AX_PATH_COM11, AX_PATH_COM11_DFVAL},
  	};
+-- 
+2.43.0
+

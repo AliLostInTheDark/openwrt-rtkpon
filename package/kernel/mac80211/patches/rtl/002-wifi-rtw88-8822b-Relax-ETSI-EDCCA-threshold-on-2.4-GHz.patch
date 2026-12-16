@@ -1,4 +1,4 @@
-From 9ab0b3ce8c764087e9b3c1c19290b24be333abfa Mon Sep 17 00:00:00 2001
+From 39aa83cec7cf37aadbfc9350da5a094cbbc4c449 Mon Sep 17 00:00:00 2001
 From: Josef Schlehofer <pepe.schlehofer@gmail.com>
 Date: Sun, 11 Oct 2026 18:13:14 +0200
 Subject: [PATCH] wifi: rtw88: 8822b: Relax ETSI EDCCA threshold on 2.4 GHz
@@ -31,9 +31,11 @@ Link: https://lore.kernel.org/linux-wireless/20261011204509.46062-1-pepe.schleho
  drivers/net/wireless/realtek/rtw88/rtw8822b.h | 2 ++
  2 files changed, 8 insertions(+)
 
+diff --git a/drivers/net/wireless/realtek/rtw88/rtw8822b.c b/drivers/net/wireless/realtek/rtw88/rtw8822b.c
+index e9e8a7f..8fb2396 100644
 --- a/drivers/net/wireless/realtek/rtw88/rtw8822b.c
 +++ b/drivers/net/wireless/realtek/rtw88/rtw8822b.c
-@@ -1562,6 +1562,12 @@ static void rtw8822b_adaptivity(struct r
+@@ -1562,6 +1562,12 @@ static void rtw8822b_adaptivity(struct rtw_dev *rtwdev)
  	if (dm_info->edcca_mode == RTW_EDCCA_NORMAL) {
  		l2h = max_t(s8, igi + EDCCA_IGI_L2H_DIFF, EDCCA_TH_L2H_LB);
  		h2l = l2h - EDCCA_L2H_H2L_DIFF_NORMAL;
@@ -46,9 +48,11 @@ Link: https://lore.kernel.org/linux-wireless/20261011204509.46062-1-pepe.schleho
  	} else {
  		l2h = min_t(s8, igi, dm_info->l2h_th_ini);
  		h2l = l2h - EDCCA_L2H_H2L_DIFF;
+diff --git a/drivers/net/wireless/realtek/rtw88/rtw8822b.h b/drivers/net/wireless/realtek/rtw88/rtw8822b.h
+index 9fca9ba..1083953 100644
 --- a/drivers/net/wireless/realtek/rtw88/rtw8822b.h
 +++ b/drivers/net/wireless/realtek/rtw88/rtw8822b.h
-@@ -151,6 +151,8 @@ _rtw_write32s_mask(struct rtw_dev *rtwde
+@@ -151,6 +151,8 @@ _rtw_write32s_mask(struct rtw_dev *rtwdev, u32 addr, u32 mask, u32 data)
  
  #define RTW8822B_EDCCA_MAX	0x7f
  #define RTW8822B_EDCCA_SRC_DEF	1
@@ -57,3 +61,6 @@ Link: https://lore.kernel.org/linux-wireless/20261011204509.46062-1-pepe.schleho
  #define REG_HTSTFWT	0x800
  #define REG_RXCCAMSK	0x814
  #define REG_L1WT	0x83c
+-- 
+2.43.0
+

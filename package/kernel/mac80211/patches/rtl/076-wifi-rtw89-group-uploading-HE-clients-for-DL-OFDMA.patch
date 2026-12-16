@@ -1,0 +1,226 @@
+From 6686e399b7f8dc8ac75e19ce5c95e89c8b8d3faa Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:53 +0530
+Subject: [PATCH] wifi: rtw89: group uploading HE clients for DL OFDMA
+
+The vendor driver's default UL mode 2 also builds DL RU groups for
+clients that send at least 20 Mbps, classed by STBC support and HE RX
+rate level, so the TCP ACKs to uploaders share DL PPDUs. It fills those
+groups after, and over, the DL ones.
+
+Do the same in the OFDMA track: collect uploading clients from the
+per-peer RX rate, which rtw89_wfo_peer_rx_kbits() gives for a client
+forwarded in hardware, and the last HE RX rate, and prefer a group of
+them over a group of downloading clients.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c | 121 ++++++++++++++--------
+ drivers/net/wireless/realtek/rtw89/core.h |   1 +
+ 2 files changed, 81 insertions(+), 41 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index e26d432..f6ebb57 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -5478,7 +5478,13 @@ struct rtw89_ofdma_cand {
+ 	u8 macid;
+ 	u8 nss;
+ 	u8 cls;
+-	u32 tx_kbits;
++	u32 kbits;
++};
++
++struct rtw89_ofdma_cands {
++	struct rtw89_ofdma_cand cand[RTW89_OFDMA_MAX_CAND];
++	u8 cls_cnt[8];
++	int num;
+ };
+ 
+ static int rtw89_ofdma_cand_cmp_macid(const void *a, const void *b)
+@@ -5492,60 +5498,92 @@ static int rtw89_ofdma_cand_cmp(const void *a, const void *b)
+ {
+ 	const struct rtw89_ofdma_cand *ca = a, *cb = b;
+ 
+-	if (ca->tx_kbits == cb->tx_kbits)
++	if (ca->kbits == cb->kbits)
+ 		return 0;
+ 
+-	return ca->tx_kbits > cb->tx_kbits ? -1 : 1;
++	return ca->kbits > cb->kbits ? -1 : 1;
+ }
+ 
+-/* DL RU class as in the vendor driver: STBC RX and HE TX rate level */
+-static u8 rtw89_ofdma_sta_class(struct rtw89_sta_link *rtwsta_link,
+-				struct ieee80211_link_sta *link_sta)
++/* RU class as in the vendor driver: STBC RX and HE rate level */
++static u8 rtw89_ofdma_sta_class(struct ieee80211_link_sta *link_sta, u8 mcs)
+ {
+-	const struct rate_info *txrate = &rtwsta_link->ra_report.txrate;
+ 	u8 cls = 0;
+ 
+ 	if (link_sta->he_cap.he_cap_elem.phy_cap_info[2] &
+ 	    IEEE80211_HE_PHY_CAP2_STBC_RX_UNDER_80MHZ)
+ 		cls |= BIT(0);
+ 
+-	if (txrate->mcs < 5)
++	if (mcs < 5)
+ 		cls |= 2 << 1;
+-	else if (txrate->mcs < 9)
++	else if (mcs < 9)
+ 		cls |= 1 << 1;
+ 
+ 	return cls;
+ }
+ 
++static void rtw89_ofdma_cand_add(struct rtw89_ofdma_cands *c, u8 macid,
++				 u8 nss, u8 cls, u32 kbits)
++{
++	struct rtw89_ofdma_cand *cand = &c->cand[c->num++];
++
++	cand->macid = macid;
++	cand->nss = nss;
++	cand->cls = cls;
++	cand->kbits = kbits;
++	c->cls_cnt[cls]++;
++}
++
++/* Busiest class with at least two members, up to RTW89_OFDMA_GRP_MAX_STA */
++static int rtw89_ofdma_pick(struct rtw89_ofdma_cands *c,
++			    struct rtw89_ofdma_cand *sel)
++{
++	int i, j, num = 0;
++
++	sort(c->cand, c->num, sizeof(c->cand[0]), rtw89_ofdma_cand_cmp, NULL);
++
++	for (i = 0; i < c->num; i++) {
++		if (c->cls_cnt[c->cand[i].cls] < 2)
++			continue;
++
++		for (j = i; j < c->num && num < RTW89_OFDMA_GRP_MAX_STA; j++)
++			if (c->cand[j].cls == c->cand[i].cls)
++				sel[num++] = c->cand[j];
++		break;
++	}
++
++	return num;
++}
++
+ /*
+  * In FW TX mode the AP firmware sends DL OFDMA only to the users of a group
+- * the driver sets up. Like the vendor driver, group the HE clients that
+- * receive at least RTW89_OFDMA_TX_TP_THRD Mbps and share STBC support and
+- * TX rate level, busiest first, up to RTW89_OFDMA_GRP_MAX_STA of them.
++ * the driver sets up. Like the vendor driver (UL_mode 2), group the HE
++ * clients that send at least RTW89_OFDMA_RX_TP_THRD Mbps by STBC support
++ * and HE RX rate level, so their TCP ACKs share DL PPDUs. Otherwise group
++ * the clients that receive at least RTW89_OFDMA_TX_TP_THRD Mbps by STBC
++ * support and HE TX rate level. Busiest first, up to
++ * RTW89_OFDMA_GRP_MAX_STA of them.
+  *
+  * shortcut: one group only; the vendor driver keeps up to 16.
+  */
+ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ {
+-	struct rtw89_ofdma_cand cand[RTW89_OFDMA_MAX_CAND];
+ 	struct rtw89_ofdma_cand sel[RTW89_OFDMA_GRP_MAX_STA];
+ 	struct rtw89_ofdma_grp *cur = &rtwdev->ofdma_grp;
+ 	struct ieee80211_link_sta *link_sta;
+ 	struct rtw89_sta_link *rtwsta_link;
+ 	struct rtw89_vif_link *rtwvif_link;
++	struct rtw89_ofdma_cands dl = {}, ul = {};
+ 	struct rtw89_ofdma_grp grp = {};
+ 	const struct rtw89_chan *chan;
+-	u8 cls_cnt[8] = {};
+-	int num = 0, sel_num = 0;
+-	u32 tx_kbits;
+-	int i, j;
+-	u8 macid;
++	int sel_num, i;
++	u32 tx_kbits, rx_kbits;
++	u8 macid, nss;
+ 
+ 	if (!rtw89_fw_tx_mode || rtwdev->chip->chip_gen != RTW89_CHIP_AX)
+ 		return;
+ 
+ 	rcu_read_lock();
+-	for (macid = 0; macid < RTW89_MAX_MAC_ID_NUM && num < ARRAY_SIZE(cand); macid++) {
++	for (macid = 0; macid < RTW89_MAX_MAC_ID_NUM; macid++) {
+ 		rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev, macid);
+ 		if (!rtwsta_link)
+ 			continue;
+@@ -5557,36 +5595,37 @@ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ 		link_sta = rtw89_sta_rcu_dereference_link(rtwsta_link, false);
+ 		chan = rtw89_chan_get(rtwdev, rtwvif_link->chanctx_idx);
+ 		if (!link_sta->he_cap.has_he ||
+-		    !(rtwsta_link->ra_report.txrate.flags & RATE_INFO_FLAGS_HE_MCS) ||
+ 		    chan->band_width > RTW89_CHANNEL_WIDTH_160 ||
+ 		    (u8)link_sta->bandwidth != chan->band_width)
+ 			continue;
+ 
+-		tx_kbits = rtw89_wfo_peer_tx_kbits(rtwdev, macid);
+-		if ((tx_kbits >> 10) < RTW89_OFDMA_TX_TP_THRD)
+-			continue;
+-
+ 		grp.bw = chan->band_width;
+-		cand[num].macid = macid;
+-		cand[num].nss = min(link_sta->rx_nss, rtwdev->hal.tx_nss);
+-		cand[num].cls = rtw89_ofdma_sta_class(rtwsta_link, link_sta);
+-		cand[num].tx_kbits = tx_kbits;
+-		cls_cnt[cand[num].cls]++;
+-		num++;
+-	}
+-	rcu_read_unlock();
+-
+-	sort(cand, num, sizeof(cand[0]), rtw89_ofdma_cand_cmp, NULL);
++		nss = min(link_sta->rx_nss, rtwdev->hal.tx_nss);
+ 
+-	for (i = 0; i < num; i++) {
+-		if (cls_cnt[cand[i].cls] < 2)
+-			continue;
++		rx_kbits = rtw89_wfo_peer_rx_kbits(rtwdev, macid);
++		if (rtwsta_link->rx_status.encoding == RX_ENC_HE &&
++		    (rx_kbits >> 10) >= RTW89_OFDMA_RX_TP_THRD &&
++		    ul.num < RTW89_OFDMA_MAX_CAND)
++			rtw89_ofdma_cand_add(&ul, macid, nss,
++					     rtw89_ofdma_sta_class(link_sta,
++								   rtwsta_link->rx_status.rate_idx),
++					     rx_kbits);
+ 
+-		for (j = i; j < num && sel_num < ARRAY_SIZE(sel); j++)
+-			if (cand[j].cls == cand[i].cls)
+-				sel[sel_num++] = cand[j];
+-		break;
++		tx_kbits = rtw89_wfo_peer_tx_kbits(rtwdev, macid);
++		if (rtwsta_link->ra_report.txrate.flags & RATE_INFO_FLAGS_HE_MCS &&
++		    (tx_kbits >> 10) >= RTW89_OFDMA_TX_TP_THRD &&
++		    dl.num < RTW89_OFDMA_MAX_CAND)
++			rtw89_ofdma_cand_add(&dl, macid, nss,
++					     rtw89_ofdma_sta_class(link_sta,
++								   rtwsta_link->ra_report.txrate.mcs),
++					     tx_kbits);
+ 	}
++	rcu_read_unlock();
++
++	/* the vendor driver fills its UL groups after, and over, the DL ones */
++	sel_num = rtw89_ofdma_pick(&ul, sel);
++	if (!sel_num)
++		sel_num = rtw89_ofdma_pick(&dl, sel);
+ 
+ 	/* keep a stable member order so a busier client doesn't regroup */
+ 	sort(sel, sel_num, sizeof(sel[0]), rtw89_ofdma_cand_cmp_macid, NULL);
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 1dce17c..3c2dd3b 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6496,6 +6496,7 @@ struct rtw89_io_ops {
+ #define RTW89_OFDMA_GRP_MAX_STA 4
+ #define RTW89_OFDMA_MAX_CAND 16
+ #define RTW89_OFDMA_TX_TP_THRD 20 /* Mbps */
++#define RTW89_OFDMA_RX_TP_THRD 20 /* Mbps */
+ 
+ struct rtw89_ofdma_grp {
+ 	u8 num;
+-- 
+2.43.0
+

@@ -1,0 +1,252 @@
+From f29a2e9ca0344c3785292299a4087dc7931922f3 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:53 +0530
+Subject: [PATCH] wifi: rtw89: group busy HE clients for DL OFDMA in FW TX mode
+
+With fw_tx_mode the firmware can send DL OFDMA PPDUs, but only to the
+users of a group, and nothing in rtw89 builds one.
+
+From the track work, pick the clients the way the vendor driver does:
+associated HE clients of an AP using the full channel width that
+receive at least 20 Mbps, binned by STBC support and HE TX rate level
+(MCS 9 and up, 5 to 8, below 5). The busiest client whose bin holds at
+least two clients forms the group with up to three more of that bin.
+The group is sent when its members change, after removing the old one,
+and a client leaves it at disassociation, before its MAC ID can be
+reused.
+
+A client whose frames are forwarded in hardware is rated by
+rtw89_wfo_peer_tx_kbits(), which reads zero on a device without an
+offload.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c | 141 ++++++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/core.h |   3 +
+ drivers/net/wireless/realtek/rtw89/mac.c  |   2 +-
+ drivers/net/wireless/realtek/rtw89/mac.h  |   2 +
+ 4 files changed, 147 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index efe5ef6..e26d432 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -5474,6 +5474,143 @@ static void rtw89_track_ps_work(struct wiphy *wiphy, struct wiphy_work *work)
+ 		rtw89_enter_lps_track(rtwdev, RTW89_TFC_INTERVAL_100MS);
+ }
+ 
++struct rtw89_ofdma_cand {
++	u8 macid;
++	u8 nss;
++	u8 cls;
++	u32 tx_kbits;
++};
++
++static int rtw89_ofdma_cand_cmp_macid(const void *a, const void *b)
++{
++	const struct rtw89_ofdma_cand *ca = a, *cb = b;
++
++	return ca->macid - cb->macid;
++}
++
++static int rtw89_ofdma_cand_cmp(const void *a, const void *b)
++{
++	const struct rtw89_ofdma_cand *ca = a, *cb = b;
++
++	if (ca->tx_kbits == cb->tx_kbits)
++		return 0;
++
++	return ca->tx_kbits > cb->tx_kbits ? -1 : 1;
++}
++
++/* DL RU class as in the vendor driver: STBC RX and HE TX rate level */
++static u8 rtw89_ofdma_sta_class(struct rtw89_sta_link *rtwsta_link,
++				struct ieee80211_link_sta *link_sta)
++{
++	const struct rate_info *txrate = &rtwsta_link->ra_report.txrate;
++	u8 cls = 0;
++
++	if (link_sta->he_cap.he_cap_elem.phy_cap_info[2] &
++	    IEEE80211_HE_PHY_CAP2_STBC_RX_UNDER_80MHZ)
++		cls |= BIT(0);
++
++	if (txrate->mcs < 5)
++		cls |= 2 << 1;
++	else if (txrate->mcs < 9)
++		cls |= 1 << 1;
++
++	return cls;
++}
++
++/*
++ * In FW TX mode the AP firmware sends DL OFDMA only to the users of a group
++ * the driver sets up. Like the vendor driver, group the HE clients that
++ * receive at least RTW89_OFDMA_TX_TP_THRD Mbps and share STBC support and
++ * TX rate level, busiest first, up to RTW89_OFDMA_GRP_MAX_STA of them.
++ *
++ * shortcut: one group only; the vendor driver keeps up to 16.
++ */
++static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
++{
++	struct rtw89_ofdma_cand cand[RTW89_OFDMA_MAX_CAND];
++	struct rtw89_ofdma_cand sel[RTW89_OFDMA_GRP_MAX_STA];
++	struct rtw89_ofdma_grp *cur = &rtwdev->ofdma_grp;
++	struct ieee80211_link_sta *link_sta;
++	struct rtw89_sta_link *rtwsta_link;
++	struct rtw89_vif_link *rtwvif_link;
++	struct rtw89_ofdma_grp grp = {};
++	const struct rtw89_chan *chan;
++	u8 cls_cnt[8] = {};
++	int num = 0, sel_num = 0;
++	u32 tx_kbits;
++	int i, j;
++	u8 macid;
++
++	if (!rtw89_fw_tx_mode || rtwdev->chip->chip_gen != RTW89_CHIP_AX)
++		return;
++
++	rcu_read_lock();
++	for (macid = 0; macid < RTW89_MAX_MAC_ID_NUM && num < ARRAY_SIZE(cand); macid++) {
++		rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev, macid);
++		if (!rtwsta_link)
++			continue;
++
++		rtwvif_link = rtwsta_link->rtwvif_link;
++		if (rtwvif_link->net_type != RTW89_NET_TYPE_AP_MODE)
++			continue;
++
++		link_sta = rtw89_sta_rcu_dereference_link(rtwsta_link, false);
++		chan = rtw89_chan_get(rtwdev, rtwvif_link->chanctx_idx);
++		if (!link_sta->he_cap.has_he ||
++		    !(rtwsta_link->ra_report.txrate.flags & RATE_INFO_FLAGS_HE_MCS) ||
++		    chan->band_width > RTW89_CHANNEL_WIDTH_160 ||
++		    (u8)link_sta->bandwidth != chan->band_width)
++			continue;
++
++		tx_kbits = rtw89_wfo_peer_tx_kbits(rtwdev, macid);
++		if ((tx_kbits >> 10) < RTW89_OFDMA_TX_TP_THRD)
++			continue;
++
++		grp.bw = chan->band_width;
++		cand[num].macid = macid;
++		cand[num].nss = min(link_sta->rx_nss, rtwdev->hal.tx_nss);
++		cand[num].cls = rtw89_ofdma_sta_class(rtwsta_link, link_sta);
++		cand[num].tx_kbits = tx_kbits;
++		cls_cnt[cand[num].cls]++;
++		num++;
++	}
++	rcu_read_unlock();
++
++	sort(cand, num, sizeof(cand[0]), rtw89_ofdma_cand_cmp, NULL);
++
++	for (i = 0; i < num; i++) {
++		if (cls_cnt[cand[i].cls] < 2)
++			continue;
++
++		for (j = i; j < num && sel_num < ARRAY_SIZE(sel); j++)
++			if (cand[j].cls == cand[i].cls)
++				sel[sel_num++] = cand[j];
++		break;
++	}
++
++	/* keep a stable member order so a busier client doesn't regroup */
++	sort(sel, sel_num, sizeof(sel[0]), rtw89_ofdma_cand_cmp_macid, NULL);
++	for (i = 0; i < sel_num; i++) {
++		grp.macid[i] = sel[i].macid;
++		grp.nss[i] = sel[i].nss;
++	}
++	grp.num = sel_num;
++
++	if (!grp.num)
++		grp.bw = 0;
++
++	if (grp.num == cur->num && grp.bw == cur->bw &&
++	    !memcmp(grp.macid, cur->macid, grp.num))
++		return;
++
++	if (cur->num)
++		rtw89_fw_h2c_dl_ofdma_grp(rtwdev, cur, false);
++	if (grp.num)
++		rtw89_fw_h2c_dl_ofdma_grp(rtwdev, &grp, true);
++
++	*cur = grp;
++}
++
+ static void rtw89_track_work(struct wiphy *wiphy, struct wiphy_work *work)
+ {
+ 	struct rtw89_dev *rtwdev = container_of(work, struct rtw89_dev,
+@@ -5517,6 +5654,7 @@ static void rtw89_track_work(struct wiphy *wiphy, struct wiphy_work *work)
+ 	rtw89_chanctx_track(rtwdev);
+ 	rtw89_core_rfkill_poll(rtwdev, false);
+ 	rtw89_core_mlo_track(rtwdev);
++	rtw89_core_ofdma_track(rtwdev);
+ 
+ 	if (rtwdev->lps_enabled && !rtwdev->btc.lps)
+ 		rtw89_enter_lps_track(rtwdev, RTW89_TFC_INTERVAL_2SEC);
+@@ -5777,6 +5915,7 @@ int rtw89_core_sta_link_disassoc(struct rtw89_dev *rtwdev,
+ 	const struct ieee80211_vif *vif = rtwvif_link_to_vif(rtwvif_link);
+ 
+ 	rtw89_assoc_link_clr(rtwsta_link);
++	rtw89_core_ofdma_track(rtwdev);
+ 
+ 	if (vif->type == NL80211_IFTYPE_STATION) {
+ 		rtw89_fw_h2c_set_bcn_fltr_cfg(rtwdev, rtwvif_link, false);
+@@ -6682,6 +6821,8 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
+ 	bool no_bbmcu = !rtwdev->chip->bbmcu_nr;
+ 	int ret;
+ 
++	memset(&rtwdev->ofdma_grp, 0, sizeof(rtwdev->ofdma_grp));
++
+ 	ret = rtw89_mac_preinit(rtwdev);
+ 	if (ret) {
+ 		rtw89_err(rtwdev, "mac preinit fail, ret: %d\n", ret);
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 556f4bd..1dce17c 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6494,6 +6494,8 @@ struct rtw89_io_ops {
+ };
+ 
+ #define RTW89_OFDMA_GRP_MAX_STA 4
++#define RTW89_OFDMA_MAX_CAND 16
++#define RTW89_OFDMA_TX_TP_THRD 20 /* Mbps */
+ 
+ struct rtw89_ofdma_grp {
+ 	u8 num;
+@@ -6534,6 +6536,7 @@ struct rtw89_dev {
+ 	struct rtw89_fw_cmd_ofld_info *fw_cmd_ofld_info;
+ 
+ 	struct rtw89_sta_link __rcu *assoc_link_on_macid[RTW89_MAX_MAC_ID_NUM];
++	struct rtw89_ofdma_grp ofdma_grp;
+ 	refcount_t refcount_ap_info;
+ 
+ 	struct list_head rtwvifs_list;
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 4256b58..54d522f 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -2415,7 +2415,7 @@ static bool dle_is_txq_empty(struct rtw89_dev *rtwdev)
+ 	return false;
+ }
+ 
+-static bool rtw89_fw_tx_mode;
++bool rtw89_fw_tx_mode;
+ module_param_named(fw_tx_mode, rtw89_fw_tx_mode, bool, 0444);
+ MODULE_PARM_DESC(fw_tx_mode, "Set Y to let the AP firmware schedule TX (needed for DL OFDMA and MU)");
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.h b/drivers/net/wireless/realtek/rtw89/mac.h
+index 3338c19..6f9f7db 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.h
++++ b/drivers/net/wireless/realtek/rtw89/mac.h
+@@ -1299,6 +1299,8 @@ rtw89_write32_port_set(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_l
+ 	rtw89_write32_set(rtwdev, reg, bit);
+ }
+ 
++extern bool rtw89_fw_tx_mode;
++
+ int rtw89_mac_pwr_on(struct rtw89_dev *rtwdev);
+ void rtw89_mac_pwr_off(struct rtw89_dev *rtwdev);
+ int rtw89_mac_partial_init(struct rtw89_dev *rtwdev, bool include_bb);
+-- 
+2.43.0
+

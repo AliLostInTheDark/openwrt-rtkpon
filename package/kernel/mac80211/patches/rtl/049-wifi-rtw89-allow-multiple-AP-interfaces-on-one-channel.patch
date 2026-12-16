@@ -1,5 +1,8 @@
+From e8d38f03052008074c30e0f4506b9aa8ad3ff342 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] wifi: rtw89: allow up to RTW89_PORT_NUM AP interfaces on one channel
+Date: Sat, 5 Dec 2026 20:02:21 +0530
+Subject: [PATCH] wifi: rtw89: allow up to RTW89_PORT_NUM AP interfaces on one
+ channel
 
 The single-channel interface combination in rtw89 groups NL80211_IFTYPE_AP
 with P2P client/GO under a limit of 1, and RTW89_MAX_INTERFACE_NUM is
@@ -22,47 +25,16 @@ not emit spurious unhandled-count warnings.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
---- a/drivers/net/wireless/realtek/rtw89/core.h
-+++ b/drivers/net/wireless/realtek/rtw89/core.h
-@@ -5275,7 +5275,7 @@
- 	RTW89_ENTITY_MODE_UNHANDLED = -ESRCH,
- };
- 
--#define RTW89_MAX_INTERFACE_NUM 2
-+#define RTW89_MAX_INTERFACE_NUM RTW89_PORT_NUM
- 
- /* only valid when running with chanctx_ops */
- struct rtw89_entity_mgnt {
---- a/drivers/net/wireless/realtek/rtw89/core.c
-+++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -175,10 +175,13 @@
- 		.types = BIT(NL80211_IFTYPE_STATION),
- 	},
- 	{
-+		.max = RTW89_MAX_INTERFACE_NUM,
-+		.types = BIT(NL80211_IFTYPE_AP),
-+	},
-+	{
- 		.max = 1,
- 		.types = BIT(NL80211_IFTYPE_P2P_CLIENT) |
--			 BIT(NL80211_IFTYPE_P2P_GO) |
--			 BIT(NL80211_IFTYPE_AP),
-+			 BIT(NL80211_IFTYPE_P2P_GO),
- 	},
- };
- 
-@@ -201,7 +204,7 @@
- 	{
- 		.limits = rtw89_iface_limits_mcc,
- 		.n_limits = ARRAY_SIZE(rtw89_iface_limits_mcc),
--		.max_interfaces = RTW89_MAX_INTERFACE_NUM,
-+		.max_interfaces = 2,
- 		.num_different_channels = 2,
- 	},
- };
+ drivers/net/wireless/realtek/rtw89/chan.c | 6 ++++++
+ drivers/net/wireless/realtek/rtw89/core.c | 9 ++++++---
+ drivers/net/wireless/realtek/rtw89/core.h | 2 +-
+ 3 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/chan.c b/drivers/net/wireless/realtek/rtw89/chan.c
+index 6f11335..c0ef358 100644
 --- a/drivers/net/wireless/realtek/rtw89/chan.c
 +++ b/drivers/net/wireless/realtek/rtw89/chan.c
-@@ -3072,6 +3072,8 @@
+@@ -3072,6 +3072,8 @@ static enum rtw89_mr_wtype __rtw89_query_mr_wtype(struct rtw89_dev *rtwdev)
  		}
  		break;
  	default:
@@ -71,7 +43,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		break;
  	}
  
-@@ -3127,6 +3129,10 @@
+@@ -3127,6 +3129,10 @@ static enum rtw89_mr_wmode __rtw89_query_mr_wmode(struct rtw89_dev *rtwdev,
  			return RTW89_MR_WMODE_1AP_1CLIENT;
  		break;
  	default:
@@ -82,4 +54,49 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		break;
  	}
  
- 	rtw89_warn(rtwdev, "%s: unhandled cnt %u\n", __func__, cnt);
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 0a5d2c8..28fc35a 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -174,11 +174,14 @@ static const struct ieee80211_iface_limit rtw89_iface_limits[] = {
+ 		.max = 1,
+ 		.types = BIT(NL80211_IFTYPE_STATION),
+ 	},
++	{
++		.max = RTW89_MAX_INTERFACE_NUM,
++		.types = BIT(NL80211_IFTYPE_AP),
++	},
+ 	{
+ 		.max = 1,
+ 		.types = BIT(NL80211_IFTYPE_P2P_CLIENT) |
+-			 BIT(NL80211_IFTYPE_P2P_GO) |
+-			 BIT(NL80211_IFTYPE_AP),
++			 BIT(NL80211_IFTYPE_P2P_GO),
+ 	},
+ };
+ 
+@@ -204,7 +207,7 @@ static const struct ieee80211_iface_combination rtw89_iface_combs[] = {
+ 	{
+ 		.limits = rtw89_iface_limits_mcc,
+ 		.n_limits = ARRAY_SIZE(rtw89_iface_limits_mcc),
+-		.max_interfaces = RTW89_MAX_INTERFACE_NUM,
++		.max_interfaces = 2,
+ 		.num_different_channels = 2,
+ 	},
+ };
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index b167d61..84f5b41 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -5275,7 +5275,7 @@ enum rtw89_entity_mode {
+ 	RTW89_ENTITY_MODE_UNHANDLED = -ESRCH,
+ };
+ 
+-#define RTW89_MAX_INTERFACE_NUM 2
++#define RTW89_MAX_INTERFACE_NUM RTW89_PORT_NUM
+ 
+ /* only valid when running with chanctx_ops */
+ struct rtw89_entity_mgnt {
+-- 
+2.43.0
+

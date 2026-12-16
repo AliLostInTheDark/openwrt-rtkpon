@@ -1,0 +1,113 @@
+From 2cfde47d15d0a5c5aa226e901062ce43e219f1ad Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 06:00:00 +0530
+Subject: [PATCH] wifi: rtw89: add a per-radio DL OFDMA switch
+
+DL OFDMA grouping runs on every AX radio in FW TX mode. Add a dl_ofdma
+debugfs entry so each radio can turn it off; with it off the tracker
+picks no candidates, so a group that is set up gets torn down through
+the normal update path.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c  |  5 +++++
+ drivers/net/wireless/realtek/rtw89/core.h  |  1 +
+ drivers/net/wireless/realtek/rtw89/debug.c | 26 ++++++++++++++++++++++
+ 3 files changed, 32 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 49b4bd7..9ac07b1 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -5600,6 +5600,10 @@ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ 	if (!rtw89_fw_tx_mode || rtwdev->chip->chip_gen != RTW89_CHIP_AX)
+ 		return;
+ 
++	/* no candidates, so a group that is set up gets torn down */
++	if (READ_ONCE(rtwdev->dl_ofdma_off))
++		goto pick;
++
+ 	rcu_read_lock();
+ 	for (macid = 0; macid < RTW89_MAX_MAC_ID_NUM; macid++) {
+ 		rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev, macid);
+@@ -5640,6 +5644,7 @@ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ 	}
+ 	rcu_read_unlock();
+ 
++pick:
+ 	/* the vendor driver fills its UL groups after, and over, the DL ones */
+ 	sel_num = rtw89_ofdma_pick(&ul, sel);
+ 	if (!sel_num)
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 13ec20d..165b08c 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6538,6 +6538,7 @@ struct rtw89_dev {
+ 
+ 	struct rtw89_sta_link __rcu *assoc_link_on_macid[RTW89_MAX_MAC_ID_NUM];
+ 	struct rtw89_ofdma_grp ofdma_grp;
++	bool dl_ofdma_off;
+ 	refcount_t refcount_ap_info;
+ 
+ 	struct list_head rtwvifs_list;
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index 94df4f2..c9db5f9 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -89,6 +89,7 @@ struct rtw89_debugfs {
+ 	struct rtw89_debugfs_priv stations;
+ 	struct rtw89_debugfs_priv disable_dm;
+ 	struct rtw89_debugfs_priv static_pd_th;
++	struct rtw89_debugfs_priv dl_ofdma;
+ 	struct rtw89_debugfs_priv mlo_mode;
+ 	struct rtw89_debugfs_priv beacon_info;
+ 	struct rtw89_debugfs_priv diag_mac;
+@@ -4824,6 +4825,29 @@ rtw89_debug_priv_disable_dm_set(struct rtw89_dev *rtwdev,
+ 	return count;
+ }
+ 
++static ssize_t
++rtw89_debug_priv_dl_ofdma_get(struct rtw89_dev *rtwdev,
++			      struct rtw89_debugfs_priv *debugfs_priv,
++			      char *buf, size_t bufsz)
++{
++	return scnprintf(buf, bufsz, "%d\n", !READ_ONCE(rtwdev->dl_ofdma_off));
++}
++
++static ssize_t
++rtw89_debug_priv_dl_ofdma_set(struct rtw89_dev *rtwdev,
++			      struct rtw89_debugfs_priv *debugfs_priv,
++			      const char *buf, size_t count)
++{
++	bool enable;
++
++	if (kstrtobool(buf, &enable))
++		return -EINVAL;
++
++	WRITE_ONCE(rtwdev->dl_ofdma_off, !enable);
++
++	return count;
++}
++
+ #define RTW89_DIG_PD_TH_MIN_DBM		-102
+ #define RTW89_DIG_PD_TH_MAX_DBM		-40
+ #define RTW89_DIG_PD_TH_STEP		2
+@@ -5588,6 +5612,7 @@ static const struct rtw89_debugfs rtw89_debugfs_templ = {
+ 	.stations = rtw89_debug_priv_get(stations, RLOCK),
+ 	.disable_dm = rtw89_debug_priv_set_and_get(disable_dm, RWLOCK),
+ 	.static_pd_th = rtw89_debug_priv_set_and_get(static_pd_th, RWLOCK),
++	.dl_ofdma = rtw89_debug_priv_set_and_get(dl_ofdma),
+ 	.mlo_mode = rtw89_debug_priv_set_and_get(mlo_mode, RWLOCK),
+ 	.beacon_info = rtw89_debug_priv_get(beacon_info),
+ 	.diag_mac = rtw89_debug_priv_get(diag_mac, RSIZE_16K, RLOCK),
+@@ -5646,6 +5671,7 @@ void rtw89_debugfs_add_sec2(struct rtw89_dev *rtwdev, struct dentry *debugfs_top
+ {
+ 	rtw89_debugfs_add_rw(disable_dm);
+ 	rtw89_debugfs_add_rw(static_pd_th);
++	rtw89_debugfs_add_rw(dl_ofdma);
+ 	rtw89_debugfs_add_rw(mlo_mode);
+ 	rtw89_debugfs_add_r(beacon_info);
+ 	rtw89_debugfs_add_r(diag_mac);
+-- 
+2.43.0
+

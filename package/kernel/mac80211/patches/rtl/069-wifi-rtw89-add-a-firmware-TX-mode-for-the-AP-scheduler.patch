@@ -1,0 +1,113 @@
+From 4e39a70386701afac05fa6309d1994f94a00820f Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 13 Dec 2026 04:00:00 +0530
+Subject: [PATCH] wifi: rtw89: add a firmware TX mode for the AP scheduler
+
+The AX MAC can build TX commands in hardware or hand that to the WLCPU.
+Only in the firmware mode does the AP firmware pick SU, MU or RU per PPDU,
+which DL OFDMA and DL MU-MIMO need. The vendor driver uses it whenever
+OFDMA or MU beamforming is enabled.
+
+Add a fw_tx_mode module parameter, off by default. When set, the STA
+scheduler reports non-empty stations to the WLCPU with report limits
+for SU, MU and RU users, and PTCL hands TX command building to the
+firmware.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac.c | 38 +++++++++++++++++++++++-
+ drivers/net/wireless/realtek/rtw89/reg.h | 15 ++++++++++
+ 2 files changed, 52 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 4ce151b..afaa2f3 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -2410,6 +2410,30 @@ static bool dle_is_txq_empty(struct rtw89_dev *rtwdev)
+ 	return false;
+ }
+ 
++static bool rtw89_fw_tx_mode;
++module_param_named(fw_tx_mode, rtw89_fw_tx_mode, bool, 0444);
++MODULE_PARM_DESC(fw_tx_mode, "Set Y to let the AP firmware schedule TX (needed for DL OFDMA and MU)");
++
++/*
++ * In FW TX mode the STA scheduler reports every non-empty station to the
++ * WLCPU, and the firmware builds the TX commands, choosing SU, MU or RU per
++ * PPDU. The report limits are the per-WMM user counts it may consider.
++ */
++static void rtw89_mac_sta_sch_fw_tx_mode(struct rtw89_dev *rtwdev)
++{
++	rtw89_write32_set(rtwdev, R_AX_SS_CTRL, B_AX_SS_NONEMPTY_SS2FINFO_EN);
++	rtw89_write32(rtwdev, R_AX_SS_UL_RPT_CRTL,
++		      u32_encode_bits(3, B_AX_SS_MAX_RU_NUM_UL_MASK) |
++		      u32_encode_bits(3, B_AX_SS_TWT_MAX_SU_NUM_UL_MASK) |
++		      u32_encode_bits(3, B_AX_SS_MAX_SU_NUM_UL_MASK));
++	rtw89_write32(rtwdev, R_AX_SS_BSR_CTRL,
++		      u32_encode_bits(0x1, B_AX_SS_BSR_THR_1_MASK) |
++		      u32_encode_bits(0x50, B_AX_SS_BSR_THR_0_MASK));
++	rtw89_write32(rtwdev, R_AX_SS_DL_RU_RPT_CRTL, 0xffff);
++	rtw89_write32(rtwdev, R_AX_SS_DL_MU_RPT_CRTL, 0xffff);
++	rtw89_write32_set(rtwdev, R_AX_SS_DL_RPT_CRTL, B_AX_SS_MAX_SU_NUM_MASK);
++}
++
+ static void _patch_ss2f_path(struct rtw89_dev *rtwdev)
+ {
+ 	const struct rtw89_chip_info *chip = rtwdev->chip;
+@@ -2449,6 +2473,9 @@ static int sta_sch_init_ax(struct rtw89_dev *rtwdev)
+ 
+ 	_patch_ss2f_path(rtwdev);
+ 
++	if (rtw89_fw_tx_mode)
++		rtw89_mac_sta_sch_fw_tx_mode(rtwdev);
++
+ 	rtw89_io_unpack(rtwdev);
+ 
+ 	return 0;
+@@ -3049,7 +3076,16 @@ static int ptcl_init_ax(struct rtw89_dev *rtwdev, u8 mac_idx)
+ 		rtw89_write32(rtwdev, reg, val);
+ 	}
+ 
+-	if (mac_idx == RTW89_MAC_0) {
++	if (mac_idx == RTW89_MAC_0 && rtw89_fw_tx_mode) {
++		rtw89_write8_clr(rtwdev, R_AX_PTCL_COMMON_SETTING_0,
++				 B_AX_CMAC_TX_MODE_0 | B_AX_CMAC_TX_MODE_1);
++		rtw89_write8_set(rtwdev, R_AX_PTCL_COMMON_SETTING_0,
++				 B_AX_PTCL_TRIGGER_SS_EN_0 |
++				 B_AX_PTCL_TRIGGER_SS_EN_1 |
++				 B_AX_PTCL_TRIGGER_SS_EN_UL);
++		rtw89_write8_mask(rtwdev, R_AX_PTCLRPT_FULL_HDL,
++				  B_AX_SPE_RPT_PATH_MASK, FWD_TO_WLCPU);
++	} else if (mac_idx == RTW89_MAC_0) {
+ 		rtw89_write8_set(rtwdev, R_AX_PTCL_COMMON_SETTING_0,
+ 				 B_AX_CMAC_TX_MODE_0 | B_AX_CMAC_TX_MODE_1);
+ 		rtw89_write8_clr(rtwdev, R_AX_PTCL_COMMON_SETTING_0,
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 9c72c5f..82f10ab 100644
+--- a/drivers/net/wireless/realtek/rtw89/reg.h
++++ b/drivers/net/wireless/realtek/rtw89/reg.h
+@@ -1917,6 +1917,21 @@
+ #define B_AX_SS_NONEMPTY_SS2FINFO_EN BIT(28)
+ #define B_AX_SS_EN BIT(0)
+ 
++#define R_AX_SS_BSR_CTRL 0x9E1C
++#define B_AX_SS_BSR_THR_1_MASK GENMASK(29, 16)
++#define B_AX_SS_BSR_THR_0_MASK GENMASK(13, 0)
++
++#define R_AX_SS_DL_RPT_CRTL 0x9E20
++#define B_AX_SS_MAX_SU_NUM_MASK (GENMASK(13, 8) | GENMASK(5, 0))
++
++#define R_AX_SS_UL_RPT_CRTL 0x9E24
++#define B_AX_SS_MAX_RU_NUM_UL_MASK GENMASK(17, 16)
++#define B_AX_SS_TWT_MAX_SU_NUM_UL_MASK GENMASK(5, 3)
++#define B_AX_SS_MAX_SU_NUM_UL_MASK GENMASK(2, 0)
++
++#define R_AX_SS_DL_MU_RPT_CRTL 0x9E9C
++#define R_AX_SS_DL_RU_RPT_CRTL 0x9EA4
++
+ #define R_AX_SS2FINFO_PATH 0x9E50
+ #define B_AX_SS_UL_REL BIT(31)
+ #define B_AX_SS_REL_QUEUE_MASK GENMASK(29, 24)
+-- 
+2.43.0
+

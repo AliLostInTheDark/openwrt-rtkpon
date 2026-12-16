@@ -1,18 +1,27 @@
+From d4c42a35df6dbba3205d316ef3a9b642f02cb493 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8192xb: add IQK
 
 Run TX/RX IQ calibration and LO leakage calibration on every channel
 switch, following Realtek's rtk_wifi6_ap driver for this chip. The flow
 is the RTL8852C one restricted to 2.4 GHz wideband IQK, with these
 differences:
-- TX groups 1 to 3 only, with the 2.4 GHz gains of this chip;
-- RXK with the RF IQK mode 0xa and the RX clock forced to 480 MHz on CAV
+* TX groups 1 to 3 only, with the 2.4 GHz gains of this chip;
+* RXK with the RF IQK mode 0xa and the RX clock forced to 480 MHz on CAV
   parts (960 MHz otherwise), with the ADC decimation cleared;
-- the RX AGC one-shot uses command 0x708;
-- a calibration fails on the NCTL report flag once the KIP is ready.
+* the RX AGC one-shot uses command 0x708;
+* a calibration fails on the NCTL report flag once the KIP is ready.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ .../net/wireless/realtek/rtw89/rtw8192xb.c    |  12 +-
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.c    | 568 ++++++++++++++++++
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.h    |   2 +
+ 3 files changed, 580 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+index ce1ed99..8b82e72 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 @@ -1052,9 +1052,17 @@ static void rtw8192xb_rfk_init(struct rtw89_dev *rtwdev)
@@ -35,9 +44,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static void rtw8192xb_bb_cfg_rx_path(struct rtw89_dev *rtwdev, u8 rx_path)
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
+index 1787bb5..0603319 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
-@@ -607,6 +607,574 @@ void rtw8192xb_rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy)
+@@ -608,6 +608,574 @@ void rtw8192xb_rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy)
  	rtw89_phy_write32(rtwdev, R_NCTL_RW, 0x0);
  }
  
@@ -612,6 +623,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  /* The vendor driver skips DPK with an external PA and keeps the DPD off. */
  void rtw8192xb_dpk(struct rtw89_dev *rtwdev)
  {
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
+index 7b33705..1770966 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 @@ -11,6 +11,8 @@ void rtw8192xb_mcc_get_ch_info(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy)
@@ -623,3 +636,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  void rtw8192xb_dpk(struct rtw89_dev *rtwdev);
  void rtw8192xb_set_channel_rf(struct rtw89_dev *rtwdev,
  			      const struct rtw89_chan *chan,
+-- 
+2.43.0
+

@@ -1,0 +1,304 @@
+From b3b91788eb4b183157773534728c4cf519451b1b Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 18:00:00 +0530
+Subject: [PATCH] wifi: rtw89: complete the AP TWT responder
+
+The vendor driver does two more things for stations with a TWT
+agreement:
+
+* For an announced agreement the firmware holds the station's traffic
+  in a service period until the station announces itself. It reports
+  the stations it waits on with the TWT class C2H func 0
+  (wait_case, macid0-2), and the driver answers with the TWT class H2C
+  func 0 (macid) when the next frame from that station arrives.
+* It ignores the station's power management bit, since the firmware
+  times the delivery to the service periods.
+
+Do the same: track the waiting stations from the C2H, send the announce
+H2C from a work item once a frame from them is received, and skip the
+firmware's power save notification for stations with an agreement, so
+mac80211 and the TX path keep them awake.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c     | 36 +++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/core.h     |  6 ++++
+ drivers/net/wireless/realtek/rtw89/fw.c       | 31 ++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/fw.h       | 17 +++++++++
+ drivers/net/wireless/realtek/rtw89/mac.c      | 33 +++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/mac.h      |  6 ++++
+ drivers/net/wireless/realtek/rtw89/mac80211.c |  1 +
+ 7 files changed, 130 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index f6ebb57..49b4bd7 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -4502,6 +4502,17 @@ static void rtw89_core_flush_ppdu_rx_queue(struct rtw89_dev *rtwdev,
+ 	}
+ }
+ 
++static void rtw89_core_twt_annc_work(struct wiphy *wiphy, struct wiphy_work *work)
++{
++	struct rtw89_dev *rtwdev = container_of(work, struct rtw89_dev,
++						twt_annc_work);
++	unsigned int macid;
++
++	for_each_set_bit(macid, rtwdev->twt_annc_pend, RTW89_MAX_MAC_ID_NUM)
++		if (test_and_clear_bit(macid, rtwdev->twt_annc_pend))
++			rtw89_fw_h2c_twt_sta_anno(rtwdev, macid);
++}
++
+ static
+ void rtw89_core_rx_pkt_hdl(struct rtw89_dev *rtwdev, const struct sk_buff *skb,
+ 			   const struct rtw89_rx_desc_info *desc)
+@@ -4515,6 +4526,13 @@ void rtw89_core_rx_pkt_hdl(struct rtw89_dev *rtwdev, const struct sk_buff *skb,
+ 	if (!refcount_read(&rtwdev->refcount_ap_info))
+ 		return;
+ 
++	/* any frame from a station the firmware waits on announces it */
++	if (macid < RTW89_MAX_MAC_ID_NUM &&
++	    test_and_clear_bit(macid, rtwdev->twt_annc_wait)) {
++		set_bit(macid, rtwdev->twt_annc_pend);
++		wiphy_work_queue(rtwdev->hw->wiphy, &rtwdev->twt_annc_work);
++	}
++
+ 	rcu_read_lock();
+ 
+ 	rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev, macid);
+@@ -6947,6 +6965,7 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
+ 	synchronize_rcu();
+ 
+ 	wiphy_work_cancel(wiphy, &rtwdev->c2h_work);
++	wiphy_work_cancel(wiphy, &rtwdev->twt_annc_work);
+ 	wiphy_work_cancel(wiphy, &rtwdev->cancel_6ghz_probe_work);
+ 	wiphy_work_cancel(wiphy, &btc->eapol_notify_work);
+ 	wiphy_work_cancel(wiphy, &btc->arp_notify_work);
+@@ -7227,6 +7246,7 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
+ 	rtw89_init_wait(&rtwdev->mac.ps_wait);
+ 
+ 	wiphy_work_init(&rtwdev->c2h_work, rtw89_fw_c2h_work);
++	wiphy_work_init(&rtwdev->twt_annc_work, rtw89_core_twt_annc_work);
+ 	wiphy_work_init(&rtwdev->ips_work, rtw89_ips_work);
+ 	wiphy_work_init(&rtwdev->cancel_6ghz_probe_work, rtw89_cancel_6ghz_probe_work);
+ 	INIT_WORK(&rtwdev->load_firmware_work, rtw89_load_firmware_work);
+@@ -8158,6 +8178,22 @@ void rtw89_core_twt_teardown_flow(struct rtw89_dev *rtwdev,
+ 
+ 	rtwsta_link->twt_flowid_mask &= ~BIT(flowid);
+ 	rtwdev->twt_table_mask &= ~BIT(flow->table_id);
++	if (!rtwsta_link->twt_flowid_mask) {
++		clear_bit(flow->mac_id, rtwdev->twt_sta_map);
++		clear_bit(flow->mac_id, rtwdev->twt_annc_wait);
++		clear_bit(flow->mac_id, rtwdev->twt_annc_pend);
++	}
++}
++
++void rtw89_core_twt_wait_annc(struct rtw89_dev *rtwdev, u8 macid, bool wait)
++{
++	if (macid >= RTW89_MAX_MAC_ID_NUM || !test_bit(macid, rtwdev->twt_sta_map))
++		return;
++
++	if (wait)
++		set_bit(macid, rtwdev->twt_annc_wait);
++	else
++		clear_bit(macid, rtwdev->twt_annc_wait);
+ }
+ 
+ void rtw89_core_twt_teardown_sta(struct rtw89_dev *rtwdev,
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 3c2dd3b..13ec20d 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6654,6 +6654,11 @@ struct rtw89_dev {
+ 	struct thermal_cooling_device *cdev;
+ 	struct rtw89_vif *pure_monitor_mode_vif;
+ 	u8 twt_table_mask;
++	/* stations with a TWT agreement, and those the firmware waits on */
++	DECLARE_BITMAP(twt_sta_map, RTW89_MAX_MAC_ID_NUM);
++	DECLARE_BITMAP(twt_annc_wait, RTW89_MAX_MAC_ID_NUM);
++	DECLARE_BITMAP(twt_annc_pend, RTW89_MAX_MAC_ID_NUM);
++	struct wiphy_work twt_annc_work;
+ 
+ #define RTW89_MAX_BFER_SU_NR 16
+ #define RTW89_MAX_BFER_CSI_BUFS 4
+@@ -8342,5 +8347,6 @@ void rtw89_core_twt_teardown_flow(struct rtw89_dev *rtwdev,
+ 				  struct rtw89_sta_link *rtwsta_link, u8 flowid);
+ void rtw89_core_twt_teardown_sta(struct rtw89_dev *rtwdev,
+ 				 struct rtw89_sta_link *rtwsta_link);
++void rtw89_core_twt_wait_annc(struct rtw89_dev *rtwdev, u8 macid, bool wait);
+ 
+ #endif
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index 659595d..c6565ef 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -5066,6 +5066,37 @@ int rtw89_fw_h2c_twt_sta_upd(struct rtw89_dev *rtwdev, u8 mac_id, u8 table_id,
+ 	return ret;
+ }
+ 
++/*
++ * Send H2C 0x04/0x00 (TWT announce update), matching Realtek
++ * mac_twt_staanno_h2c(): a station the firmware waited on has announced
++ * itself in its service period.
++ */
++int rtw89_fw_h2c_twt_sta_anno(struct rtw89_dev *rtwdev, u8 mac_id)
++{
++	struct rtw89_h2c_twt_sta_anno *h2c;
++	u32 len = sizeof(*h2c);
++	struct sk_buff *skb;
++	int ret;
++
++	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
++	if (!skb)
++		return -ENOMEM;
++
++	skb_put_zero(skb, len);
++	h2c = (struct rtw89_h2c_twt_sta_anno *)skb->data;
++	h2c->w0 = le32_encode_bits(mac_id, RTW89_H2C_TWT_STA_ANNO_W0_MACID);
++
++	rtw89_h2c_pkt_set_hdr(rtwdev, skb, FWCMD_TYPE_H2C,
++			      H2C_CAT_MAC, H2C_CL_MAC_TWT,
++			      H2C_FUNC_MAC_TWT_STA_ANNO, 0, 0, len);
++
++	ret = rtw89_h2c_tx(rtwdev, skb, false);
++	if (ret)
++		dev_kfree_skb_any(skb);
++
++	return ret;
++}
++
+ static enum rtw89_fw_sta_type
+ rtw89_fw_get_sta_type(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+ 		      struct rtw89_sta_link *rtwsta_link)
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index 8eabb6c..ed8dde6 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.h
++++ b/drivers/net/wireless/realtek/rtw89/fw.h
+@@ -1867,6 +1867,12 @@ struct rtw89_h2c_twt_sta_upd {
+ #define RTW89_H2C_TWT_STA_W0_ID GENMASK(10, 8)
+ #define RTW89_H2C_TWT_STA_W0_ACT GENMASK(14, 11)
+ 
++struct rtw89_h2c_twt_sta_anno {
++	__le32 w0;
++} __packed;
++
++#define RTW89_H2C_TWT_STA_ANNO_W0_MACID GENMASK(7, 0)
++
+ enum rtw89_fw_sta_type { /* value of RTW89_H2C_JOININFO_W1_STA_TYPE */
+ 	RTW89_FW_N_AC_STA = 0,
+ 	RTW89_FW_AX_STA = 1,
+@@ -4480,6 +4486,16 @@ struct rtw89_c2h_pwr_int_notify {
+ #define RTW89_C2H_PWR_INT_NOTIFY_W2_MACID GENMASK(15, 0)
+ #define RTW89_C2H_PWR_INT_NOTIFY_W2_PWR_STATUS BIT(16)
+ 
++struct rtw89_c2h_twt_wait_annc {
++	struct rtw89_c2h_hdr hdr;
++	__le32 w2;
++} __packed;
++
++#define RTW89_C2H_TWT_WAIT_ANNC_W2_WAIT_CASE GENMASK(3, 0)
++#define RTW89_C2H_TWT_WAIT_ANNC_W2_MACID0 GENMASK(15, 8)
++#define RTW89_C2H_TWT_WAIT_ANNC_W2_MACID1 GENMASK(23, 16)
++#define RTW89_C2H_TWT_WAIT_ANNC_W2_MACID2 GENMASK(31, 24)
++
+ struct rtw89_h2c_tx_duty {
+ 	__le32 w0;
+ 	__le32 w1;
+@@ -5635,6 +5651,7 @@ int rtw89_fw_h2c_twt_info_upd(struct rtw89_dev *rtwdev,
+ 			      enum rtw89_twt_info_act act);
+ int rtw89_fw_h2c_twt_sta_upd(struct rtw89_dev *rtwdev, u8 mac_id, u8 table_id,
+ 			     enum rtw89_twt_sta_act act);
++int rtw89_fw_h2c_twt_sta_anno(struct rtw89_dev *rtwdev, u8 mac_id);
+ int rtw89_fw_h2c_join_info(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+ 			   struct rtw89_sta_link *rtwsta_link, bool dis_conn);
+ int rtw89_fw_h2c_notify_dbcc(struct rtw89_dev *rtwdev, bool en);
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 54d522f..34f3e4a 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -6110,6 +6110,13 @@ rtw89_mac_c2h_pwr_int_notify(struct rtw89_dev *rtwdev, struct sk_buff *skb, u32
+ 	if (unlikely(!rtwsta_link))
+ 		goto out;
+ 
++	/*
++	 * The firmware delivers to a TWT station in its service periods, so
++	 * like the vendor driver keep it awake for mac80211 and the TX path.
++	 */
++	if (ps && test_bit(macid, rtwdev->twt_sta_map))
++		goto out;
++
+ 	rtwsta = rtwsta_link->rtwsta;
+ 	if (ps)
+ 		set_bit(RTW89_REMOTE_STA_IN_PS, rtwsta->flags);
+@@ -6187,6 +6194,28 @@ void (* const rtw89_mac_c2h_wow_handler[])(struct rtw89_dev *rtwdev,
+ 	[RTW89_MAC_C2H_FUNC_AOAC_REPORT] = rtw89_mac_c2h_wow_aoac_rpt,
+ };
+ 
++/* The firmware lists up to three stations whose announced SP has no announcement yet */
++static void
++rtw89_mac_c2h_twt_wait_annc(struct rtw89_dev *rtwdev, struct sk_buff *skb, u32 len)
++{
++	const struct rtw89_c2h_twt_wait_annc *c2h =
++		(const struct rtw89_c2h_twt_wait_annc *)skb->data;
++	bool wait = le32_get_bits(c2h->w2, RTW89_C2H_TWT_WAIT_ANNC_W2_WAIT_CASE);
++
++	rtw89_core_twt_wait_annc(rtwdev,
++				 le32_get_bits(c2h->w2, RTW89_C2H_TWT_WAIT_ANNC_W2_MACID0), wait);
++	rtw89_core_twt_wait_annc(rtwdev,
++				 le32_get_bits(c2h->w2, RTW89_C2H_TWT_WAIT_ANNC_W2_MACID1), wait);
++	rtw89_core_twt_wait_annc(rtwdev,
++				 le32_get_bits(c2h->w2, RTW89_C2H_TWT_WAIT_ANNC_W2_MACID2), wait);
++}
++
++static
++void (* const rtw89_mac_c2h_twt_handler[])(struct rtw89_dev *rtwdev,
++					   struct sk_buff *c2h, u32 len) = {
++	[RTW89_MAC_C2H_FUNC_TWT_WAIT_ANNC] = rtw89_mac_c2h_twt_wait_annc,
++};
++
+ static
+ void (* const rtw89_mac_c2h_ap_handler[])(struct rtw89_dev *rtwdev,
+ 					  struct sk_buff *c2h, u32 len) = {
+@@ -6301,6 +6330,10 @@ void rtw89_mac_c2h_handle(struct rtw89_dev *rtwdev, struct sk_buff *skb,
+ 		if (func < NUM_OF_RTW89_MAC_C2H_FUNC_WOW)
+ 			handler = rtw89_mac_c2h_wow_handler[func];
+ 		break;
++	case RTW89_MAC_C2H_CLASS_TWT:
++		if (func < NUM_OF_RTW89_MAC_C2H_FUNC_TWT)
++			handler = rtw89_mac_c2h_twt_handler[func];
++		break;
+ 	case RTW89_MAC_C2H_CLASS_AP:
+ 		if (func < NUM_OF_RTW89_MAC_C2H_FUNC_AP)
+ 			handler = rtw89_mac_c2h_ap_handler[func];
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.h b/drivers/net/wireless/realtek/rtw89/mac.h
+index 6f9f7db..7eb303d 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.h
++++ b/drivers/net/wireless/realtek/rtw89/mac.h
+@@ -465,6 +465,12 @@ enum rtw89_mac_c2h_wow_func {
+ 	NUM_OF_RTW89_MAC_C2H_FUNC_WOW,
+ };
+ 
++enum rtw89_mac_c2h_twt_func {
++	RTW89_MAC_C2H_FUNC_TWT_WAIT_ANNC = 0,
++
++	NUM_OF_RTW89_MAC_C2H_FUNC_TWT,
++};
++
+ enum rtw89_mac_c2h_ap_func {
+ 	RTW89_MAC_C2H_FUNC_PWR_INT_NOTIFY = 0,
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 94e3a98..80e61b1 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -2181,6 +2181,7 @@ static void rtw89_ops_add_twt_setup(struct ieee80211_hw *hw,
+ 		le16_encode_bits(flowid, IEEE80211_TWT_REQTYPE_FLOWID);
+ 	rtwdev->twt_table_mask |= BIT(table_id);
+ 	rtwsta_link->twt_flowid_mask |= BIT(flowid);
++	set_bit(rtwsta_link->mac_id, rtwdev->twt_sta_map);
+ 	setup_cmd = TWT_SETUP_CMD_ACCEPT;
+ 
+ out:
+-- 
+2.43.0
+

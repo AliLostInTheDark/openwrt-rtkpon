@@ -1,4 +1,6 @@
+From a383b83f01a695e76174cbc765d21449d593a948 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: keep the RX settings without BT on eFEM boards
 
 rtw8852c_btc_set_rfe() takes an even RFE type for a module with a
@@ -13,9 +15,14 @@ Keep the default RX settings there.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 3a9cfa6..e655ce3 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -3068,6 +3068,12 @@ static void rtw8852c_btc_set_wl_rx_gain(
+@@ -3068,6 +3068,12 @@ static void rtw8852c_btc_set_wl_rx_gain(struct rtw89_dev *rtwdev, u32 level)
  {
  	struct rtw89_btc *btc = &rtwdev->btc;
  
@@ -28,3 +35,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	switch (level) {
  	case 0: /* original */
  	default:
+-- 
+2.43.0
+

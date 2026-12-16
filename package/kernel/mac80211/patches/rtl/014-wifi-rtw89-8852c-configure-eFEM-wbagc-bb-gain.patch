@@ -1,4 +1,6 @@
+From b67f1c882b507551b804736c74ee95bd2cc861e7 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8852c: configure eFEM wideband AGC BB gain
 
 For RFE types above 50 with an external front-end module, the BB gain
@@ -14,10 +16,12 @@ when operating on 5 GHz / 6 GHz with an external FEM (rfe_type > 50).
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
  drivers/net/wireless/realtek/rtw89/core.h     |  5 +++
- drivers/net/wireless/realtek/rtw89/phy.c      | 41 ++++++++++++++++++-
- drivers/net/wireless/realtek/rtw89/rtw8852c.c | 44 +++++++++++++++++++
- 3 files changed, 88 insertions(+), 2 deletions(-)
+ drivers/net/wireless/realtek/rtw89/phy.c      | 44 ++++++++++++++++++-
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 42 ++++++++++++++++++
+ 3 files changed, 89 insertions(+), 2 deletions(-)
 
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index fbf0dc2..7a287cd 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -6140,6 +6140,11 @@ struct rtw89_phy_bb_gain_info {
@@ -32,9 +36,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  };
  
  struct rtw89_phy_bb_gain_info_be {
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 759be4d..fce90ef 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
-@@ -1574,6 +1574,45 @@ rtw89_phy_cfg_bb_gain_op1db(struct rtw89
+@@ -1574,6 +1574,45 @@ rtw89_phy_cfg_bb_gain_op1db(struct rtw89_dev *rtwdev,
  	}
  }
  
@@ -80,7 +86,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  static void rtw89_phy_config_bb_gain_ax(struct rtw89_dev *rtwdev,
  					const struct rtw89_reg2_def *reg,
  					enum rtw89_rf_path rf_path,
-@@ -1611,7 +1650,8 @@ static void rtw89_phy_config_bb_gain_ax(
+@@ -1609,9 +1648,10 @@ static void rtw89_phy_config_bb_gain_ax(struct rtw89_dev *rtwdev,
+ 		break;
+ 	case 4:
  		/* This cfg_type is only used by rfe_type >= 50 with eFEM */
 -		if (efuse->rfe_type < 50)
 +		if (efuse->rfe_type <= 50 || efuse->rfe_type == 0xff)
@@ -91,9 +99,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	default:
  		rtw89_warn(rtwdev,
  			   "bb gain {0x%x:0x%x} with unknown cfg type: %d\n",
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 7070c26..3a9cfa6 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -1071,6 +1071,48 @@ static void rtw8852c_set_gain_error(stru
+@@ -1071,6 +1071,48 @@ static void rtw8852c_set_gain_error(struct rtw89_dev *rtwdev,
  		val = gain->tia_gain[gain_band][path][i];
  		rtw89_phy_write32_mask(rtwdev, reg, mask, val);
  	}
@@ -142,3 +152,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static void rtw8852c_set_gain_offset(struct rtw89_dev *rtwdev,
+-- 
+2.43.0
+

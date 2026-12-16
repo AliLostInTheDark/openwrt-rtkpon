@@ -1,4 +1,6 @@
+From 80ebcb2601067bd6e7f1eb5dd02d20ea5344d0f0 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: report the TX power through get_txpower
 
 Without a get_txpower op, mac80211 reports the TX power the user or the
@@ -13,9 +15,14 @@ rates, the ones with the highest by-rate power.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 38 +++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index c79336a..58af14c 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
-@@ -914,6 +914,43 @@
+@@ -914,6 +914,43 @@ static int rtw89_ops_conf_tx(struct ieee80211_hw *hw,
  	return 0;
  }
  
@@ -33,7 +40,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	lockdep_assert_wiphy(hw->wiphy);
 +
 +	rtwvif_link = rtwvif->links[link_id];
-+	if (!rtwvif_link || !rtwvif_link->chanctx_assigned)
++	if (!rtwvif_link)
 +		return -ENODATA;
 +
 +	chan = rtw89_chan_get(rtwdev, rtwvif_link->chanctx_idx);
@@ -59,7 +66,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  static int __rtw89_ops_sta_state(struct ieee80211_hw *hw,
  				 struct ieee80211_vif *vif,
  				 struct ieee80211_sta *sta,
-@@ -2005,6 +2042,7 @@
+@@ -2010,6 +2047,7 @@ const struct ieee80211_ops rtw89_ops = {
  	.stop_ap		= rtw89_ops_stop_ap,
  	.set_tim		= rtw89_ops_set_tim,
  	.conf_tx		= rtw89_ops_conf_tx,
@@ -67,3 +74,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.sta_state		= rtw89_ops_sta_state,
  	.set_key		= rtw89_ops_set_key,
  	.ampdu_action		= rtw89_ops_ampdu_action,
+-- 
+2.43.0
+

@@ -1,5 +1,6 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 16dbc9af210a342349f4acd5c9c54945cbbb8b84 Mon Sep 17 00:00:00 2001
 From: Pengji Li <wjjsn@qq.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: honor device tree frequency limits
 
 Embedded rtw89 devices may only be wired for one of the bands supported
@@ -9,9 +10,14 @@ select the correct band by default.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/core.c | 26 +++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 6314e46..2438bc0 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -6367,6 +6368,30 @@
+@@ -6369,6 +6369,30 @@ static int rtw89_core_set_supported_band(struct rtw89_dev *rtwdev)
  	return 0;
  }
  
@@ -42,7 +48,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  static void rtw89_core_ppdu_sts_init(struct rtw89_dev *rtwdev)
  {
  	int i;
-@@ -7467,6 +7492,8 @@
+@@ -7501,6 +7525,8 @@ static int rtw89_core_register_hw(struct rtw89_dev *rtwdev)
  		return ret;
  	}
  
@@ -51,3 +57,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	ret = rtw89_regd_setup(rtwdev);
  	if (ret) {
  		rtw89_err(rtwdev, "failed to set up regd\n");
+-- 
+2.43.0
+

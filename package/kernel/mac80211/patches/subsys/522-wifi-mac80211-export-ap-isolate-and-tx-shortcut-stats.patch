@@ -1,0 +1,86 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] wifi: mac80211: export ap_isolate state and TX shortcut stats helper
+
+Expose ieee80211_vif_ap_isolate() and BSS_CHANGED_AP_ISOLATE so hardware
+offload backends can inhibit intra-BSS frame forwarding when ap_isolate is
+enabled, and add ieee80211_tx_shortcut_account() so hardware TX shortcuts
+can keep nl80211 station TX packet and byte counters up to date.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/include/net/mac80211.h
++++ b/include/net/mac80211.h
+@@ -413,6 +413,7 @@
+ 	BSS_CHANGED_TPE			= BIT_ULL(35),
+ 	BSS_CHANGED_NAN_LOCAL_SCHED	= BIT_ULL(36),
+ 	BSS_CHANGED_NPCA		= BIT_ULL(37),
++	BSS_CHANGED_AP_ISOLATE		= BIT_ULL(38),
+ 
+ 	/* when adding here, make sure to change ieee80211_reconfig */
+ };
+@@ -7460,6 +7461,9 @@
+ 				   u32 mpdus, u32 msdus, u32 bytes);
+ void ieee80211_rx_shortcut_rate(struct ieee80211_sta *sta,
+ 				struct ieee80211_rx_status *status);
++bool ieee80211_vif_ap_isolate(struct ieee80211_vif *vif);
++void ieee80211_tx_shortcut_account(struct ieee80211_sta *sta, u8 ac,
++				   u32 packets, u32 bytes);
+ 
+ /**
+  * ieee80211_mark_rx_ba_filtered_frames - move RX BA window and mark filtered
+--- a/net/mac80211/cfg.c
++++ b/net/mac80211/cfg.c
+@@ -3533,6 +3533,7 @@
+ 		else
+ 			sdata->flags &= ~IEEE80211_SDATA_DONT_BRIDGE_PACKETS;
+ 		ieee80211_check_fast_rx_iface(sdata);
++		ieee80211_vif_cfg_change_notify(sdata, BSS_CHANGED_AP_ISOLATE);
+ 	}
+ 
+ 	if (params->ht_opmode >= 0) {
+@@ -3562,6 +3563,14 @@
+ 	return 0;
+ }
+ 
++bool ieee80211_vif_ap_isolate(struct ieee80211_vif *vif)
++{
++	struct ieee80211_sub_if_data *sdata = vif_to_sdata(vif);
++
++	return !!(sdata->flags & IEEE80211_SDATA_DONT_BRIDGE_PACKETS);
++}
++EXPORT_SYMBOL_GPL(ieee80211_vif_ap_isolate);
++
+ static int ieee80211_set_txq_params(struct wiphy *wiphy,
+ 				    struct net_device *dev,
+ 				    struct ieee80211_txq_params *params)
+--- a/net/mac80211/main.c
++++ b/net/mac80211/main.c
+@@ -331,7 +331,8 @@
+ 				   BSS_CHANGED_ARP_FILTER |\
+ 				   BSS_CHANGED_SSID |\
+ 				   BSS_CHANGED_MLD_VALID_LINKS |\
+-				   BSS_CHANGED_MLD_TTLM)
++				   BSS_CHANGED_MLD_TTLM |\
++				   BSS_CHANGED_AP_ISOLATE)
+ 
+ void ieee80211_bss_info_change_notify(struct ieee80211_sub_if_data *sdata,
+ 				      u64 changed)
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -6988,3 +6988,16 @@
+ 
+ 	return 0;
+ }
++
++void ieee80211_tx_shortcut_account(struct ieee80211_sta *pubsta, u8 ac,
++				   u32 packets, u32 bytes)
++{
++	struct sta_info *sta = container_of(pubsta, struct sta_info, sta);
++
++	if (ac >= IEEE80211_NUM_ACS)
++		ac = IEEE80211_AC_BE;
++
++	sta->deflink.tx_stats.packets[ac] += packets;
++	sta->deflink.tx_stats.bytes[ac] += bytes;
++}
++EXPORT_SYMBOL_GPL(ieee80211_tx_shortcut_account);

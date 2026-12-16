@@ -1,0 +1,62 @@
+From 6ff05946bd7b7fc1eb8a17a3edbb6dcdcf987aed Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:53 +0530
+Subject: [PATCH] wifi: rtw89: add hooks for a hardware forwarding offload
+
+A board can forward frames in hardware, with the host driver no longer
+seeing the traffic of some stations. The code that shares airtime or
+picks the beamforming role needs to know that, so it asks three
+questions: is the offload active, and how many kbit/s a peer moves
+through it in each direction.
+
+Add wfo.h with the answers for a device without an offload: it is never
+active and every peer moves nothing through it. An offload provider
+supplies the real answers.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c |  1 +
+ drivers/net/wireless/realtek/rtw89/wfo.h  | 19 +++++++++++++++++++
+ 2 files changed, 20 insertions(+)
+ create mode 100644 drivers/net/wireless/realtek/rtw89/wfo.h
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 3a9b0ab..f93f694 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -24,6 +24,7 @@
+ #include "ser.h"
+ #include "txrx.h"
+ #include "util.h"
++#include "wfo.h"
+ #include "wow.h"
+ 
+ static bool rtw89_disable_ps_mode;
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.h b/drivers/net/wireless/realtek/rtw89/wfo.h
+new file mode 100644
+index 0000000..6db62da
+--- /dev/null
++++ b/drivers/net/wireless/realtek/rtw89/wfo.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __RTW89_WFO_H__
++#define __RTW89_WFO_H__
++
++#include <linux/types.h>
++
++struct rtw89_dev;
++
++static inline bool rtw89_wfo_active(struct rtw89_dev *rtwdev) { return false; }
++static inline u32 rtw89_wfo_peer_tx_kbits(struct rtw89_dev *rtwdev, u8 macid)
++{
++	return 0;
++}
++static inline u32 rtw89_wfo_peer_rx_kbits(struct rtw89_dev *rtwdev, u8 macid)
++{
++	return 0;
++}
++
++#endif
+-- 
+2.43.0
+
