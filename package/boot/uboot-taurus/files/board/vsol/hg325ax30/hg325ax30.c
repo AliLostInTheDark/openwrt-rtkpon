@@ -11,6 +11,7 @@
 #include <asm/psci.h>
 #include <config.h>
 #include <dm.h>
+#include <env.h>
 #include <init.h>
 #include <wdt.h>
 #include <asm/io.h>
@@ -25,6 +26,12 @@ DECLARE_GLOBAL_DATA_PTR;
  * FIP slot.
  */
 #define GLOBAL_SCRATCH		0xf432019c
+
+/* x1 from BL2 via BL31: magic | slot; anything else means another loader */
+#define BL33_ARG_FIP_SLOT	0x46495000UL
+
+/* written in save_boot_params, before .bss is cleared */
+unsigned long hg325ax30_boot_arg1 __section(".data");
 
 int print_cpuinfo(void)
 {
@@ -96,6 +103,10 @@ int board_late_init(void)
 	struct udevice *wdt;
 
 	writel(0, GLOBAL_SCRATCH);
+	if ((hg325ax30_boot_arg1 & ~1UL) == BL33_ARG_FIP_SLOT)
+		env_set_ulong("fip_slot", hg325ax30_boot_arg1 & 1);
+	else
+		env_set("fip_slot", NULL);
 	if (!uclass_get_device(UCLASS_WDT, 0, &wdt))
 		wdt_stop(wdt);
 

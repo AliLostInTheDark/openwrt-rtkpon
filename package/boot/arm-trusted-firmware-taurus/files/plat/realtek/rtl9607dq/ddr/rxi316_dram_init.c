@@ -12,7 +12,6 @@
 #include "rxi316_ameba.h"
 
 #define TAG "DDR"
-#define FRQC_TEST             0
 
 //////////////////////////////////////////////////
 // ROUND_UP function — ceil-division ceil(divider/divisor), NOT alignment.
@@ -242,10 +241,6 @@ void rxi316_perf_tune(struct rxi316_dram_device_info *rxi316_dram_info)
 	if (bank_remap_bits != dram_bank_bits) {
 		RTK_LOGE(TAG, "> [ADDR REMAP ERROR]: bank_remap_bits != dram_bank_bits!!!\n");
 	}
-	//printf("> colu_remap_bits     = %d\n",   colu_remap_bits);
-	//printf("> dram_colu_bits      = %d\n",   dram_colu_bits);
-	//printf("> bank_remap_bits     = %d\n",   bank_remap_bits);
-	//printf("> dram_bank_bits      = %d\n",   dram_bank_bits);
 
 	// decode cr_reg value
 	cr_row0_remap   = (axi_row0_remap   != 32) ? (axi_row0_remap   - row_bfo  - dq_bfo - 0) : 15;
@@ -499,11 +494,6 @@ void rxi316_dram_init(struct rxi316_dram_device_info *rxi316_dram_info)
 	}
 	ddrc->DDRC_DCR = dcr;
 
-#if FRQC_TEST
-	uint32_t cr_gp_num;
-	cr_gp_num = 1;
-gp_reg_config:
-#endif
 	// ----> cr_iocr setting
 	odt_2pins     = rxi316_dram_info->dramc_info->rxi316_dram_ctrl_reg_common->odt_2pins;
 	cke_nop       = rxi316_dram_info->dramc_info->rxi316_dram_ctrl_reg_common->cke_nop;
@@ -874,13 +864,6 @@ gp_reg_config:
 
 	ddrc->DDRC_TPR5 = (DDRC_ODT_HOLD(odt_hold) | DDRC_ODT_DLY(odt_dly));
 
-#if FRQC_TEST
-	if (cr_gp_num == 1) {
-		printf("/////////  Group 1 control reg start setting  /////////\n");
-		cr_gp_num = 0;
-		goto gp_reg_config;
-	}
-#endif
 
 	/*
 	 * Taurus: no interrupt mask or dynamic self-refresh setup here; set all

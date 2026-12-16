@@ -31,6 +31,9 @@
 #define BOOTCOUNT_MAGIC		0xb0010000U
 #define BOOTCOUNT_MASK		0xffffU
 
+/* BL33's x1: the FIP slot BL31 and BL33 came from, 0 = fip0, 1 = fip1 */
+#define BL33_ARG_FIP_SLOT	0x46495000U
+
 #define PER_WDT_CTRL		(TAURUS_WDT_BASE + 0x00)
 #define  WDT_WDTEN		BIT_32(0)
 #define  WDT_RSTEN		BIT_32(1)
@@ -176,6 +179,7 @@ int bl2_plat_handle_post_image_load(unsigned int image_id)
 	assert(p != NULL);
 	if (image_id == BL33_IMAGE_ID) {
 		p->ep_info.spsr = SPSR_64(MODE_EL2, MODE_SP_ELX, DISABLE_ALL_EXCEPTIONS);
+		p->ep_info.args.arg1 = BL33_ARG_FIP_SLOT | (boot_standby ? 1U : 0U);
 		return taurus_bl33_load_end(&p->image_info);
 	}
 	return 0;
