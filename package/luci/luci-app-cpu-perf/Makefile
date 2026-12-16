@@ -15,6 +15,10 @@ LUCI_PKGARCH:=all
 PKG_LICENSE:=MIT
 
 #include ../../luci.mk
+define Package/luci-app-cpu-perf/conffiles
+/etc/config/cpu-perf
+endef
+
 include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature

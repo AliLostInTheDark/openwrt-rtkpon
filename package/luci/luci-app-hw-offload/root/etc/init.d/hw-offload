@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+USE_PROCD=1
+
+start_service() {
+	/usr/libexec/hw-offload-apply.sh apply
+}
+
+reload_service() {
+	/usr/libexec/hw-offload-apply.sh apply
+}
+
+service_triggers() {
+	procd_add_reload_trigger "hw_offload"
+}

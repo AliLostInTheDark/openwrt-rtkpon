@@ -1,0 +1,17 @@
+{
+	"luci-app-hw-offload": {
+		"description": "Grant access to Cortina PPE, WFO, and rtw89 hardware offload status and controls",
+		"read": {
+			"ubus": {
+				"luci.hw-offload": [ "status" ]
+			},
+			"uci": [ "hw_offload", "firewall", "network" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.hw-offload": [ "apply", "apply_reboot" ]
+			},
+			"uci": [ "hw_offload" ]
+		}
+	}
+}

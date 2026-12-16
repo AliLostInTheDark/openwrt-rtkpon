@@ -1,0 +1,17 @@
+{
+	"luci-app-cpufreq": {
+		"description": "Grant access to native kernel cpufreq scaling and CPU hardware telemetry",
+		"read": {
+			"ubus": {
+				"luci.cpufreq": [ "info", "telemetry", "bench_status" ]
+			},
+			"uci": [ "cpufreq" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.cpufreq": [ "apply", "benchmark", "install_bench" ]
+			},
+			"uci": [ "cpufreq" ]
+		}
+	}
+}

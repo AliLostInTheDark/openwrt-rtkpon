@@ -1,0 +1,36 @@
+{
+	"admin/services/hw-offload": {
+		"title": "Hardware Offload",
+		"order": 41,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-hw-offload" ]
+		}
+	},
+	"admin/services/hw-offload/status": {
+		"title": "Status",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "services/hw-offload"
+		}
+	},
+	"admin/services/hw-offload/ethernet": {
+		"title": "Ethernet & xPON",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "services/hw-offload-eth"
+		}
+	},
+	"admin/services/hw-offload/wireless": {
+		"title": "Wireless (WFO & rtw89)",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "services/hw-offload-wifi"
+		}
+	}
+}
