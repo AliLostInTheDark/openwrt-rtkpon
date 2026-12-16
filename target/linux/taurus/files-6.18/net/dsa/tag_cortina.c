@@ -10,6 +10,7 @@
  * on TX in the DMA descriptor. The conduit driver turns it into a 2-byte
  * software tag, MAGIC | port: on RX appended after the frame, on TX pushed in
  * front of the DMAC and pulled off before DMA. Neither reaches the wire.
+ * The second TX byte carries skb->priority for the port's ETS priomap.
  *
  * The switch never forwards a frame it hands to the CPU (lookup misses and
  * frames to our own MAC are trapped, not flooded), so received frames carry
@@ -20,6 +21,8 @@
  * from net/dsa/.
  */
 
+#include <linux/pkt_sched.h>
+
 #include "tag.h"
 
 #define CORTINA_NAME		"cortina"
@@ -27,6 +30,8 @@
 #define CORTINA_TAG_LEN		2
 #define CORTINA_TAG_PORT_OFF	0	/* byte[0] = MAGIC | dp->index */
 #define CORTINA_TAG_PORT_MASK	0x0f
+#define CORTINA_TAG_PRIO_OFF	1	/* byte[1] = skb->priority (TX) / flags (RX) */
+#define  CORTINA_TAG_RX_OFFLOAD_FWD BIT(0)
 #define CORTINA_TAG_MAGIC	0xd0	/* high nibble marks a tagged frame */
 
 static struct sk_buff *cortina_tag_xmit(struct sk_buff *skb,
@@ -43,7 +48,7 @@ static struct sk_buff *cortina_tag_xmit(struct sk_buff *skb,
 	skb_push(skb, CORTINA_TAG_LEN);
 	tag = skb->data;
 	tag[CORTINA_TAG_PORT_OFF] = CORTINA_TAG_MAGIC | (dp->index & CORTINA_TAG_PORT_MASK);
-	tag[1] = 0;
+	tag[CORTINA_TAG_PRIO_OFF] = skb->priority & TC_PRIO_MAX;
 
 	return skb;
 }
@@ -51,6 +56,7 @@ static struct sk_buff *cortina_tag_xmit(struct sk_buff *skb,
 static struct sk_buff *cortina_tag_rcv(struct sk_buff *skb,
 				       struct net_device *dev)
 {
+	bool offload_fwd;
 	u8 *tag;
 
 	if (skb_linearize(skb) || skb->len < CORTINA_TAG_LEN)
@@ -61,6 +67,7 @@ static struct sk_buff *cortina_tag_rcv(struct sk_buff *skb,
 	    CORTINA_TAG_MAGIC)
 		return NULL;
 
+	offload_fwd = !!(tag[CORTINA_TAG_PRIO_OFF] & CORTINA_TAG_RX_OFFLOAD_FWD);
 	skb->dev = dsa_conduit_find_user(dev, 0,
 					 tag[CORTINA_TAG_PORT_OFF] &
 					 CORTINA_TAG_PORT_MASK);
@@ -69,6 +76,9 @@ static struct sk_buff *cortina_tag_rcv(struct sk_buff *skb,
 
 	if (pskb_trim_rcsum(skb, skb->len - CORTINA_TAG_LEN))
 		return NULL;
+
+	if (offload_fwd)
+		dsa_default_offload_fwd_mark(skb);
 
 	return skb;
 }

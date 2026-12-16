@@ -15,6 +15,7 @@
 #include <linux/netdevice.h>
 #include <linux/phylink.h>
 #include <linux/phy.h>
+#include <linux/pkt_sched.h>
 #include <linux/regmap.h>
 #include <linux/soc/cortina/cortina-wifi.h>
 #include <linux/spinlock.h>
@@ -93,6 +94,13 @@ void cortina_ni_regdump_entry(unsigned int i, const char **name, u32 *off);
 u32 cortina_ni_rx_mib_read(struct cortina_ni *ni, u32 port, u32 cnt_id);
 u32 cortina_ni_tx_mib_read(struct cortina_ni *ni, u32 port, u32 cnt_id);
 
+/* DMA-LSO TX buffer mapping type stored in each ring slot */
+enum cortina_ni_tx_map {
+	CA_NI_TX_MAP_NONE = 0,
+	CA_NI_TX_MAP_SINGLE,
+	CA_NI_TX_MAP_PAGE,
+};
+
 /* One DMA-LSO virtual port (VP) queue */
 struct cortina_ni_txq {
 	u8		vp;		/* DMA-LSO VP index (CPU n -> VP n+2) */
@@ -104,6 +112,8 @@ struct cortina_ni_txq {
 	u8		txq;
 	__le32		*desc;		/* coherent descriptor ring, 2 words/desc */
 	dma_addr_t	desc_dma;
+	__le32		*hdr;		/* coherent 16B header blocks for SG/TSO */
+	dma_addr_t	hdr_dma;
 	u16		wptr;		/* next descriptor to fill (SW) */
 	u16		finished;	/* oldest un-reclaimed descriptor */
 	spinlock_t	lock;		/* xmit vs. reclaim-timer (both BH) */
@@ -112,7 +122,7 @@ struct cortina_ni_txq {
 		dma_addr_t	addr;
 		unsigned int	len;
 		/*
-		 * Without an skb: 0 = unused, 1 = PON header block (coherent
+		 * Without an skb: 0 = unused, 1 = header block (coherent
 		 * scratch, nothing to free), >= 2 = PON frame in scratch slot
 		 * (pon - 2), released by the reclaim. With an skb: 1 = PON WAN
 		 * data frame, counted on the WAN netdev at enqueue.
@@ -124,6 +134,7 @@ struct cortina_ni_txq {
 		 * there is nothing to unmap or free here.
 		 */
 		u8		dup;
+		u8		map_type;
 	} slot[CA_NI_TX_RING_SIZE];
 	/* debug counters */
 	u64		enq;
@@ -145,8 +156,12 @@ struct cortina_ni_tx {
 	/* when each wire is idle again, and its speed (0 = no pacing) */
 	ktime_t			wire_free[CA_NI_DSA_USER_PORTS];
 	u32			wire_ps_per_byte[CA_NI_DSA_USER_PORTS];
+	/* skb->priority -> VOQ of a LAN port, set by ETS offload */
+	u8			prio_cos[CA_NI_DSA_USER_PORTS][TC_PRIO_MAX + 1];
 	u64			tx_paced;
 	struct work_struct	announce_work;	/* gratuitous ARP on link-up */
+	struct work_struct	recover_work;	/* DMA-LSO wedge: reset and re-arm */
+	u64			dma_resets;
 	u64			drop_nomap;
 	u64			drop_linearize;
 	u64			drop_oversize;
@@ -250,13 +265,20 @@ struct cortina_ni_rx_chain {
  */
 #define CA_NI_RX_WAN_VOQ	1
 
+struct cortina_ni_rx_queue {
+	struct napi_struct	napi;
+	struct page_pool	*pp;
+	struct cortina_ni_rx	*rx;
+	u8			port;
+};
+
 struct cortina_ni_rx {
 	struct cortina_ni	*ni;
 	struct net_device	*netdev;
-	struct napi_struct	napi;		/* every VoQ but CA_NI_RX_WAN_VOQ */
-	struct napi_struct	napi_wan;	/* CA_NI_RX_WAN_VOQ */
+	struct cortina_ni_rx_queue q[CA_NI_RX_PORTS];	/* CPU ports 0..3 */
+	struct napi_struct	napi_wan;	/* CA_NI_RX_WAN_VOQ on port 0 */
 	spinlock_t		recycle_lock;	/* defer_ring and the CPU push doorbell */
-	spinlock_t		irq_lock;	/* dual-NAPI IRQ unmask/re-mask */
+	spinlock_t		irq_lock;	/* multi-NAPI IRQ unmask/re-mask */
 	__le64			*ring;		/* coherent EPP descriptor ring (8 voqs) */
 	dma_addr_t		ring_dma;
 	u32			rptr[CA_NI_RX_RING_COUNT];	/* byte offset per ring (port * 8 + voq) */
@@ -266,8 +288,7 @@ struct cortina_ni_rx {
 	 */
 	void			*cpu_dram;
 	dma_addr_t		cpu_dram_dma;
-	/* CPU-pool buffers, one pool per NAPI */
-	struct page_pool	*pp;
+	/* WAN CPU-pool buffers (port 0 WAN VoQ) */
 	struct page_pool	*pp_wan;
 	/*
 	 * NE SRAM (EQ0 deep-queue cells).  The L3FE sends small control
@@ -337,9 +358,8 @@ struct cortina_ni_rx {
 	u64			chain_swid;	/* headerless format: geometry unknown */
 	/*
 	 * Per-segment pkt_size as reported by the hardware, beside the byte
-	 * count derived by the driver, for the last chain assembled. The vendor
-	 * driver ignores this field on continuation descriptors, so it is
-	 * recorded rather than checked.
+	 * count derived by the driver, for the last chain assembled. This field is
+	 * not checked on continuation descriptors, only recorded.
 	 */
 	u32			chain_dlen_seen[CA_NI_RX_CHAIN_MAX_SEGS];
 	u32			chain_dlen_calc[CA_NI_RX_CHAIN_MAX_SEGS];
@@ -381,7 +401,7 @@ struct cortina_ni_rx {
  * of the pool after a detach.
  */
 #define CA_NI_WIFI_RADIOS	2
-#define CA_NI_WIFI_CHUNKS	10	/* 256-buffer chunks of the largest pool */
+#define CA_NI_WIFI_CHUNKS	16	/* 256-buffer chunks of the largest pool */
 
 struct cortina_ni_wifi_radio {
 	void		*chunk[CA_NI_WIFI_CHUNKS];
@@ -392,6 +412,8 @@ struct cortina_ni_wifi_radio {
 	dma_addr_t	uplink_dma;
 	bool		pool_ready;
 	bool		active;
+	const struct cortina_ni_dma_reset_ops *reset_ops;	/* reset_lock */
+	void		*reset_ctx;
 };
 
 struct cortina_ni {
@@ -405,6 +427,8 @@ struct cortina_ni {
 	/* internal-GPHY SRAM firmware applied, per bank (one-shot per boot) */
 	struct cortina_ni_tx	*tx;
 	struct cortina_ni_rx	*rx;
+	/* serializes a DMA-LSO reset against Wi-Fi reset-hook (un)registration */
+	struct mutex		reset_lock;
 	struct cortina_ppe	*ppe;	/* flow offload, NULL when off */
 	/*
 	 * NI_HV read-and-clear counter totals, see cortina_ni_nihv_sample().
@@ -434,6 +458,26 @@ struct cortina_ni {
 	u8			lan_fwd[CA_NI_LAN_PORT_COUNT];
 	u8			stp_fwd;	/* LAN ports in BR_STATE_FORWARDING */
 	u8			vlan_aware;	/* LAN ports of a VLAN-filtering bridge */
+	u16			pvid[CA_NI_LAN_PORT_COUNT];
+	struct {
+		u16		vid;
+		u8		member_mask;	/* BIT(port) for LAN ports 0..4 */
+		u8		untag_mask;	/* BIT(port) for untagged LAN ports */
+		bool		active;
+	} vlans[CA_NI_L2FE_VLAN_FIB_MAX];
+	spinlock_t		mdb_lock;
+	struct {
+		u8		mac[ETH_ALEN];
+		u8		port_mask;	/* BIT(port) for 0..CA_NI_DSA_NUM_PORTS-1 */
+		bool		active;
+	} mdb[CA_NI_MC_DSA_GROUPS];
+	u8			mdb_count;
+	struct {
+		u8		src_port;
+		u8		to_port;
+		bool		ingress;
+		bool		active;
+	} mirror[CA_NI_MIRE_SESSIONS];
 	struct phylink_pcs	sgmii_pcs;	/* port 4 2500BASE-X PCS */
 #endif
 };
@@ -503,6 +547,10 @@ void cortina_ni_cpu_fwd_show(struct seq_file *m, struct cortina_ni *ni);
 int cortina_ni_qm_voq_admit(unsigned int qm_voq_idx);
 int cortina_ni_shaper_set(void __iomem *base, bool l3, u32 port,
 			  u64 rate_bytes_ps);
+int cortina_ni_policer_set(void __iomem *base, u32 port, u64 rate_bytes_ps,
+			   u64 peak_bytes_ps, u32 burst);
+int cortina_ni_wred_set(void __iomem *base, bool l3, u32 port, u32 profile_id,
+			u32 min_bytes, u32 max_bytes, u32 prob);
 netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 				   struct net_device *ndev, u16 voq);
 
@@ -523,8 +571,18 @@ int cortina_ni_rx_probe(struct cortina_ni *ni);
  */
 int cortina_ni_l2fe_fdb_add_idx(void __iomem *base, const u8 *mac, u32 ldpid);
 int cortina_ni_l2fe_fdb_replace(void __iomem *base, const u8 *mac, u32 ldpid);
+int cortina_ni_l2fe_fdb_mc_replace(void __iomem *base, const u8 *mac, u16 mcgid);
+void cortina_ni_mc_fib_set(struct cortina_ni *ni, unsigned int fib_idx,
+			   u32 ldpid);
+void cortina_ni_mce_set(struct cortina_ni *ni, u16 mcgid, u64 mc_vec);
 void cortina_ni_l2fe_mmshp_set(struct cortina_ni *ni, unsigned int lspid);
 void cortina_ni_l2fe_mmshp_set_locked(struct cortina_ni *ni, unsigned int lspid);
+void cortina_ni_vlan_fib_set(struct cortina_ni *ni, u8 fib_idx,
+			     u16 mem_bm, u16 untag_bm);
+void cortina_ni_vlan_idx_set(struct cortina_ni *ni, u16 vid, u8 fib_idx,
+			     bool valid);
+void cortina_ni_l2fe_port_vlan_apply_locked(struct cortina_ni *ni,
+					    unsigned int port);
 int cortina_ni_l2fe_fdb_del(void __iomem *base, const u8 *mac);
 int cortina_ni_l2fe_fdb_scan(void __iomem *base, u32 *idx, u8 *mac, u16 *vid,
 			     u32 *act);
@@ -568,11 +626,13 @@ void cortina_ppe_debugfs_init(struct cortina_ppe *ppe, struct dentry *dir);
 /* new router (LAN) MAC: store it, then re-add the router MACs to the CAM */
 void cortina_ppe_router_mac_set(struct cortina_ppe *ppe, const u8 *mac);
 int cortina_ppe_intf_add(struct cortina_ppe *ppe, const u8 *lan_mac);
-/* classifier rows and field CAMs of the stock firmware (RX classifier init) */
+/* fixed classifier rows and field CAMs (RX classifier init) */
 int cortina_ppe_cls_stock_load(void __iomem *base);
 int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
 				const u8 *addr, unsigned int ldpid);
 void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb);
+void cortina_ppe_mcast_mdb_update(struct cortina_ppe *ppe, const u8 *mac,
+				  u8 port_mask);
 /**
  * cortina_ppe_active() - whether the flow engine is up
  *
@@ -640,6 +700,11 @@ static inline void cortina_ppe_bridge_learn(struct cortina_ppe *ppe,
 {
 }
 
+static inline void cortina_ppe_mcast_mdb_update(struct cortina_ppe *ppe,
+						const u8 *mac, u8 port_mask)
+{
+}
+
 static inline bool cortina_ppe_active(void)
 {
 	return false;
@@ -663,6 +728,8 @@ int cortina_ni_rx_pool_push(struct cortina_ni *ni, u32 eqid, u32 pa);
  */
 #if IS_ENABLED(CONFIG_CORTINA_NI_WIFI)
 void cortina_ni_wifi_init(struct cortina_ni *ni);
+void cortina_ni_wifi_pre_dma_reset(struct cortina_ni *ni);
+void cortina_ni_wifi_post_dma_reset(struct cortina_ni *ni);
 void cortina_ni_wifi_rx(struct cortina_ni *ni, struct napi_struct *napi,
 			struct sk_buff *skb, u32 meta);
 
@@ -681,6 +748,14 @@ static inline bool cortina_ni_wifi_frame(u32 hdra_lo, u32 meta)
 }
 #else
 static inline void cortina_ni_wifi_init(struct cortina_ni *ni)
+{
+}
+
+static inline void cortina_ni_wifi_pre_dma_reset(struct cortina_ni *ni)
+{
+}
+
+static inline void cortina_ni_wifi_post_dma_reset(struct cortina_ni *ni)
 {
 }
 

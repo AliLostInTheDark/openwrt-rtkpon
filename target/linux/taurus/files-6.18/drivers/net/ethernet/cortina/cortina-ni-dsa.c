@@ -29,6 +29,7 @@
 #include <linux/phy.h>
 #include <linux/phylink.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <net/dsa.h>
 #include <net/pkt_cls.h>
 
@@ -44,10 +45,27 @@ cortina_dsa_get_tag_protocol(struct dsa_switch *ds, int port,
 
 static int cortina_dsa_setup(struct dsa_switch *ds)
 {
-	/*
-	 * Nothing to program: the NI probe already set up the GPHYs, MACs, ARB
-	 * map and the ingress-to-CPU classifier.
-	 */
+	struct cortina_ni *ni = ds->priv;
+	unsigned int port, i;
+
+	/* Deassert NI-MCE RAM reset (clear only, never pulse) before MCE writes. */
+	if (ni->glb)
+		regmap_clear_bits(ni->glb, CA_NI_GLB_BLOCK_RESET_EXT,
+				  CA_NI_GLB_BLOCK_RESET_EXT_MCE);
+
+	mutex_lock(&ni->l2_lock);
+	for (port = 0; port < CA_NI_DSA_USER_PORTS; port++)
+		cortina_ni_mc_fib_set(ni, port, port);
+	cortina_ni_mc_fib_set(ni, CA_NI_DSA_CPU_PORT, CA_NI_RX_CPU_LDPID);
+	for (i = 0; i < CA_NI_MC_DSA_GROUPS; i++)
+		cortina_ni_mce_set(ni, CA_NI_MC_DSA_BASE + i, 0);
+	for (i = 0; i < CA_NI_L2FE_VLAN_FIB_MAX; i++)
+		cortina_ni_vlan_fib_set(ni, i, 0, 0);
+	for (i = 0; i < VLAN_N_VID; i++)
+		cortina_ni_vlan_idx_set(ni, i, 0, false);
+	for (i = 0; i < CA_NI_MIRE_SESSIONS; i++)
+		writel(0, ni->win[CA_NI_WIN_NI] + CA_NI_L2FE_MIRE_RULE(i));
+	mutex_unlock(&ni->l2_lock);
 	return 0;
 }
 
@@ -57,7 +75,7 @@ static void cortina_ni_rmw(void __iomem *reg, u32 clr, u32 set)
 }
 
 /*
- * Port 4 SerDes lane setup, taken from the vendor aal_sds_mode_set: the 2.5G
+ * Port 4 SerDes lane setup: the 2.5G
  * lane block sits at +0x1400.  The PHY rate-matches the slower copper speeds
  * with pause frames, so the lane always runs at 2.5G.
  */
@@ -232,11 +250,9 @@ static int cortina_dsa_port_max_mtu(struct dsa_switch *ds, int port)
 /*
  * Hardware forwarding between LAN ports follows the software bridge: a port
  * forwards only to the other ports of its bridge, and only while both are in
- * the forwarding state.  Everything else (standalone ports, other bridges,
- * blocked ports, lookup misses) reaches the CPU and is bridged in software.
- * The L2 engine's VLAN tables are not documented, so the ports of a
- * VLAN-filtering bridge also go through the CPU, where the bridge applies
- * the VLANs.
+ * the forwarding state and agree on VLAN-filtering mode.  Everything else
+ * (standalone ports, other bridges, blocked ports, lookup misses) reaches the
+ * CPU and is bridged in software.
  */
 static void cortina_dsa_update_fwd(struct dsa_switch *ds)
 {
@@ -247,13 +263,13 @@ static void cortina_dsa_update_fwd(struct dsa_switch *ds)
 	dsa_switch_for_each_user_port(dp, ds) {
 		u8 mask = 0;
 
-		if (dp->bridge && (ni->stp_fwd & BIT(dp->index)) &&
-		    !(ni->vlan_aware & BIT(dp->index)))
+		if (dp->bridge && (ni->stp_fwd & BIT(dp->index)))
 			dsa_switch_for_each_user_port(other, ds)
 				if (other != dp &&
 				    dsa_port_bridge_same(dp, other) &&
 				    (ni->stp_fwd & BIT(other->index)) &&
-				    !(ni->vlan_aware & BIT(other->index)))
+				    !!(ni->vlan_aware & BIT(dp->index)) ==
+				    !!(ni->vlan_aware & BIT(other->index)))
 					mask |= BIT(other->index);
 		ni->lan_fwd[dp->index] = mask;
 		cortina_ni_l2fe_mmshp_set_locked(ni, dp->index);
@@ -294,33 +310,123 @@ static int cortina_dsa_port_vlan_filtering(struct dsa_switch *ds, int port,
 {
 	struct cortina_ni *ni = ds->priv;
 
+	mutex_lock(&ni->l2_lock);
 	if (vlan_filtering)
 		ni->vlan_aware |= BIT(port);
 	else
 		ni->vlan_aware &= ~BIT(port);
+	cortina_ni_l2fe_port_vlan_apply_locked(ni, port);
+	mutex_unlock(&ni->l2_lock);
+
 	cortina_dsa_update_fwd(ds);
 	return 0;
 }
 
-/* The bridge keeps the VLAN table; frames keep their tags through the CPU. */
+static int cortina_dsa_vlan_find(struct cortina_ni *ni, u16 vid, int *free)
+{
+	int i;
+
+	*free = -1;
+	for (i = 0; i < CA_NI_L2FE_VLAN_FIB_MAX; i++) {
+		if (!ni->vlans[i].active) {
+			if (*free < 0)
+				*free = i;
+			continue;
+		}
+		if (ni->vlans[i].vid == vid)
+			return i;
+	}
+	return -1;
+}
+
 static int cortina_dsa_port_vlan_add(struct dsa_switch *ds, int port,
 				     const struct switchdev_obj_port_vlan *vlan,
 				     struct netlink_ext_ack *extack)
 {
+	struct cortina_ni *ni = ds->priv;
+	int slot, free_slot;
+
+	if (port >= CA_NI_DSA_USER_PORTS)
+		return 0;
+	if (!vlan->vid || vlan->vid >= VLAN_N_VID)
+		return -EINVAL;
+
+	mutex_lock(&ni->l2_lock);
+	slot = cortina_dsa_vlan_find(ni, vlan->vid, &free_slot);
+	if (slot < 0) {
+		if (free_slot < 0) {
+			mutex_unlock(&ni->l2_lock);
+			return -ENOSPC;
+		}
+		slot = free_slot;
+		ni->vlans[slot].active = true;
+		ni->vlans[slot].vid = vlan->vid;
+		ni->vlans[slot].member_mask = 0;
+		ni->vlans[slot].untag_mask = 0;
+	}
+
+	ni->vlans[slot].member_mask |= BIT(port);
+	if (vlan->flags & BRIDGE_VLAN_INFO_UNTAGGED)
+		ni->vlans[slot].untag_mask |= BIT(port);
+	else
+		ni->vlans[slot].untag_mask &= ~BIT(port);
+
+	if (vlan->flags & BRIDGE_VLAN_INFO_PVID)
+		ni->pvid[port] = vlan->vid;
+	else if (ni->pvid[port] == vlan->vid)
+		ni->pvid[port] = 0;
+
+	cortina_ni_vlan_fib_set(ni, slot,
+				ni->vlans[slot].member_mask |
+				CA_NI_L2FE_VLAN_CPU_MEM_BM,
+				ni->vlans[slot].untag_mask);
+	cortina_ni_vlan_idx_set(ni, vlan->vid, slot, true);
+	cortina_ni_l2fe_port_vlan_apply_locked(ni, port);
+	mutex_unlock(&ni->l2_lock);
 	return 0;
 }
 
 static int cortina_dsa_port_vlan_del(struct dsa_switch *ds, int port,
 				     const struct switchdev_obj_port_vlan *vlan)
 {
+	struct cortina_ni *ni = ds->priv;
+	int slot, free_slot;
+
+	if (port >= CA_NI_DSA_USER_PORTS)
+		return 0;
+
+	mutex_lock(&ni->l2_lock);
+	slot = cortina_dsa_vlan_find(ni, vlan->vid, &free_slot);
+	if (slot < 0) {
+		mutex_unlock(&ni->l2_lock);
+		return 0;
+	}
+
+	ni->vlans[slot].member_mask &= ~BIT(port);
+	ni->vlans[slot].untag_mask &= ~BIT(port);
+	if (ni->pvid[port] == vlan->vid) {
+		ni->pvid[port] = 0;
+		cortina_ni_l2fe_port_vlan_apply_locked(ni, port);
+	}
+
+	if (!ni->vlans[slot].member_mask) {
+		cortina_ni_vlan_idx_set(ni, vlan->vid, 0, false);
+		cortina_ni_vlan_fib_set(ni, slot, 0, 0);
+		ni->vlans[slot].active = false;
+	} else {
+		cortina_ni_vlan_fib_set(ni, slot,
+					ni->vlans[slot].member_mask |
+					CA_NI_L2FE_VLAN_CPU_MEM_BM,
+					ni->vlans[slot].untag_mask);
+	}
+	mutex_unlock(&ni->l2_lock);
 	return 0;
 }
 
 /*
- * Static entries of a plain bridge (VLAN 0) are programmed, replacing what
- * the port learned. Entries on the CPU port are not needed (lookup misses and
- * the own MAC already reach the CPU), and entries with a VLAN belong to a
- * VLAN-filtering bridge, which the CPU switches.
+ * Static entries on user ports are programmed in SVL mode (L2FE FDB uses
+ * key_vid = 0 so entries remain shared with L3FE/PPE/Wi-Fi). Entries on the
+ * CPU port are not needed (lookup misses and the own MAC already reach CPU).
  */
 static int cortina_dsa_port_fdb_add(struct dsa_switch *ds, int port,
 				    const unsigned char *addr, u16 vid,
@@ -329,7 +435,9 @@ static int cortina_dsa_port_fdb_add(struct dsa_switch *ds, int port,
 	struct cortina_ni *ni = ds->priv;
 	int ret;
 
-	if (dsa_is_cpu_port(ds, port) || vid)
+	if (dsa_is_cpu_port(ds, port))
+		return 0;
+	if (vid && !(ni->vlan_aware & BIT(port)))
 		return 0;
 
 	mutex_lock(&ni->l2_lock);
@@ -347,7 +455,9 @@ static int cortina_dsa_port_fdb_del(struct dsa_switch *ds, int port,
 	u32 lpid = 0;
 	int ret = 0;
 
-	if (dsa_is_cpu_port(ds, port) || vid)
+	if (dsa_is_cpu_port(ds, port))
+		return 0;
+	if (vid && !(ni->vlan_aware & BIT(port)))
 		return 0;
 
 	mutex_lock(&ni->l2_lock);
@@ -355,6 +465,121 @@ static int cortina_dsa_port_fdb_del(struct dsa_switch *ds, int port,
 	    lpid == port)
 		ret = cortina_ni_l2fe_fdb_del(base, addr);
 	mutex_unlock(&ni->l2_lock);
+	return ret;
+}
+
+static int cortina_dsa_mdb_find(struct cortina_ni *ni, const u8 *mac, int *free)
+{
+	int i;
+
+	*free = -1;
+	for (i = 0; i < CA_NI_MC_DSA_GROUPS; i++) {
+		if (!ni->mdb[i].active) {
+			if (*free < 0)
+				*free = i;
+			continue;
+		}
+		if (ether_addr_equal(ni->mdb[i].mac, mac))
+			return i;
+	}
+	return -1;
+}
+
+static int cortina_dsa_port_mdb_add(struct dsa_switch *ds, int port,
+				    const struct switchdev_obj_port_mdb *mdb,
+				    struct dsa_db db)
+{
+	struct cortina_ni *ni = ds->priv;
+	u8 mask, old_mask;
+	u16 mcgid;
+	int slot, free_slot, ret = 0;
+	bool was_active;
+
+	if (port >= CA_NI_DSA_NUM_PORTS || mdb->vid ||
+	    !is_multicast_ether_addr(mdb->addr))
+		return 0;
+
+	mutex_lock(&ni->l2_lock);
+	slot = cortina_dsa_mdb_find(ni, mdb->addr, &free_slot);
+	if (slot < 0) {
+		if (free_slot < 0) {
+			mutex_unlock(&ni->l2_lock);
+			return -ENOSPC;
+		}
+		slot = free_slot;
+		was_active = false;
+		old_mask = 0;
+	} else {
+		was_active = true;
+		old_mask = ni->mdb[slot].port_mask;
+	}
+
+	mask = old_mask | BIT(port);
+	mcgid = CA_NI_MC_DSA_BASE + slot;
+
+	cortina_ni_mce_set(ni, mcgid, mask);
+	ret = cortina_ni_l2fe_fdb_mc_replace(ni->win[CA_NI_WIN_NI], mdb->addr,
+					     mcgid);
+	if (ret) {
+		if (!was_active)
+			cortina_ni_mce_set(ni, mcgid, 0);
+		mutex_unlock(&ni->l2_lock);
+		return ret;
+	}
+
+	spin_lock(&ni->mdb_lock);
+	if (!was_active) {
+		ether_addr_copy(ni->mdb[slot].mac, mdb->addr);
+		ni->mdb[slot].active = true;
+		ni->mdb_count++;
+	}
+	ni->mdb[slot].port_mask = mask;
+	spin_unlock(&ni->mdb_lock);
+
+	mutex_unlock(&ni->l2_lock);
+	cortina_ppe_mcast_mdb_update(ni->ppe, mdb->addr, mask);
+	return 0;
+}
+
+static int cortina_dsa_port_mdb_del(struct dsa_switch *ds, int port,
+				    const struct switchdev_obj_port_mdb *mdb,
+				    struct dsa_db db)
+{
+	struct cortina_ni *ni = ds->priv;
+	void __iomem *base = ni->win[CA_NI_WIN_NI];
+	u8 mask;
+	u16 mcgid;
+	int slot, free_slot, ret = 0;
+
+	if (port >= CA_NI_DSA_NUM_PORTS || mdb->vid)
+		return 0;
+
+	mutex_lock(&ni->l2_lock);
+	slot = cortina_dsa_mdb_find(ni, mdb->addr, &free_slot);
+	if (slot < 0) {
+		mutex_unlock(&ni->l2_lock);
+		return 0;
+	}
+
+	mask = ni->mdb[slot].port_mask & ~BIT(port);
+	mcgid = CA_NI_MC_DSA_BASE + slot;
+
+	if (!mask) {
+		ret = cortina_ni_l2fe_fdb_del(base, mdb->addr);
+		cortina_ni_mce_set(ni, mcgid, 0);
+		spin_lock(&ni->mdb_lock);
+		ni->mdb[slot].port_mask = 0;
+		ni->mdb[slot].active = false;
+		ni->mdb_count--;
+		spin_unlock(&ni->mdb_lock);
+	} else {
+		cortina_ni_mce_set(ni, mcgid, mask);
+		spin_lock(&ni->mdb_lock);
+		ni->mdb[slot].port_mask = mask;
+		spin_unlock(&ni->mdb_lock);
+	}
+	mutex_unlock(&ni->l2_lock);
+	cortina_ppe_mcast_mdb_update(ni->ppe, mdb->addr, mask);
 	return ret;
 }
 
@@ -433,6 +658,87 @@ static int cortina_dsa_port_fdb_dump(struct dsa_switch *ds, int port,
 	return ret;
 }
 
+/*
+ * ETS band b uses VOQ bands - 1 - b, so band 0 is the highest VOQ. Strict
+ * bands come first in ETS and land on the top VOQs, as the scheduler
+ * requires; unused VOQs above the bands stay strict and empty. CPU frames
+ * follow the priomap, and PPE-routed flows with FLOW_ACTION_PRIORITY set CoS
+ * in the action entry; default switched/routed frames use VOQ 0, the lowest
+ * band. NULL restores 8 strict VOQs and cos 0.
+ */
+static int cortina_dsa_ets_set(struct cortina_ni *ni, int port,
+			       const struct tc_ets_qopt_offload_replace_params *p)
+{
+	void __iomem *base = ni->win[CA_NI_WIN_NI];
+	unsigned int band, prio, max_q = 0;
+	u32 w[CA_NI_L2TM_VOQS / 4] = {};
+
+	if (port >= CA_NI_DSA_USER_PORTS)
+		return -EOPNOTSUPP;
+	if (p) {
+		if (p->bands > CA_NI_L2TM_VOQS)
+			return -EOPNOTSUPP;
+		for (band = 0; band < p->bands; band++)
+			max_q = max(max_q, p->quanta[band]);
+		for (band = 0; band < p->bands; band++) {
+			unsigned int voq = p->bands - 1 - band;
+			u64 wt;
+
+			if (!p->quanta[band])
+				continue;
+			wt = DIV_ROUND_UP_ULL((u64)p->quanta[band] *
+					      CA_NI_L2TM_ES_WEIGHT_MAX, max_q);
+			w[voq / 4] |= wt << CA_NI_L2TM_ES_WEIGHT_SHIFT(voq);
+		}
+	}
+
+	writel(w[0], base + CA_NI_L2TM_ES_WEIGHT(port, 0));
+	writel(w[1], base + CA_NI_L2TM_ES_WEIGHT(port, 4));
+	for (prio = 0; prio <= TC_PRIO_MAX; prio++)
+		WRITE_ONCE(ni->tx->prio_cos[port][prio],
+			   p ? p->bands - 1 - p->priomap[prio] : 0);
+	return 0;
+}
+
+static int cortina_dsa_port_setup_ets(struct cortina_ni *ni, int port,
+				      struct tc_ets_qopt_offload *qopt)
+{
+	if (qopt->parent != TC_H_ROOT)
+		return -EOPNOTSUPP;
+
+	switch (qopt->command) {
+	case TC_ETS_REPLACE:
+		return cortina_dsa_ets_set(ni, port, &qopt->replace_params);
+	case TC_ETS_DESTROY:
+		return cortina_dsa_ets_set(ni, port, NULL);
+	default:
+		return -EOPNOTSUPP;
+	}
+}
+
+static int cortina_dsa_port_setup_red(struct cortina_ni *ni, int port,
+				      struct tc_red_qopt_offload *qopt)
+{
+	const struct tc_red_qopt_offload_params *p = &qopt->set;
+
+	if (port >= CA_NI_DSA_USER_PORTS || qopt->parent != TC_H_ROOT)
+		return -EOPNOTSUPP;
+
+	switch (qopt->command) {
+	case TC_RED_REPLACE:
+		if (p->is_ecn || p->is_nodrop)
+			return -EOPNOTSUPP;
+		return cortina_ni_wred_set(ni->win[CA_NI_WIN_NI], false, port,
+					   1 + port, p->min, p->max,
+					   p->probability);
+	case TC_RED_DESTROY:
+		return cortina_ni_wred_set(ni->win[CA_NI_WIN_NI], false, port,
+					   0, 0, 0, 0);
+	default:
+		return -EOPNOTSUPP;
+	}
+}
+
 /* A root TBF caps everything the port sends: switched, PPE-routed, CPU */
 static int cortina_dsa_port_setup_tc(struct dsa_switch *ds, int port,
 				     enum tc_setup_type type, void *type_data)
@@ -441,6 +747,10 @@ static int cortina_dsa_port_setup_tc(struct dsa_switch *ds, int port,
 	struct cortina_ni *ni = ds->priv;
 	u64 rate = 0;
 
+	if (type == TC_SETUP_QDISC_ETS)
+		return cortina_dsa_port_setup_ets(ni, port, type_data);
+	if (type == TC_SETUP_QDISC_RED)
+		return cortina_dsa_port_setup_red(ni, port, type_data);
 	if (type != TC_SETUP_QDISC_TBF || qopt->parent != TC_H_ROOT)
 		return -EOPNOTSUPP;
 
@@ -454,6 +764,108 @@ static int cortina_dsa_port_setup_tc(struct dsa_switch *ds, int port,
 	default:
 		return -EOPNOTSUPP;
 	}
+}
+
+static int cortina_dsa_port_policer_add(struct dsa_switch *ds, int port,
+					const struct flow_action_police *pol,
+					struct netlink_ext_ack *extack)
+{
+	struct cortina_ni *ni = ds->priv;
+
+	if (port >= CA_NI_DSA_USER_PORTS)
+		return -EOPNOTSUPP;
+	if (pol->rate_pkt_ps) {
+		NL_SET_ERR_MSG_MOD(extack, "Packet-rate policing not supported");
+		return -EOPNOTSUPP;
+	}
+	return cortina_ni_policer_set(ni->win[CA_NI_WIN_NI], port,
+				      pol->rate_bytes_ps,
+				      pol->peakrate_bytes_ps, pol->burst);
+}
+
+static void cortina_dsa_port_policer_del(struct dsa_switch *ds, int port)
+{
+	struct cortina_ni *ni = ds->priv;
+
+	if (port < CA_NI_DSA_USER_PORTS)
+		cortina_ni_policer_set(ni->win[CA_NI_WIN_NI], port, 0, 0, 0);
+}
+
+static int cortina_dsa_port_mirror_add(struct dsa_switch *ds, int port,
+				       struct dsa_mall_mirror_tc_entry *mirror,
+				       bool ingress,
+				       struct netlink_ext_ack *extack)
+{
+	struct cortina_ni *ni = ds->priv;
+	void __iomem *base = ni->win[CA_NI_WIN_NI];
+	u32 rule;
+	int i, free_slot = -1;
+
+	if (port >= CA_NI_DSA_USER_PORTS ||
+	    mirror->to_local_port >= CA_NI_DSA_USER_PORTS)
+		return -EOPNOTSUPP;
+	if (port == mirror->to_local_port)
+		return -EINVAL;
+
+	mutex_lock(&ni->l2_lock);
+	for (i = 0; i < CA_NI_MIRE_SESSIONS; i++) {
+		if (!ni->mirror[i].active) {
+			if (free_slot < 0)
+				free_slot = i;
+			continue;
+		}
+		if (ni->mirror[i].src_port == port &&
+		    ni->mirror[i].ingress == ingress) {
+			mutex_unlock(&ni->l2_lock);
+			return -EEXIST;
+		}
+	}
+	if (free_slot < 0) {
+		mutex_unlock(&ni->l2_lock);
+		NL_SET_ERR_MSG_MOD(extack, "no free mirror session");
+		return -ENOSPC;
+	}
+
+	rule = FIELD_PREP(CA_NI_L2FE_MIRE_RULE_MODE,
+			  ingress ? CA_NI_MIRE_MODE_INGRESS :
+				    CA_NI_MIRE_MODE_EGRESS) |
+	       (ingress ? FIELD_PREP(CA_NI_L2FE_MIRE_RULE_LSPID, port) :
+			  FIELD_PREP(CA_NI_L2FE_MIRE_RULE_LDPID, port));
+
+	writel(FIELD_PREP(CA_NI_L2FE_MIRE_ACT0_LDPID, mirror->to_local_port),
+	       base + CA_NI_L2FE_MIRE_ACT0(free_slot));
+	writel(ingress ? CA_NI_L2FE_MIRE_ACT1_RX_MIRROR : 0,
+	       base + CA_NI_L2FE_MIRE_ACT1(free_slot));
+	writel(rule, base + CA_NI_L2FE_MIRE_RULE(free_slot));
+
+	ni->mirror[free_slot].src_port = port;
+	ni->mirror[free_slot].to_port = mirror->to_local_port;
+	ni->mirror[free_slot].ingress = ingress;
+	ni->mirror[free_slot].active = true;
+	mutex_unlock(&ni->l2_lock);
+	return 0;
+}
+
+static void cortina_dsa_port_mirror_del(struct dsa_switch *ds, int port,
+					struct dsa_mall_mirror_tc_entry *mirror)
+{
+	struct cortina_ni *ni = ds->priv;
+	void __iomem *base = ni->win[CA_NI_WIN_NI];
+	int i;
+
+	mutex_lock(&ni->l2_lock);
+	for (i = 0; i < CA_NI_MIRE_SESSIONS; i++) {
+		if (!ni->mirror[i].active)
+			continue;
+		if (ni->mirror[i].src_port == port &&
+		    ni->mirror[i].to_port == mirror->to_local_port &&
+		    ni->mirror[i].ingress == mirror->ingress) {
+			writel(0, base + CA_NI_L2FE_MIRE_RULE(i));
+			ni->mirror[i].active = false;
+			break;
+		}
+	}
+	mutex_unlock(&ni->l2_lock);
 }
 
 static const struct dsa_switch_ops cortina_dsa_switch_ops = {
@@ -474,9 +886,15 @@ static const struct dsa_switch_ops cortina_dsa_switch_ops = {
 	.port_vlan_del		= cortina_dsa_port_vlan_del,
 	.port_fdb_add		= cortina_dsa_port_fdb_add,
 	.port_fdb_del		= cortina_dsa_port_fdb_del,
+	.port_mdb_add		= cortina_dsa_port_mdb_add,
+	.port_mdb_del		= cortina_dsa_port_mdb_del,
 	.port_fast_age		= cortina_dsa_port_fast_age,
 	.port_fdb_dump		= cortina_dsa_port_fdb_dump,
 	.port_setup_tc		= cortina_dsa_port_setup_tc,
+	.port_policer_add	= cortina_dsa_port_policer_add,
+	.port_policer_del	= cortina_dsa_port_policer_del,
+	.port_mirror_add	= cortina_dsa_port_mirror_add,
+	.port_mirror_del	= cortina_dsa_port_mirror_del,
 };
 
 /*
@@ -530,7 +948,7 @@ static void cortina_dsa_mac_link_up(struct phylink_config *config,
 
 	/*
 	 * MAC autosync follows the PHY in hardware; mirror speed and duplex
-	 * into the port config like the vendor driver does.
+	 * into the port config.
 	 */
 	if (speed == SPEED_10)
 		set |= CA_NI_PORT_GLB_SPEED_10M;
@@ -574,8 +992,7 @@ static const struct phylink_mac_ops cortina_dsa_phylink_mac_ops = {
 };
 
 /*
- * What the vendor "realtek,taurus-phy" driver does when ca-ne powers on its
- * sgmii-phy (PHY 7): SerDes analog control, SGMII mode and 2.5G PCS defaults.
+ * Power on the sgmii-phy (PHY 7): SerDes analog control, SGMII mode and 2.5G PCS defaults.
  */
 static void cortina_ni_sgmii_power_on(struct cortina_ni *ni)
 {

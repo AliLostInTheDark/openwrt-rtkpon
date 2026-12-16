@@ -1,15 +1,22 @@
+From 9865408a908f46bab70fa8de7ee8231c18613a20 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] net: ethernet: cortina: add the Realtek RTL9607DQ network engine
+Date: Wed, 16 Dec 2026 19:45:20 +0530
+Subject: [PATCH] net: ethernet: cortina: add the Realtek RTL9607DQ network
+ engine
 
 Add the Kconfig entries and Makefile lines of the network engine and
 GPON MAC drivers of the Realtek RTL9607DQ (Cortina Access) SoC.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/drivers/net/ethernet/cortina/Kconfig
-===================================================================
---- linux-6.18.60.orig/drivers/net/ethernet/cortina/Kconfig
-+++ linux-6.18.60/drivers/net/ethernet/cortina/Kconfig
+ drivers/net/ethernet/cortina/Kconfig  | 51 +++++++++++++++++++++++++++
+ drivers/net/ethernet/cortina/Makefile | 12 +++++++
+ 2 files changed, 63 insertions(+)
+
+diff --git a/drivers/net/ethernet/cortina/Kconfig b/drivers/net/ethernet/cortina/Kconfig
+index aaf9e29..384a63c 100644
+--- a/drivers/net/ethernet/cortina/Kconfig
++++ b/drivers/net/ethernet/cortina/Kconfig
 @@ -20,4 +20,55 @@ config GEMINI_ETHERNET
  	help
  	  This driver supports StorLink SL351x (Gemini) dual Gigabit Ethernet.
@@ -66,10 +73,10 @@ Index: linux-6.18.60/drivers/net/ethernet/cortina/Kconfig
 +	  selectable at runtime through the xPON subsystem.
 +
  endif # NET_VENDOR_CORTINA
-Index: linux-6.18.60/drivers/net/ethernet/cortina/Makefile
-===================================================================
---- linux-6.18.60.orig/drivers/net/ethernet/cortina/Makefile
-+++ linux-6.18.60/drivers/net/ethernet/cortina/Makefile
+diff --git a/drivers/net/ethernet/cortina/Makefile b/drivers/net/ethernet/cortina/Makefile
+index 4e86d39..1115678 100644
+--- a/drivers/net/ethernet/cortina/Makefile
++++ b/drivers/net/ethernet/cortina/Makefile
 @@ -2,3 +2,15 @@
  # Makefile for the Cortina Gemini network device drivers.
  
@@ -86,3 +93,6 @@ Index: linux-6.18.60/drivers/net/ethernet/cortina/Makefile
 +cortina_gpon-$(CONFIG_CORTINA_EPON) += cortina-epon.o
 +
 +ccflags-$(CONFIG_CORTINA_GPON) += -I$(srctree)/drivers/net/gpon
+-- 
+2.43.0
+

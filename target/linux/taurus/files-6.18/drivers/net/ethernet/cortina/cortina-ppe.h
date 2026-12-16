@@ -8,8 +8,12 @@
 #define _CORTINA_PPE_H
 
 #include <linux/atomic.h>
+#include <linux/bitmap.h>
 #include <linux/etherdevice.h>
 #include <linux/in6.h>
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+#include <linux/mroute_base.h>
+#endif
 #include <linux/mutex.h>
 #include <linux/notifier.h>
 #include <linux/rhashtable.h>
@@ -44,6 +48,7 @@ struct cortina_ppe_tuple {
 
 	/* a bridged host pair: both MACs and IPv4 addresses, no ports */
 	bool	bridge;
+	bool	mcast;
 	u8	dmac[ETH_ALEN];
 	u8	smac[ETH_ALEN];
 };
@@ -75,10 +80,36 @@ struct cortina_ppe_flow {
 };
 
 #define PPE_BRIDGE_PENDING		16
+#define PPE_MCAST_EVT_QUEUE		64
 
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+struct cortina_ppe_mcast {
+	struct list_head	list;
+	u32			origin;
+	u32			group;
+	u8			grp_mac[ETH_ALEN];
+	u16			parent;
+	u16			wan_vid;
+	u8			ttls[MAXVIFS];
+	int			mce_slot;
+	struct cortina_ppe_flow	*flow;
+};
+
+struct cortina_ppe_mcast_evt {
+	unsigned long		type;
+	u32			origin;
+	u32			group;
+	u16			vif;
+	int			ifindex;
+	u8			ttls[MAXVIFS];
+};
+#endif
+
+struct cortina_ni;
 
 struct cortina_ppe {
 	struct device		*dev;
+	struct cortina_ni	*ni;
 	void __iomem		*base;
 	spinlock_t		reg_lock;	/* indirect register access */
 	struct mutex		flow_lock;	/* flows, sessions, the sweep */
@@ -108,6 +139,18 @@ struct cortina_ppe {
 	struct delayed_work	sweep_work;
 	struct notifier_block	ppp_nb;
 
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+	struct notifier_block	fib_nb;
+	struct list_head	mcast_routes;
+	DECLARE_BITMAP(mcast_mce_used, CA_NI_MC_L3_GROUPS);
+	int			mcast_vifs[MAXVIFS];
+	spinlock_t		mcast_evt_lock;
+	struct cortina_ppe_mcast_evt mcast_evts[PPE_MCAST_EVT_QUEUE];
+	unsigned int		mcast_evt_head;
+	unsigned int		mcast_evt_tail;
+	struct work_struct	mcast_work;
+#endif
+
 	u8			router_mac[ETH_ALEN];
 	bool			router_mac_valid;
 	u8			wan_mac[ETH_ALEN];	/* from the last US flow */
@@ -119,10 +162,15 @@ struct cortina_ppe {
 	u8			data_tcont;
 	u16			pppoe_session;	/* 0 = IPoE */
 
-	/* GPON upstream shaper (root TBF on the WAN netdev), under flow_lock */
-	struct net_device	*ni_dev;	/* the NI conduit: no TBF there */
+	/* GPON upstream shaper & WRED (root TBF/RED on the WAN netdev), under flow_lock */
+	struct net_device	*ni_dev;	/* the NI conduit: no TBF/RED there */
 	u64			wan_rate;	/* bytes/s, 0 = off */
 	u32			wan_shp_port;	/* L3 TE port programmed, 0 = none */
+	bool			wan_wred_en;
+	u32			wan_wred_min;
+	u32			wan_wred_max;
+	u32			wan_wred_prob;
+	u32			wan_wred_port;	/* L3 TE port programmed, 0 = none */
 
 	struct {
 		atomic_t installed;

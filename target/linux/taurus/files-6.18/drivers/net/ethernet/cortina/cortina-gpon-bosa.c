@@ -8,8 +8,8 @@
  *
  * The BOSA sits on the SoC per_i2c bus 0 at slave 0x51.  Out of power-on reset
  * the bias/modulation/APD tables are empty and TX is gated.  This file runs
- * the vendor rtkbosa tool's GN25L95 register sequence from the same 1 KB
- * per-unit calibration image, read from the board's "calibration" nvmem cell.
+ * the GN25L95 register sequence from a 1 KB per-unit calibration image,
+ * read from the board's "calibration" nvmem cell.
  *
  * Registers 0x00-0x7F are un-paged, 0x80-0xFF are selected by the table
  * register 0x7F.  The laser gate at the end of the sequence is TX_CTL (0x6E)
@@ -171,8 +171,7 @@ static int bosa_unlock(struct device *dev, const u8 *cal)
 }
 
 /*
- * Program the GN25L95 from the per-unit calibration image, in the vendor tool's
- * order. Runs once per boot. Process context only (the I2C master sleeps).
+ * Program the GN25L95 from the per-unit calibration image. Runs once per boot. Process context only (the I2C master sleeps).
  */
 int cg_bosa_init(struct device *dev, const u8 *cal)
 {

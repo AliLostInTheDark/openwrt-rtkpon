@@ -48,11 +48,11 @@ static const struct cortina_ni_wifi_cfg {
 	u16 bid_base;
 	u16 bufs;
 } cortina_ni_wifi_cfgs[CA_NI_WIFI_RADIOS] = {
-	{ .eq = 3,  .eq_prof = 2, .voq_prof = 1, .bid_base = 4596, .bufs = 2496 },
+	{ .eq = 3,  .eq_prof = 2, .voq_prof = 1, .bid_base = 4096, .bufs = 4096 },
 	{ .eq = 14, .eq_prof = 7, .voq_prof = 2, .bid_base = 2048, .bufs = 1248 },
 };
 
-static_assert(DIV_ROUND_UP(2496, CA_NI_WIFI_CHUNK_BUFS) <= CA_NI_WIFI_CHUNKS);
+static_assert(DIV_ROUND_UP(4096, CA_NI_WIFI_CHUNK_BUFS) <= CA_NI_WIFI_CHUNKS);
 
 static inline void __iomem *wifi_ni(struct cortina_ni *ni)
 {
@@ -205,7 +205,7 @@ static void cortina_ni_wifi_port_program(struct cortina_ni *ni,
 	unsigned int cpu = CA_NI_WIFI_CPU_BASE + slot;
 	unsigned int ldpid = CA_NI_LDPID_CPU0 + cpu;
 	unsigned int push = cfg->bufs - 4;
-	unsigned int port_base = min(push, cortina_ni_wifi_cfgs[1].bufs - 4U);
+	unsigned int port_prof = CA_NI_WIFI_CREDIT_PROFILE + slot;
 	void __iomem *base = wifi_ni(ni);
 	unsigned int i;
 
@@ -220,12 +220,12 @@ static void cortina_ni_wifi_port_program(struct cortina_ni *ni,
 	writel(CA_NI_WIFI_ELPB_D0, base + CA_NI_L2FE_ELPB_DATA0);
 	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_ELPB_ACCESS, ldpid);
 
-	writel(FIELD_PREP(CA_NI_TE_CB_PORT_HTH, port_base / 8) |
-	       FIELD_PREP(CA_NI_TE_CB_PORT_LTH, port_base / 64),
-	       base + CA_NI_TE_CB_PORT_THRSH_PROFILE(CA_NI_WIFI_CREDIT_PROFILE));
+	writel(FIELD_PREP(CA_NI_TE_CB_PORT_HTH, push / 8) |
+	       FIELD_PREP(CA_NI_TE_CB_PORT_LTH, push / 64),
+	       base + CA_NI_TE_CB_PORT_THRSH_PROFILE(port_prof));
 	writel(FIELD_PREP(CA_NI_TE_CB_PORT_GRPHTH, 0x3fff) |
 	       FIELD_PREP(CA_NI_TE_CB_PORT_GRPLTH, 0x3fff),
-	       base + CA_NI_TE_CB_PORT_GRPTHRSH_PROFILE(CA_NI_WIFI_CREDIT_PROFILE));
+	       base + CA_NI_TE_CB_PORT_GRPTHRSH_PROFILE(port_prof));
 	writel(0, base + CA_NI_TE_CB_VOQ_THRSH_PROFILE_DATA2);
 	writel(FIELD_PREP(CA_NI_TE_CB_VOQ_D1_PRVT, 12),
 	       base + CA_NI_TE_CB_VOQ_THRSH_PROFILE_DATA1);
@@ -240,7 +240,7 @@ static void cortina_ni_wifi_port_program(struct cortina_ni *ni,
 	       base + CA_NI_TE_CB_PORT_FREECNT_DATA);
 	cortina_ni_rx_ind_store(ni, CA_NI_TE_CB_PORT_FREECNT_ACCESS, cpu);
 	wifi_rmw(ni, CA_NI_TE_CB_PORT_THRSH_SELECT0, 3U << (cpu * 2),
-		 CA_NI_WIFI_CREDIT_PROFILE << (cpu * 2));
+		 port_prof << (cpu * 2));
 	writel(FIELD_PREP(CA_NI_TE_CB_EQ_TH0, 12) |
 	       FIELD_PREP(CA_NI_TE_CB_EQ_TH1, 12),
 	       base + CA_NI_TE_CB_EQ_PROFILE_THRSH(cfg->eq_prof));
@@ -288,24 +288,81 @@ static int cortina_ni_wifi_pool_init(struct cortina_ni *ni, unsigned int slot)
 	return 0;
 }
 
+static void *cortina_ni_wifi_pa_to_va(struct cortina_ni *ni, unsigned int slot,
+				      u32 pa)
+{
+	const struct cortina_ni_wifi_cfg *cfg = &cortina_ni_wifi_cfgs[slot];
+	struct cortina_ni_wifi_radio *radio = &ni->wifi_radio[slot];
+	unsigned int c, n;
+
+	if (!pa || !radio->pool_ready)
+		return NULL;
+	for (c = 0; (n = wifi_chunk_bufs(cfg, c)); c++) {
+		u32 start = lower_32_bits(radio->chunk_dma[c]);
+		u32 bytes = n * CA_NI_WIFI_BUF_SIZE;
+
+		if (pa >= start && pa - start < bytes &&
+		    IS_ALIGNED(pa - start, CA_NI_WIFI_BUF_SIZE))
+			return (u8 *)radio->chunk[c] + (pa - start);
+	}
+	return NULL;
+}
+
+static void cortina_ni_wifi_epp_drain(struct cortina_ni *ni, unsigned int slot)
+{
+	const struct cortina_ni_wifi_cfg *cfg = &cortina_ni_wifi_cfgs[slot];
+	struct cortina_ni_wifi_radio *radio = &ni->wifi_radio[slot];
+	unsigned int cpu = CA_NI_WIFI_CPU_BASE + slot;
+	unsigned int entries = CA_NI_WIFI_EPP_BYTES / 8;
+	unsigned int reclaimed = 0, failed = 0, q;
+	void __iomem *base = wifi_ni(ni);
+
+	if (!radio->epp || !radio->pool_ready)
+		return;
+
+	dma_rmb();
+	for (q = 0; q < CA_NI_WIFI_VOQS; q++) {
+		const __le64 *ring = radio->epp + q * CA_NI_WIFI_EPP_BYTES;
+		u32 rdptr = readl(base + CA_NI_QM_EPP64_RDPTR(cpu, q)) &
+			    (CA_NI_WIFI_EPP_BYTES - 1) & ~7u;
+		u32 wrptr = readl(base + CA_NI_QM_EPP64_WRPTR(cpu, q)) &
+			    (CA_NI_WIFI_EPP_BYTES - 1) & ~7u;
+		u32 idx = rdptr;
+		unsigned int steps = 0;
+
+		while (idx != wrptr && steps++ < entries) {
+			u64 desc = le64_to_cpu(READ_ONCE(ring[idx / 8]));
+			u32 pa = lower_32_bits(desc) & CA_NI_RX_DESC_PA;
+
+			if (cortina_ni_wifi_pa_to_va(ni, slot, pa)) {
+				if (cortina_ni_rx_pool_push(ni, cfg->eq, pa))
+					failed++;
+				else
+					reclaimed++;
+			}
+			idx = (idx + 8) & (CA_NI_WIFI_EPP_BYTES - 1);
+		}
+		writel(wrptr, base + CA_NI_QM_EPP64_RDPTR(cpu, q));
+	}
+	if (reclaimed || failed)
+		dev_dbg(ni->dev, "wifi%u epp drain: reclaimed=%u failed=%u\n",
+			slot, reclaimed, failed);
+}
+
 static void cortina_ni_wifi_port_enable(struct cortina_ni *ni,
 					unsigned int slot, bool enable)
 {
 	unsigned int cpu = CA_NI_WIFI_CPU_BASE + slot;
 	void __iomem *base = wifi_ni(ni);
-	unsigned int q;
 
 	if (!enable) {
 		wifi_rmw(ni, CA_NI_QM_ES_CTRL, BIT(cpu), 0);
 		writel(0, base + CA_NI_QM_VOQ_EN(cpu));
 		usleep_range(500, 1000);
+		cortina_ni_wifi_epp_drain(ni, slot);
 		return;
 	}
-	/* descriptors the packet engine never consumed are dropped */
-	for (q = 0; q < CA_NI_WIFI_VOQS; q++)
-		writel(readl(base + CA_NI_QM_EPP64_WRPTR(cpu, q)) &
-		       (CA_NI_WIFI_EPP_BYTES - 1),
-		       base + CA_NI_QM_EPP64_RDPTR(cpu, q));
+	cortina_ni_wifi_epp_drain(ni, slot);
 	writel(CA_NI_QM_VOQ_EN_ALL, base + CA_NI_QM_VOQ_EN(cpu));
 	wifi_rmw(ni, CA_NI_QM_ES_CTRL, 0, BIT(cpu));
 }
@@ -434,6 +491,39 @@ void cortina_ni_wifi_radio_detach(struct device *dev, unsigned int slot)
 }
 EXPORT_SYMBOL_GPL(cortina_ni_wifi_radio_detach);
 
+int cortina_ni_wifi_bid_chain_return(struct device *dev, unsigned int slot,
+				     u32 head_pa)
+{
+	struct cortina_ni *ni = dev_get_drvdata(dev);
+	const struct cortina_ni_wifi_cfg *cfg;
+	unsigned int reclaimed = 0, limit;
+	u32 pa = head_pa;
+
+	if (slot >= CA_NI_WIFI_RADIOS || !head_pa)
+		return 0;
+
+	cfg = &cortina_ni_wifi_cfgs[slot];
+	limit = cfg->bufs;
+
+	mutex_lock(&ni->wifi_lock);
+	while (pa && limit--) {
+		void *va = cortina_ni_wifi_pa_to_va(ni, slot, pa);
+		u32 next_pa;
+
+		if (!va)
+			break;
+		/* Read next link before pushing pa back to QM HW */
+		next_pa = READ_ONCE(*(u32 *)va);
+		if (cortina_ni_rx_pool_push(ni, cfg->eq, pa))
+			break;
+		reclaimed++;
+		pa = next_pa;
+	}
+	mutex_unlock(&ni->wifi_lock);
+	return reclaimed;
+}
+EXPORT_SYMBOL_GPL(cortina_ni_wifi_bid_chain_return);
+
 u32 cortina_ni_wifi_vp_read(struct device *dev, unsigned int slot)
 {
 	struct cortina_ni *ni = dev_get_drvdata(dev);
@@ -443,6 +533,69 @@ u32 cortina_ni_wifi_vp_read(struct device *dev, unsigned int slot)
 	return cortina_ni_wifi_vp_rptr(ni, CA_NI_WIFI_VP_BASE + slot);
 }
 EXPORT_SYMBOL_GPL(cortina_ni_wifi_vp_read);
+
+int cortina_ni_wifi_register_reset(struct device *dev, unsigned int slot,
+				   const struct cortina_ni_dma_reset_ops *ops,
+				   void *ctx)
+{
+	struct cortina_ni *ni = dev_get_drvdata(dev);
+
+	if (slot >= CA_NI_WIFI_RADIOS || !ops)
+		return -EINVAL;
+	mutex_lock(&ni->reset_lock);
+	ni->wifi_radio[slot].reset_ops = ops;
+	ni->wifi_radio[slot].reset_ctx = ctx;
+	mutex_unlock(&ni->reset_lock);
+	return 0;
+}
+EXPORT_SYMBOL_GPL(cortina_ni_wifi_register_reset);
+
+void cortina_ni_wifi_unregister_reset(struct device *dev, unsigned int slot)
+{
+	struct cortina_ni *ni = dev_get_drvdata(dev);
+
+	if (slot >= CA_NI_WIFI_RADIOS)
+		return;
+	mutex_lock(&ni->reset_lock);
+	ni->wifi_radio[slot].reset_ops = NULL;
+	ni->wifi_radio[slot].reset_ctx = NULL;
+	mutex_unlock(&ni->reset_lock);
+}
+EXPORT_SYMBOL_GPL(cortina_ni_wifi_unregister_reset);
+
+/* Both run with ni->reset_lock held by the DMA-LSO reset. */
+void cortina_ni_wifi_pre_dma_reset(struct cortina_ni *ni)
+{
+	unsigned int slot;
+
+	for (slot = 0; slot < CA_NI_WIFI_RADIOS; slot++) {
+		struct cortina_ni_wifi_radio *radio = &ni->wifi_radio[slot];
+
+		if (radio->reset_ops && radio->reset_ops->pre_reset)
+			radio->reset_ops->pre_reset(radio->reset_ctx);
+	}
+}
+
+void cortina_ni_wifi_post_dma_reset(struct cortina_ni *ni)
+{
+	unsigned int slot;
+
+	mutex_lock(&ni->wifi_lock);
+	for (slot = 0; slot < CA_NI_WIFI_RADIOS; slot++) {
+		if (ni->wifi_radio[slot].active &&
+		    cortina_ni_wifi_vp_start(ni, slot))
+			dev_err(ni->dev, "wifi%u uplink VP re-arm failed\n",
+				slot);
+	}
+	mutex_unlock(&ni->wifi_lock);
+
+	for (slot = 0; slot < CA_NI_WIFI_RADIOS; slot++) {
+		struct cortina_ni_wifi_radio *radio = &ni->wifi_radio[slot];
+
+		if (radio->reset_ops && radio->reset_ops->post_reset)
+			radio->reset_ops->post_reset(radio->reset_ctx);
+	}
+}
 
 static int cortina_ni_wifi_find(struct cortina_ni *ni,
 				struct net_device *netdev)

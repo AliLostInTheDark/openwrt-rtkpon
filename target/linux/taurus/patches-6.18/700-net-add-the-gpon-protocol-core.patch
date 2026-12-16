@@ -1,4 +1,6 @@
+From 6c4b8de8a155554341eed8d9d2afc7faef42baf4 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:20 +0530
 Subject: [PATCH] net: add the GPON protocol core to the build
 
 drivers/net/gpon holds the PLOAM, OMCI and GEM handling shared by the
@@ -6,10 +8,14 @@ GPON MAC drivers.  Hook it into the network driver build.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/drivers/net/Kconfig
-===================================================================
---- linux-6.18.60.orig/drivers/net/Kconfig
-+++ linux-6.18.60/drivers/net/Kconfig
+ drivers/net/Kconfig  | 2 ++
+ drivers/net/Makefile | 1 +
+ 2 files changed, 3 insertions(+)
+
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+index ac12eaf..4706483 100644
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
 @@ -516,6 +516,8 @@ source "drivers/net/ethernet/Kconfig"
  
  source "drivers/net/fddi/Kconfig"
@@ -19,10 +25,10 @@ Index: linux-6.18.60/drivers/net/Kconfig
  source "drivers/net/hippi/Kconfig"
  
  source "drivers/net/ipa/Kconfig"
-Index: linux-6.18.60/drivers/net/Makefile
-===================================================================
---- linux-6.18.60.orig/drivers/net/Makefile
-+++ linux-6.18.60/drivers/net/Makefile
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index 73bc63e..8f93c51 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
 @@ -55,6 +55,7 @@ obj-y += dsa/
  endif
  obj-$(CONFIG_ETHERNET) += ethernet/
@@ -31,3 +37,6 @@ Index: linux-6.18.60/drivers/net/Makefile
  obj-$(CONFIG_HIPPI) += hippi/
  obj-$(CONFIG_HAMRADIO) += hamradio/
  obj-$(CONFIG_QCOM_IPA) += ipa/
+-- 
+2.43.0
+

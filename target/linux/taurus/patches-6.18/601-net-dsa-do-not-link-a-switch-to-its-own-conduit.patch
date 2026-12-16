@@ -1,4 +1,6 @@
+From 085b961f3caebfab926c70549e69158cbbbeee31 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:16 +0530
 Subject: [PATCH] net: dsa: do not link a switch to its own conduit device
 
 When the DSA switch and its conduit are the same device, as on SoCs where
@@ -8,10 +10,14 @@ is nothing to order in that case, so skip the link.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ net/dsa/conduit.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
 diff --git a/net/dsa/conduit.c b/net/dsa/conduit.c
+index 8398d72..e840f9e 100644
 --- a/net/dsa/conduit.c
 +++ b/net/dsa/conduit.c
-@@ -425,8 +425,10 @@
+@@ -425,8 +425,10 @@ int dsa_conduit_setup(struct net_device *dev, struct dsa_port *cpu_dp)
  
  	mtu = ETH_DATA_LEN + dsa_tag_protocol_overhead(tag_ops);
  
@@ -24,3 +30,6 @@ diff --git a/net/dsa/conduit.c b/net/dsa/conduit.c
  		consumer_link = device_link_add(ds->dev, dev->dev.parent,
  						DL_FLAG_AUTOREMOVE_CONSUMER);
  		if (!consumer_link)
+-- 
+2.43.0
+

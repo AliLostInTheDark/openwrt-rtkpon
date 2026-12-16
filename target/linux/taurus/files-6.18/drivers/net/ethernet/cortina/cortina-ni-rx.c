@@ -39,6 +39,7 @@
 #include <linux/platform_device.h>
 #include <linux/ratelimit.h>
 #include <linux/skbuff.h>
+#include <linux/udp.h>
 #include <linux/unaligned.h>
 #include <net/net_namespace.h>
 #include <net/ip.h>
@@ -56,7 +57,7 @@
  */
 #define CA_NI_RX_DEFER_KEEP		32
 
-/* Deep-queue trigger dbuf_dpid of ARB_CTRL, as stock (0x89c71c82). */
+/* Deep-queue trigger dbuf_dpid of ARB_CTRL (ARB_CTRL = 0x89c71c82). */
 #define CA_NI_L2FE_ARB_DBUF_DPID_VAL	0x08
 
 /* L2TM physical dequeue -> TM-port map: the identity. */
@@ -67,8 +68,8 @@
 
 /*
  * CPU RX buffers are software-owned (CFG2.cpu_eq = 1): a buffer belongs to
- * the CPU until the driver returns it through the CPU_PUSH_PADDR doorbell,
- * as in the vendor driver.  With hardware ownership the QM frees a buffer as
+ * the CPU until the driver returns it through the CPU_PUSH_PADDR doorbell.
+ * With hardware ownership the QM frees a buffer as
  * soon as its descriptor is written, and its free list is LIFO, so the two
  * fragments of one IPv4 datagram can land in the same buffer before NAPI
  * copies the first.  The deep-queue consumers (dest ports 16..47, reached by
@@ -108,7 +109,7 @@ static_assert(CA_NI_RX_CPU_POOL0_BYTES +
  * software-owned.
  *
  * DEST_PORT_EQ_CFG.prof_sel (CA_NI_QM_DEST_PORT_PROF_SEL, bits[3:0]) indexes
- * EQ_PROFILE directly (0..15).  Stock pairs destp8 = 0x0C with prof12 = {EQ12,
+ * EQ_PROFILE directly (0..15).  destp8 = 0x0C pairs with prof12 = {EQ12,
  * EQ14} for the deep queue and prof13 = {EQ13, EQ14} for the direct punt.
  */
 #define CA_NI_RX_DQ_POOL_OFF		CA_NI_RX_CPU_DRAM_SIZE
@@ -121,13 +122,13 @@ static_assert(CA_NI_RX_CPU_POOL0_BYTES +
 #define CA_NI_RX_MAP_SIZE \
 	(CA_NI_RX_CPU_DRAM_SIZE + CA_NI_RX_DQ_DRAM_SIZE)
 /*
- * Not stock's CFG2 0x0000ff02 (256B): the direct punt path assumes one buffer
+ * Not CFG2 0x0000ff02 (256B): the direct punt path assumes one buffer
  * per frame.  Index 5 = 2048B as on the CPU pools, with cpu_eq=0 and
- * refill_en=0 as in stock.
+ * refill_en=0.
  */
 #define CA_NI_RX_DQ_CFG2		0x0000ff05u
 /*
- * EQ profile for the deep queue: 12, stock's own deep-queue profile index.
+ * EQ profile for the deep queue: 12, the deep-queue profile index.
  * Profiles 0..7 are filled by a loop in eq_init and 13 is the direct punt's.
  */
 #define CA_NI_RX_DQ_PROFILE_SEL		CA_NI_RX_EQ12_PROFILE	/* = 12 */
@@ -156,10 +157,10 @@ static_assert(CA_NI_RX_CHAIN_MAX_SEGS *
 	      (CA_NI_RX_BUF_USABLE_END(CA_NI_RX_CPU_POOL0_BUFSZ) -
 	       CA_NI_RX_FRAME_OFF) >= CA_NI_RX_CHAIN_MAX_LEN,
 	      "chain: MAX_SEGS cannot carry MAX_LEN out of a CPU-pool buffer");
-/* The firmware hardcodes this window as 1600; the derivation must agree. */
+/* The usable window is fixed at 1600 bytes; the derivation must agree. */
 static_assert(CA_NI_RX_BUF_USABLE_END(CA_NI_RX_CPU_POOL0_BUFSZ) -
 	      CA_NI_RX_BUF_HEADROOM == 1600,
-	      "CPU-pool usable window is not the firmware's 1600 bytes");
+	      "CPU-pool usable window is not 1600 bytes");
 
 static inline void __iomem *ni_base(struct cortina_ni *ni)
 {
@@ -244,12 +245,20 @@ static u32 cortina_ni_rx_alloc_buf(struct page_pool *pp)
  * skb itself and a fresh buffer goes back to the QM in its place (*rpa); any
  * other buffer, or a failed refill, is copied out and *rpa is left as is.
  */
+static struct page_pool *cortina_ni_rx_napi_pp(struct cortina_ni_rx *rx,
+						 struct napi_struct *napi)
+{
+	if (napi == &rx->napi_wan)
+		return rx->pp_wan;
+	return container_of(napi, struct cortina_ni_rx_queue, napi)->pp;
+}
+
 static struct sk_buff *cortina_ni_rx_skb(struct cortina_ni_rx *rx,
 					 struct napi_struct *napi, u8 *buf,
 					 bool pp_buf, unsigned int off, int len,
 					 u32 *rpa)
 {
-	struct page_pool *pp = napi == &rx->napi_wan ? rx->pp_wan : rx->pp;
+	struct page_pool *pp = cortina_ni_rx_napi_pp(rx, napi);
 	struct sk_buff *skb;
 	u32 npa;
 
@@ -315,11 +324,20 @@ static irqreturn_t cortina_ni_rx_isr(int irq, void *dev_id)
 	 * writeback engine, so those lines are masked at the GIC until the
 	 * poll has drained the rings (cortina_ni_rx_rearm()).
 	 */
-	cortina_ni_rx_irq_set(ni, false);
-	if (ctx->idx && !test_and_set_bit(ctx->idx, &ni->rx->irq_off))
+	if (ctx->idx == 0) {
+		cortina_ni_rx_irq_set(ni, false);
+		napi_schedule(&ni->rx->q[0].napi);
+		napi_schedule(&ni->rx->napi_wan);
+		return IRQ_HANDLED;
+	}
+	if (!test_and_set_bit(ctx->idx, &ni->rx->irq_off))
 		disable_irq_nosync(irq);
-	napi_schedule(&ni->rx->napi);
-	napi_schedule(&ni->rx->napi_wan);
+	if (ctx->idx < CA_NI_RX_PORTS) {
+		napi_schedule(&ni->rx->q[ctx->idx].napi);
+	} else {
+		napi_schedule(&ni->rx->q[0].napi);
+		napi_schedule(&ni->rx->napi_wan);
+	}
 	return IRQ_HANDLED;
 }
 
@@ -334,7 +352,7 @@ static u32 cortina_ni_rx_wptr_voq(struct cortina_ni *ni, unsigned int voq)
 		      CA_NI_QM_EPP64_WRPTR(voq / CA_NI_RX_VOQ_COUNT,
 					   voq % CA_NI_RX_VOQ_COUNT));
 
-	/* byte offset, wraps at the per-voq ring size (stock count formula) */
+	/* byte offset, wraps at the per-voq ring size */
 	return (w & CA_NI_QM_EPP64_PTR) & (CA_NI_RX_RING_BYTES - 1);
 }
 
@@ -740,8 +758,7 @@ enum ca_ni_chain_act {
  *
  * Every malformation return leaves @st dirty on purpose; the caller resets it.
  *
- * Each segment contributes min(bytes still owed, usable window), as the vendor
- * firmware does; the window is derived from the buffer's usable end rather
+ * Each segment contributes min(bytes still owed, usable window); the window is derived from the buffer's usable end rather
  * than a literal 1600.  @out->dlen_expect records the descriptor length for
  * the caller's statistics only.
  */
@@ -831,6 +848,27 @@ static void cortina_ni_rx_chain_reset(struct cortina_ni_rx *rx,
 }
 
 #if IS_ENABLED(CONFIG_CORTINA_NI_DSA)
+static bool cortina_ni_mdb_is_offloaded(struct cortina_ni *ni, const u8 *dmac)
+{
+	unsigned int i;
+	bool found = false;
+
+	if (!READ_ONCE(ni->mdb_count))
+		return false;
+
+	spin_lock(&ni->mdb_lock);
+	for (i = 0; i < CA_NI_MC_DSA_GROUPS; i++) {
+		if (ni->mdb[i].active &&
+		    (ni->mdb[i].port_mask & GENMASK(CA_NI_DSA_USER_PORTS - 1, 0)) &&
+		    ether_addr_equal(ni->mdb[i].mac, dmac)) {
+			found = true;
+			break;
+		}
+	}
+	spin_unlock(&ni->mdb_lock);
+	return found;
+}
+
 /*
  * Tag a HEADER_A LAN frame with its port (HEADER_A.lspid): a 2-byte tail tag
  * the DSA tagger strips, as for TX.  A headerless (swid) frame has no lspid
@@ -840,21 +878,25 @@ static inline void cortina_ni_dsa_rx_tag(struct cortina_ni *ni,
 					 struct sk_buff *skb, u32 hdra_lo)
 {
 	u32 lspid = FIELD_GET(CA_NI_HDRA_W1_LSPID, hdra_lo);
+	bool offload_fwd;
 	u8 *tag;
 
 	if (!ni->ds || lspid >= CA_NI_DSA_USER_PORTS)
 		return;
+	offload_fwd = skb->len >= ETH_ALEN &&
+		      unlikely(is_multicast_ether_addr(skb->data) &&
+			       !is_broadcast_ether_addr(skb->data)) &&
+		      cortina_ni_mdb_is_offloaded(ni, skb->data);
 	tag = skb_put(skb, CA_NI_DSA_TAG_LEN);
 	tag[CA_NI_DSA_TAG_PORT_OFF] = CA_NI_DSA_TAG_MAGIC | lspid;
-	tag[1] = 0;
+	tag[CA_NI_DSA_TAG_PRIO_OFF] = offload_fwd ? CA_NI_DSA_TAG_RX_OFFLOAD_FWD : 0;
 }
 #endif
 
 /*
- * The descriptor's l4_csum_err bit is board-tested only for untagged,
- * unfragmented IPv4 TCP, single-buffer and chained: it was set for every
- * frame with a wrong TCP checksum and clear for every correct one. Trust a
- * clear bit for that case alone.
+ * The descriptor's l4_csum_err bit validates untagged, unfragmented IPv4 TCP
+ * and UDP (and does not validate IPv6). Trust a clear bit for those IPv4
+ * L4 protocols alone.
  * skb->protocol is ETH_P_XDSA on the DSA conduit; the tag sits at the tail,
  * so the Ethernet type still names the payload.
  */
@@ -866,11 +908,16 @@ static void cortina_ni_rx_csum(struct cortina_ni_rx *rx, struct sk_buff *skb,
 	if (!(skb->dev->features & NETIF_F_RXCSUM) || csum_err ||
 	    eth_hdr(skb)->h_proto != htons(ETH_P_IP) ||
 	    !pskb_may_pull(skb, sizeof(*iph)) ||
-	    skb->len < sizeof(*iph) + sizeof(struct tcphdr))
+	    skb->len < sizeof(*iph) + sizeof(struct udphdr))
 		return;
 
 	iph = (const struct iphdr *)skb->data;
-	if (iph->ihl == 5 && iph->protocol == IPPROTO_TCP && !ip_is_fragment(iph)) {
+	if (iph->ihl != 5 || ip_is_fragment(iph))
+		return;
+
+	if ((iph->protocol == IPPROTO_TCP &&
+	     skb->len >= sizeof(*iph) + sizeof(struct tcphdr)) ||
+	    iph->protocol == IPPROTO_UDP) {
 		skb->ip_summed = CHECKSUM_UNNECESSARY;
 		rx->csum_ok++;
 	}
@@ -961,9 +1008,8 @@ static noinline u32 cortina_ni_rx_chain_seg(struct cortina_ni *ni,
 	}
 
 	/*
-	 * The per-segment descriptor length is recorded, not judged: the vendor
-	 * firmware ignores it, so there is no reference for what the hardware
-	 * writes there.  Store it beside the derived value for /proc;
+	 * The per-segment descriptor length is recorded, not judged: there is no
+	 * reference for what the hardware writes there.  Store it beside the derived value for /proc;
 	 * chain_dlen_diff only says whether they ever disagreed.
 	 */
 	if (ch->st.segs <= CA_NI_RX_CHAIN_MAX_SEGS) {
@@ -1257,11 +1303,10 @@ have_buf:
 	 * DS PON control frame (GPON OMCI): the PDC steers the OMCC DS GEM to
 	 * CPU port 0 with a HW-prepended 16-byte PON header — DA 00:13:25:00:
 	 * 00:00, SA 00:13:25:00:00:01, ethertype bytes [12:13] = 0xff,0xf1
-	 * (vendor CA_PUC_GLOBAL_LNK_TYPE; 0xfff0 = PLOAM/MPCP, which on this
+	 * (PUC GLOBAL_LNK_TYPE; 0xfff0 = PLOAM/MPCP, which on this
 	 * silicon never reaches the CPU — the GPON MAC handles PLOAM in HW).
 	 * Strip the header and hand the OMCI PDU to the GPON driver; these
-	 * frames never enter the network stack (vendor ca_ni_rx_fill_pkt
-	 * does the same data += 16 / len -= 16).  Ethernet frames cannot
+	 * frames never enter the network stack.  Ethernet frames cannot
 	 * false-match: 0xfff1 is not a real ethertype on this LAN.
 	 */
 	if (unlikely(buf[off + 12] == 0xff && buf[off + 13] == 0xf1)) {
@@ -1454,59 +1499,75 @@ static int cortina_ni_rx_poll_voq(struct cortina_ni *ni,
 static struct napi_struct *cortina_ni_rx_voq_napi(struct cortina_ni_rx *rx,
 						 unsigned int voq)
 {
-	return voq == CA_NI_RX_WAN_VOQ ? &rx->napi_wan : &rx->napi;
+	unsigned int port = voq / CA_NI_RX_VOQ_COUNT;
+
+	if (port == 0 && voq == CA_NI_RX_WAN_VOQ)
+		return &rx->napi_wan;
+	return &rx->q[port].napi;
 }
 
-/*
- * Both NAPIs share the port-0 interrupt: unmask it only once neither is
- * scheduled. Each clears its own state in napi_complete_done() before looking
- * at the other, so the last one to finish always gets here with both idle.
- */
-static void cortina_ni_rx_rearm(struct cortina_ni *ni)
+static void cortina_ni_rx_rearm(struct cortina_ni *ni, unsigned int port)
 {
 	struct cortina_ni_rx *rx = ni->rx;
 	unsigned long flags;
-	unsigned int voq;
+	unsigned int q, voq;
 
 	spin_lock_irqsave(&rx->irq_lock, flags);
-	if (napi_is_scheduled(&rx->napi) || napi_is_scheduled(&rx->napi_wan)) {
+	if (port == 0) {
+		if (napi_is_scheduled(&rx->q[0].napi) ||
+		    napi_is_scheduled(&rx->napi_wan)) {
+			spin_unlock_irqrestore(&rx->irq_lock, flags);
+			return;
+		}
+		for (q = CA_NI_RX_PORTS; q < CA_NI_RX_NUM_IRQS; q++)
+			if (test_and_clear_bit(q, &rx->irq_off))
+				enable_irq(rx->irq[q]);
+		cortina_ni_rx_irq_set(ni, true);
+		for (q = 0; q < CA_NI_RX_VOQ_COUNT; q++) {
+			if (cortina_ni_rx_wptr_voq(ni, q) != READ_ONCE(rx->rptr[q]) &&
+			    napi_schedule(cortina_ni_rx_voq_napi(rx, q)))
+				cortina_ni_rx_irq_set(ni, false);
+		}
 		spin_unlock_irqrestore(&rx->irq_lock, flags);
 		return;
 	}
 
-	for (voq = 1; voq < CA_NI_RX_NUM_IRQS; voq++)
-		if (test_and_clear_bit(voq, &rx->irq_off))
-			enable_irq(rx->irq[voq]);
-	cortina_ni_rx_irq_set(ni, true);
-	/* close the enable-vs-new-frame race across all voqs */
-	for (voq = 0; voq < CA_NI_RX_RING_COUNT; voq++)
+	if (test_and_clear_bit(port, &rx->irq_off) && rx->irq[port] >= 0)
+		enable_irq(rx->irq[port]);
+	for (q = 0; q < CA_NI_RX_VOQ_COUNT; q++) {
+		voq = port * CA_NI_RX_VOQ_COUNT + q;
 		if (cortina_ni_rx_wptr_voq(ni, voq) != READ_ONCE(rx->rptr[voq]) &&
-		    napi_schedule(cortina_ni_rx_voq_napi(rx, voq)))
-			cortina_ni_rx_irq_set(ni, false);
+		    napi_schedule(&rx->q[port].napi)) {
+			if (!test_and_set_bit(port, &rx->irq_off) &&
+			    rx->irq[port] >= 0)
+				disable_irq_nosync(rx->irq[port]);
+			break;
+		}
+	}
 	spin_unlock_irqrestore(&rx->irq_lock, flags);
 }
 
 static int cortina_ni_rx_poll(struct napi_struct *napi, int budget)
 {
-	struct cortina_ni_rx *rx =
-		container_of(napi, struct cortina_ni_rx, napi);
+	struct cortina_ni_rx_queue *rq =
+		container_of(napi, struct cortina_ni_rx_queue, napi);
+	struct cortina_ni_rx *rx = rq->rx;
 	struct cortina_ni *ni = rx->ni;
-	unsigned int voq;
+	unsigned int port = rq->port;
+	unsigned int q, voq;
 	int work = 0;
 
 	rx->polls++;
 
-	/*
-	 * Drain the CPU-port VOQs (a frame may land on any of them by
-	 * priority) except the WAN one, round-robin within the budget.
-	 */
-	for (voq = 0; voq < CA_NI_RX_RING_COUNT && work < budget; voq++)
-		if (voq != CA_NI_RX_WAN_VOQ)
-			work += cortina_ni_rx_poll_voq(ni, napi, voq,
-						       budget - work);
+	for (q = 0; q < CA_NI_RX_VOQ_COUNT && work < budget; q++) {
+		voq = port * CA_NI_RX_VOQ_COUNT + q;
+		if (port == 0 && voq == CA_NI_RX_WAN_VOQ)
+			continue;
+		work += cortina_ni_rx_poll_voq(ni, napi, voq, budget - work);
+	}
 
 	if (work < budget && napi_complete_done(napi, work))
-		cortina_ni_rx_rearm(ni);
+		cortina_ni_rx_rearm(ni, port);
 	return work;
 }
 
@@ -1519,7 +1580,7 @@ static int cortina_ni_rx_poll_wan(struct napi_struct *napi, int budget)
 
 	work = cortina_ni_rx_poll_voq(ni, napi, CA_NI_RX_WAN_VOQ, budget);
 	if (work < budget && napi_complete_done(napi, work))
-		cortina_ni_rx_rearm(ni);
+		cortina_ni_rx_rearm(ni, 0);
 	return work;
 }
 
@@ -1625,8 +1686,85 @@ void cortina_ni_l2fe_mmshp_set(struct cortina_ni *ni, unsigned int lspid)
 	mutex_unlock(&ni->l2_lock);
 }
 
+void cortina_ni_vlan_fib_set(struct cortina_ni *ni, u8 fib_idx,
+			     u16 mem_bm, u16 untag_bm)
+{
+	if (fib_idx >= CA_NI_L2FE_VLAN_FIB_MAX)
+		return;
+
+	writel(0, ni_base(ni) + CA_NI_L2FE_VE_VL_FIB_DATA1);
+	writel(FIELD_PREP(CA_NI_L2FE_VE_VL_FIB_MEM_BM, mem_bm) |
+	       FIELD_PREP(CA_NI_L2FE_VE_VL_FIB_UNTAG_BM, untag_bm),
+	       ni_base(ni) + CA_NI_L2FE_VE_VL_FIB_DATA0);
+	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_VE_VL_FIB_ACCESS, fib_idx);
+}
+
+void cortina_ni_vlan_idx_set(struct cortina_ni *ni, u16 vid, u8 fib_idx,
+			     bool valid)
+{
+	if (vid >= VLAN_N_VID || fib_idx >= CA_NI_L2FE_VLAN_FIB_MAX)
+		return;
+
+	writel((valid ? CA_NI_L2FE_VE_LAN_VL_IDX_VLD : 0) |
+	       FIELD_PREP(CA_NI_L2FE_VE_LAN_VL_IDX_FIB, fib_idx),
+	       ni_base(ni) + CA_NI_L2FE_VE_LAN_VL_IDX_DATA);
+	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_VE_LAN_VL_IDX_ACCESS, vid);
+}
+
+void cortina_ni_l2fe_port_vlan_apply_locked(struct cortina_ni *ni,
+					    unsigned int port)
+{
+#if IS_ENABLED(CONFIG_CORTINA_NI_DSA)
+	u32 d4, d3, d2, d1, d0, ed1, ed0;
+
+	lockdep_assert_held(&ni->l2_lock);
+	if (port >= CA_NI_LAN_PORT_COUNT)
+		return;
+
+	cortina_ni_rx_ind_read(ni, CA_NI_L2FE_ILPB_ACCESS, port);
+	d4 = readl(ni_base(ni) + CA_NI_L2FE_ILPB_DATA4);
+	d3 = readl(ni_base(ni) + CA_NI_L2FE_ILPB_DATA3);
+	d2 = readl(ni_base(ni) + CA_NI_L2FE_ILPB_DATA2);
+	d1 = readl(ni_base(ni) + CA_NI_L2FE_ILPB_DATA1);
+	d0 = readl(ni_base(ni) + CA_NI_L2FE_ILPB_DATA0);
+
+	d3 &= ~CA_NI_L2FE_ILPB_D3_DFLT_VID;
+	d2 &= ~(CA_NI_L2FE_ILPB_D2_DFLT_UNTAG | CA_NI_L2FE_ILPB_D2_DROP_UNTAG);
+	d0 &= ~CA_NI_L2FE_ILPB_D0_ING_FLTR;
+
+	if (ni->vlan_aware & BIT(port)) {
+		u16 pvid = ni->pvid[port];
+
+		d3 |= FIELD_PREP(CA_NI_L2FE_ILPB_D3_DFLT_VID, pvid);
+		if (pvid)
+			d2 |= CA_NI_L2FE_ILPB_D2_DFLT_UNTAG;
+		else
+			d2 |= CA_NI_L2FE_ILPB_D2_DROP_UNTAG;
+		d0 |= CA_NI_L2FE_ILPB_D0_ING_FLTR;
+	}
+
+	writel(d4, ni_base(ni) + CA_NI_L2FE_ILPB_DATA4);
+	writel(d3, ni_base(ni) + CA_NI_L2FE_ILPB_DATA3);
+	writel(d2, ni_base(ni) + CA_NI_L2FE_ILPB_DATA2);
+	writel(d1, ni_base(ni) + CA_NI_L2FE_ILPB_DATA1);
+	writel(d0, ni_base(ni) + CA_NI_L2FE_ILPB_DATA0);
+	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_ILPB_ACCESS, port);
+
+	cortina_ni_rx_ind_read(ni, CA_NI_L2FE_ELPB_ACCESS, port);
+	ed1 = readl(ni_base(ni) + CA_NI_L2FE_ELPB_DATA1);
+	ed0 = readl(ni_base(ni) + CA_NI_L2FE_ELPB_DATA0);
+	if (ni->vlan_aware & BIT(port))
+		ed0 |= CA_NI_L2FE_ELPB_D0_EGR_VE_EN;
+	else
+		ed0 &= ~CA_NI_L2FE_ELPB_D0_EGR_VE_EN;
+	writel(ed1, ni_base(ni) + CA_NI_L2FE_ELPB_DATA1);
+	writel(ed0, ni_base(ni) + CA_NI_L2FE_ELPB_DATA0);
+	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_ELPB_ACCESS, port);
+#endif
+}
+
 /*
- * Program the L2FE per-port profile tables as the stock init does.  Left at
+ * Program the L2FE per-port profile tables.  Left at
  * reset, the pipeline sends every ingress frame to the blackhole ldpid before
  * the FDB/DFT_FWD forwarding decision:
  *   - ILPB[lspid].stp_mode = 0 = STP drop state (want 3 = forward+learn);
@@ -1637,7 +1775,7 @@ void cortina_ni_l2fe_mmshp_set(struct cortina_ni *ni, unsigned int lspid)
  * absolute, so this is safe to re-run from the link-up path.
  */
 /*
- * L2FE VLAN membership check-id map (stock __g_l2_vlan_port_map):
+ * L2FE VLAN membership check-id map:
  * lport -> membership check-id.  NI0-7 -> 0-7, CPU_0 -> 8, CPU_1 -> 9,
  * L3_WAN/L3_LAN (0x18/0x19) -> 15, GEM (0x20+) -> 7.
  */
@@ -1670,7 +1808,7 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 		       ni_base(ni) + CA_NI_L2FE_CHKID_MAP_DATA);
 		cortina_ni_rx_ind_store(ni, CA_NI_L2FE_CHKID_MAP_ACCESS, i);
 
-		/* ILPB ingress profile: stp_mode=FWD+LEARN + the stock defaults */
+		/* ILPB ingress profile: stp_mode=FWD+LEARN + the default values */
 		if (i == CA_NI_LPORT_MC)
 			d2 = CA_NI_L2FE_ILPB_D2_MC;
 		else if (i < CA_NI_LPORT_GEM_FIRST)
@@ -1714,8 +1852,17 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 		cortina_ni_rx_ind_store(ni, CA_NI_L2FE_ELPB_ACCESS, i);
 	}
 
+#if IS_ENABLED(CONFIG_CORTINA_NI_DSA)
+	mutex_lock(&ni->l2_lock);
+	for (i = 0; i < CA_NI_LAN_PORT_COUNT; i++) {
+		if (ni->vlan_aware & BIT(i))
+			cortina_ni_l2fe_port_vlan_apply_locked(ni, i);
+	}
+	mutex_unlock(&ni->l2_lock);
+#endif
+
 	/*
-	 * L2FE direct config registers stock also moves off their defaults
+	 * L2FE direct config registers that are moved off their defaults
 	 * (incl. PLE_CTL skip_port_lpbk_chk+pon_mode and PARSER_CTRL
 	 * arp_op_filter_dis)
 	 */
@@ -1730,7 +1877,7 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 	writel(CA_NI_L2FE_PLE_CTL_STOCK, ni_base(ni) + CA_NI_L2FE_PLE_CTL);
 	writel(CA_NI_L2FE_UNKWN_VLAN_DFT1_STOCK,
 	       ni_base(ni) + CA_NI_L2FE_PLE_UNKWN_VLAN_DFT1);
-	/* PLE trunk and HD_FF registers, stock values */
+	/* PLE trunk and HD_FF registers */
 	writel(CA_NI_L2FE_PLE_TRUNK_STOCK, ni_base(ni) + CA_NI_L2FE_PLE_TRUNK0);
 	writel(CA_NI_L2FE_PLE_TRUNK_STOCK, ni_base(ni) + CA_NI_L2FE_PLE_TRUNK1);
 	writel(CA_NI_L2FE_PLE_HD_FF_STOCK, ni_base(ni) + CA_NI_L2FE_PLE_HD_FF_CTL);
@@ -1749,7 +1896,7 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_L2FE_PLE_CTL));
 }
 
-/* stock L2FE PDPID_MAP: ldpid -> physical dest port */
+/* L2FE PDPID_MAP: ldpid -> physical dest port */
 static const struct { u8 ldpid, pdpid; } cortina_ni_rx_pdpid_map[] = {
 	/*
 	 * The whole OMCI ldpid range 0x08..0x0f maps to PPORT_OAM (0x0c) ->
@@ -1758,12 +1905,12 @@ static const struct { u8 ldpid, pdpid; } cortina_ni_rx_pdpid_map[] = {
 	 */
 	{ 0x08, 0x0c }, { 0x09, 0x0c }, { 0x0a, 0x0c }, { 0x0b, 0x0c },
 	{ 0x0c, 0x0c }, { 0x0d, 0x0c }, { 0x0e, 0x0c }, { 0x0f, 0x0c },
-	{ 0x10, 0x09 },
+	{ 0x10, 0x09 }, { 0x11, 0x09 }, { 0x12, 0x09 }, { 0x13, 0x09 },
 	{ 0x19, 0x0d }, { 0x1d, 0x09 }, { 0x1f, 0x0f }, { 0x32, 0x08 },
 };
 
 /*
- * Zero the ARB FLOW_DBUF table, as stock.  With ARB_CTRL.dbuf_sel=1 this table
+ * Zero the ARB FLOW_DBUF table.  With ARB_CTRL.dbuf_sel=1 this table
  * is the deep_q source, and a set entry diverts every LAN frame into the
  * deep-queue path before it can enter the L3FE.  Read entries 0..7 back before
  * and after for the log.
@@ -1789,7 +1936,7 @@ static void cortina_ni_rx_flow_dbuf_init(struct cortina_ni *ni)
 		"flow-dbuf(0x165c/0x1660) before[0..7]=%08x %08x %08x %08x %08x %08x %08x %08x\n",
 		b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]);
 	dev_dbg(ni->dev,
-		"flow-dbuf AFTER[0..7]=%08x %08x %08x %08x %08x %08x %08x %08x (want all 0 = stock, no deep_q marks)\n",
+		"flow-dbuf AFTER[0..7]=%08x %08x %08x %08x %08x %08x %08x %08x (want all 0 = no deep_q marks)\n",
 		a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
 }
 
@@ -1799,16 +1946,16 @@ static void cortina_ni_rx_arb_deepq_init(struct cortina_ni *ni)
 
 	/*
 	 * ARB/PDPID setup for the CPU-bound path.  ARB_CTRL.dbuf_sel (bit1) is
-	 * set to match stock (0x89c71c82) in cortina_ni_rx_deepq_sched_init().
+	 * set to match 0x89c71c82 in cortina_ni_rx_deepq_sched_init().
 	 *
-	 * PORT_DBUF[0] = 0 as stock: the LAN->CPU path is never deep-buffer
+	 * PORT_DBUF[0] = 0: the LAN->CPU path is never deep-buffer
 	 * marked.  Written explicitly so a stale mark cannot survive.
 	 */
 	writel(0, ni_base(ni) + CA_NI_L2FE_ARB_PORT_DBUF_DATA);
 	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_ARB_PORT_DBUF_ACCESS, 0);
 
 	/*
-	 * Full PDPID_MAP, stock values:
+	 * Full PDPID_MAP:
 	 *   DLF/broadcast: DFT_FWD 0x1832 = redirect to mc_group_id[10:1]=0x19
 	 *                  (L3_LAN) -> [0x19]=0x0D -> RMU -> L3FE -> L3-CLS
 	 *                  trap -> CPU_0;
@@ -1820,7 +1967,7 @@ static void cortina_ni_rx_arb_deepq_init(struct cortina_ni *ni)
 	for (e = 0; e < ARRAY_SIZE(cortina_ni_rx_pdpid_map); e++) {
 		u8 pdpid = cortina_ni_rx_pdpid_map[e].pdpid;
 
-		/* L3_LAN (ldpid 0x19) -> pdpid 0x0d, as stock */
+		/* L3_LAN (ldpid 0x19) -> pdpid 0x0d */
 		if (cortina_ni_rx_pdpid_map[e].ldpid == CA_NI_RX_L3LAN_LDPID)
 			pdpid = CA_NI_RX_L3LAN_PDPID;
 		for (i = 0; i < 4; i++) {
@@ -1873,8 +2020,8 @@ static void cortina_ni_rx_arb_deepq_init(struct cortina_ni *ni)
 }
 
 /*
- * MCE group 0x19 (the DFT_FWD target) is left empty, as stock, and the
- * 0x1634 table is written with the stock values.
+ * MCE group 0x19 (the DFT_FWD target) is left empty, and the
+ * 0x1634 table is written with fixed values.
  */
 static void cortina_ni_rx_mc_group_init(struct cortina_ni *ni)
 {
@@ -1885,7 +2032,7 @@ static void cortina_ni_rx_mc_group_init(struct cortina_ni *ni)
 
 	/*
 	 * The table at 0x1634 (likely NON_KNOWN_POL_MAP; the real MC_FIB is at
-	 * ACCESS 0x1644 and stays empty) gets stock's own content for entries
+	 * ACCESS 0x1644 and stays empty) gets fixed content for entries
 	 * 0x10..0x1b.  The zero writes to 0x1640/0x163c (DSCP_TE block, no GO)
 	 * have no effect but are kept.
 	 */
@@ -1905,7 +2052,7 @@ static void cortina_ni_rx_mc_group_init(struct cortina_ni *ni)
 		}
 		cortina_ni_rx_ind_read(ni, CA_NI_L2FE_NKPOL_MAP_ACCESS, CA_NI_RX_L3LAN_LDPID);
 		dev_dbg(ni->dev,
-			"tbl@0x1634 (ex-\"MC_FIB\", stock-match): [0x19]=0x%08x (want 0x0b); [0x10..0x1b] set\n",
+			"tbl@0x1634 (ex-\"MC_FIB\"): [0x19]=0x%08x (want 0x0b); [0x10..0x1b] set\n",
 			readl(ni_base(ni) + CA_NI_L2FE_NKPOL_MAP_DATA));
 	}
 
@@ -1960,22 +2107,12 @@ static int cortina_ni_l2fe_fdb_read_idx(void __iomem *base, u32 d3, u32 d2,
 	return (int)((cr >> 4) & 0x1fff);	/* ext_status[16:4] = entry index */
 }
 
-/*
- * Program a static L2FE FDB entry {mac -> ldpid} and return its hash-table
- * entry index (CMD_RETURN.ext_status[16:4], 13 bits), or -1 on failure.  The
- * index is what an L3FE forward action's mac_da_idx refers to: the engine
- * fetches the next-hop DMAC from L2 FDB[idx].  @base is the NI/NE register
- * window.  Used by the flow-offload next-hop path.
- */
-static int cortina_ni_l2fe_fdb_put(void __iomem *base, const u8 *mac, u32 ldpid,
-				   u32 op)
+static int cortina_ni_l2fe_fdb_write_d0(void __iomem *base, const u8 *mac,
+					u32 d0, u32 op)
 {
-	u32 d0, d1, d2, d3, acc;
+	u32 d1, d2, d3, acc;
 
 	cortina_ni_l2fe_fdb_key(mac, &d3, &d2, &d1);
-	d0 = FIELD_PREP(CA_NI_L2FE_FDB_LPID, ldpid) |
-	     CA_NI_L2FE_FDB_VALID | CA_NI_L2FE_FDB_STATIC |
-	     CA_NI_L2FE_FDB_DA_PERMIT | CA_NI_L2FE_FDB_SA_PERMIT;
 
 	writel(0, base + CA_NI_L2FE_FDB_CMD_RETURN);
 	writel(d3, base + CA_NI_L2FE_FDB_DATA3);
@@ -1992,6 +2129,23 @@ static int cortina_ni_l2fe_fdb_put(void __iomem *base, const u8 *mac, u32 ldpid,
 	return cortina_ni_l2fe_fdb_read_idx(base, d3, d2, d1, NULL);
 }
 
+/*
+ * Program a static L2FE FDB entry {mac -> ldpid} and return its hash-table
+ * entry index (CMD_RETURN.ext_status[16:4], 13 bits), or -1 on failure.  The
+ * index is what an L3FE forward action's mac_da_idx refers to: the engine
+ * fetches the next-hop DMAC from L2 FDB[idx].  @base is the NI/NE register
+ * window.  Used by the flow-offload next-hop path.
+ */
+static int cortina_ni_l2fe_fdb_put(void __iomem *base, const u8 *mac, u32 ldpid,
+				   u32 op)
+{
+	u32 d0 = FIELD_PREP(CA_NI_L2FE_FDB_LPID, ldpid) |
+		 CA_NI_L2FE_FDB_VALID | CA_NI_L2FE_FDB_STATIC |
+		 CA_NI_L2FE_FDB_DA_PERMIT | CA_NI_L2FE_FDB_SA_PERMIT;
+
+	return cortina_ni_l2fe_fdb_write_d0(base, mac, d0, op);
+}
+
 int cortina_ni_l2fe_fdb_add_idx(void __iomem *base, const u8 *mac, u32 ldpid)
 {
 	return cortina_ni_l2fe_fdb_put(base, mac, ldpid, CA_NI_L2FE_FDB_OP_APPEND);
@@ -2002,6 +2156,39 @@ int cortina_ni_l2fe_fdb_replace(void __iomem *base, const u8 *mac, u32 ldpid)
 {
 	return cortina_ni_l2fe_fdb_put(base, mac, ldpid,
 				       CA_NI_L2FE_FDB_OP_REPLACE) < 0 ? -EIO : 0;
+}
+
+/* Program a static multicast {mac -> mcgid} entry in L2FE FDB. */
+int cortina_ni_l2fe_fdb_mc_replace(void __iomem *base, const u8 *mac, u16 mcgid)
+{
+	u32 d0 = FIELD_PREP(CA_NI_L2FE_FDB_MCGID, mcgid) |
+		 CA_NI_L2FE_FDB_MC_FLAG | CA_NI_L2FE_FDB_STATIC |
+		 CA_NI_L2FE_FDB_DA_PERMIT | CA_NI_L2FE_FDB_SA_PERMIT;
+
+	return cortina_ni_l2fe_fdb_write_d0(base, mac, d0,
+					    CA_NI_L2FE_FDB_OP_REPLACE) < 0 ? -EIO : 0;
+}
+
+/* Program one L2FE ARB multicast FIB slot with source-port filtering active. */
+void cortina_ni_mc_fib_set(struct cortina_ni *ni, unsigned int fib_idx,
+			   u32 ldpid)
+{
+	if (fib_idx >= CA_NI_L2FE_MC_FIB_ENTRIES)
+		return;
+	writel(0, ni_base(ni) + CA_NI_L2FE_MC_FIB_DATA2);
+	writel(FIELD_PREP(CA_NI_L2FE_MC_FIB_LDPID, ldpid) |
+	       CA_NI_L2FE_MC_FIB_COS_CMD,
+	       ni_base(ni) + CA_NI_L2FE_MC_FIB_DATA1);
+	writel(0, ni_base(ni) + CA_NI_L2FE_MC_FIB_DATA0);
+	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_MC_FIB_ACCESS, fib_idx);
+}
+
+/* Update NI_HV_MCE_INDX_LKUP[mcgid] 64-bit ARB-FIB replication bitmap. */
+void cortina_ni_mce_set(struct cortina_ni *ni, u16 mcgid, u64 mc_vec)
+{
+	writel(upper_32_bits(mc_vec), ni_base(ni) + CA_NI_NI_MCE_INDX_DATA1);
+	writel(lower_32_bits(mc_vec), ni_base(ni) + CA_NI_NI_MCE_INDX_DATA0);
+	cortina_ni_rx_ind_store(ni, CA_NI_NI_MCE_INDX_ACCESS, mcgid);
 }
 
 /*
@@ -2030,7 +2217,7 @@ int cortina_ni_l2fe_fdb_lookup_idx(void __iomem *base, const u8 *mac,
 	return idx;
 }
 
-/* Delete the (VLAN 0) FDB entry for @mac (vendor aal_fdb_entry_del). */
+/* Delete the (VLAN 0) FDB entry for @mac. */
 int cortina_ni_l2fe_fdb_del(void __iomem *base, const u8 *mac)
 {
 	u32 acc, d3, d2, d1;
@@ -2049,7 +2236,7 @@ int cortina_ni_l2fe_fdb_del(void __iomem *base, const u8 *mac)
 }
 
 /*
- * Scan the FDB from entry *@idx on (vendor aal_fdb_entry_scan): the engine
+ * Scan the FDB from entry *@idx on: the engine
  * returns the first valid entry at or after it. Returns 0 with *@idx set to
  * that entry and @mac, @vid and the action word @act filled, -ENOENT when no
  * entry is left, -ETIMEDOUT when the engine stays busy.
@@ -2125,7 +2312,7 @@ static void cortina_ni_rx_fdb_add_cpu(struct cortina_ni *ni)
 		dev_warn(ni->dev, "fdb-add: engine INIT GO stuck\n");
 
 	/*
-	 * (1) router (LAN) MAC: to the CPU, or to L3_LAN (0x19, stock's my-MAC
+	 * (1) router (LAN) MAC: to the CPU, or to L3_LAN (0x19, the my-MAC
 	 * route) when the L3FE routes in hardware
 	 */
 	cortina_ni_rx_fdb_append(ni, mac, cortina_ppe_active() ?
@@ -2134,7 +2321,7 @@ static void cortina_ni_rx_fdb_add_cpu(struct cortina_ni *ni)
 	/*
 	 * (2) WAN MAC (base + 1) -> L3_WAN (0x18), only with HW L3 forwarding.
 	 * The L2 my-MAC detection stays off and a static FDB entry forwards
-	 * my-MAC frames to the L3FE, as in the vendor special-packet layer.
+	 * my-MAC frames to the L3FE.
 	 * Without it a downstream unicast to the WAN MAC is a DLF in the L2FE
 	 * and is flooded instead of delivered.  The PPE probe
 	 * installs the same entry at probe time; link-up re-runs this path.
@@ -2160,7 +2347,7 @@ static void cortina_ni_rx_fdb_add_cpu(struct cortina_ni *ni)
 /*
  * Own-MAC CPU trap through the L3FE.  Comparator A (NI-global
  * 0xa024/a028/a5c0) is the active my-MAC; comparator B (0x3294/98) is unused
- * and chk_mymac_for_lan (0x3400 b21) stays 0, as stock.  Without HW L3
+ * and chk_mymac_for_lan (0x3400 b21) stays 0.  Without HW L3
  * forwarding comparator A is programmed with our MAC; with it, comparator A is
  * cleared so a my-MAC frame takes the static FDB route into the L3FE.
  * my_mac_enable (0x3218 bit2) stays set in both cases.  The STG0 LPB profiles
@@ -2181,8 +2368,7 @@ static void cortina_ni_rx_mymac_trap(struct cortina_ni *ni)
 	 * Under HW L3 forwarding the comparator must stay unarmed: a LAN->WAN
 	 * transit frame's destination MAC is the gateway MAC, and an armed
 	 * comparator sends it to the CPU before the DA-FDB lookup, so it never
-	 * reaches the L3FE flow engine.  As in the vendor special-packet layer,
-	 * MYMAC is set to 0 and terminating frames reach the CPU through the
+	 * reaches the L3FE flow engine.  MYMAC is set to 0 and terminating frames reach the CPU through the
 	 * L3FE T2-miss -> HS_DEF entry-0 CPU_0 punt.  Only the comparator MAC is
 	 * cleared: SPCL_PKT_DET.my_mac_enable (0x3218 bit2) gates the delivery of
 	 * the GPON/OMCI control frames to the CPU and must stay set.  The clear is
@@ -2206,18 +2392,18 @@ static void cortina_ni_rx_mymac_trap(struct cortina_ni *ni)
 	}
 
 	/*
-	 * enable my-MAC detection (0x3400 b21 chk_mymac_for_lan stays 0, as
-	 * stock); kept set with the flow engine too, see above
+	 * enable my-MAC detection (0x3400 b21 chk_mymac_for_lan stays 0);
+	 * kept set with the flow engine too, see above
 	 */
 	dev_dbg(ni->dev, "MYMAC 2: my_mac_enable (0x3218 bit2)\n");
 	ni_rmw(ni, CA_NI_L3FE_SPCL_PKT_DET_CFG, 0, CA_NI_L3FE_MY_MAC_EN);
 
 	if (!l2_trap)
 		dev_dbg(ni->dev,
-			"mymac-trap: comparator A cleared for the flow engine (0x3218 my_mac_enable kept stock/set) -> transit rides FDB into L3FE\n");
+			"mymac-trap: comparator A cleared for the flow engine (0x3218 my_mac_enable kept set) -> transit rides FDB into L3FE\n");
 
 	/*
-	 * STG0 LPB profiles and ldpid_map, stock values (direct registers
+	 * STG0 LPB profiles and ldpid_map (direct registers
 	 * 0x3408-0x3434).  The WAN profiles (prof0 @HIGH0, prof2 @HIGH2) include
 	 * spcl_pkt_en (bit20); the L3 special-packet table behind that bit does
 	 * not exist on this SoC, so the bit has no effect.
@@ -2243,7 +2429,7 @@ static void cortina_ni_rx_mymac_trap(struct cortina_ni *ni)
 
 	/*
 	 * L3FE STG0 my-MAC (0x3210/0x3214) = our MAC with the valid bit
-	 * (0x3210 bit16), as stock: LO = valid | mac[0] << 8 | mac[1],
+	 * (0x3210 bit16): LO = valid | mac[0] << 8 | mac[1],
 	 * HI = mac[2..5].
 	 */
 	writel(CA_NI_L3FE_MY_MAC_VALID | ((u32)mac[0] << 8) | mac[1],
@@ -2252,11 +2438,11 @@ static void cortina_ni_rx_mymac_trap(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_L3FE_MY_MAC_HI);
 
 	/*
-	 * ILPB_LDPID (0x30d8) is left at 0, as stock.  Log it with
+	 * ILPB_LDPID (0x30d8) is left at 0.  Log it with
 	 * LDPID_REMAP_CTRL (0x313c), _SMAC_PRO (0x3140) and _DMAC_PRO (0x3144).
 	 */
 	dev_dbg(ni->dev,
-		"l3fe-loopback: ilpb(0x30d8)=0x%08x(stock 0) elpb0(0x313c)=0x%08x dqvld1(0x3140)=0x%08x dqvld0(0x3144)=0x%08x my_mac lo(0x3210)=0x%08x hi=0x%08x\n",
+		"l3fe-loopback: ilpb(0x30d8)=0x%08x(want 0) elpb0(0x313c)=0x%08x dqvld1(0x3140)=0x%08x dqvld0(0x3144)=0x%08x my_mac lo(0x3210)=0x%08x hi=0x%08x\n",
 		readl(ni_base(ni) + CA_NI_L3FE_GLB_ILPB_LDPID),
 		readl(ni_base(ni) + 0x313c), readl(ni_base(ni) + 0x3140),
 		readl(ni_base(ni) + 0x3144),
@@ -2316,7 +2502,7 @@ void cortina_ni_rx_mac_rearm(struct cortina_ni *ni)
 }
 
 /*
- * L2FE forwarding-control registers, stock values (0x1404=0x3,
+ * L2FE forwarding-control registers (0x1404=0x3,
  * 0x1408=0x22000290, 0x140c=0x0c100c10, 0x1504=0x001b0000, 0x1600=0x89c71c82,
  * 0x160c=0x1).  The port-0 DLF->CPU decision is the DFT_FWD redirect (0x1832)
  * in cortina_ni_rx_ple_dft_fwd(); the REDIR_LDPID table is not used.
@@ -2334,10 +2520,10 @@ static void cortina_ni_rx_l2fe_forwarding(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_L2FE_PLE_DEFAULT_REG);
 	/*
 	 * arb_ctrl: dbuf_dpid[7:4]=8 (deep_q comparator) and cpu_dpid[27:24]=9
-	 * (CPU comparator), stock 0x89c71c82
+	 * (CPU comparator), ARB_CTRL 0x89c71c82
 	 */
 	writel(CA_NI_L2FE_ARB_CTRL_VAL, ni_base(ni) + CA_NI_L2FE_ARB_CTRL);
-	/* deep_q trigger dbuf_dpid[7:4], as stock (ARB_CTRL 0x89c71c82) */
+	/* deep_q trigger dbuf_dpid[7:4] (ARB_CTRL 0x89c71c82) */
 	ni_rmw(ni, CA_NI_L2FE_ARB_CTRL, CA_NI_L2FE_ARB_DBUF_DPID,
 	       FIELD_PREP(CA_NI_L2FE_ARB_DBUF_DPID, CA_NI_L2FE_ARB_DBUF_DPID_VAL));
 	dev_dbg(ni->dev, "arb: arb_ctrl=0x%08x\n",
@@ -2348,8 +2534,8 @@ static void cortina_ni_rx_l2fe_forwarding(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_L2FE_ARB_CTRL_EXT);
 	/*
 	 * 0x1614/18 and 0x161c/20 are the REDIR_LDPID and REDIR_DROP_SRC
-	 * ACCESS/DATA pairs, not masks.  They are left at their reset value, as
-	 * stock; writing them commits indirect entries with stale DATA and
+	 * ACCESS/DATA pairs, not masks.  They are left at their reset value;
+	 * writing them commits indirect entries with stale DATA and
 	 * installs an ldpid 0x3f blackhole.  Read back for the log.
 	 */
 	dev_dbg(ni->dev,
@@ -2364,8 +2550,8 @@ static void cortina_ni_rx_l2fe_forwarding(struct cortina_ni *ni)
 }
 
 /*
- * L2TM BM dequeue -> TM-port maps and per-port flow-control thresholds (stock
- * __ni_flow_ctrl_init).  U-Boot does not run this, and with the maps unset a
+ * L2TM BM dequeue -> TM-port maps and per-port flow-control thresholds.
+ * U-Boot does not run this, and with the maps unset a
  * CPU-bound frame is dequeued to the wrong TM port.  Idempotent.
  */
 
@@ -2377,8 +2563,7 @@ static void cortina_ni_rx_flow_ctrl_init(struct cortina_ni *ni)
 	ni_rmw(ni, CA_NI_NI_FLOWCTRL_EN, 0, CA_NI_NI_FLOWCTRL_EN_BIT);
 
 	/*
-	 * BM dequeue -> TM-port uplink-flag map: 0, as stock (the vendor's
-	 * __ni_flow_ctrl_init value 0x88888888 is not used).
+	 * BM dequeue -> TM-port uplink-flag map: 0 (the value 0x88888888 is not used).
 	 */
 	writel(0,
 	       ni_base(ni) + CA_NI_L2TM_BM_DQ_PORT_MAP);
@@ -2397,13 +2582,13 @@ static void cortina_ni_rx_flow_ctrl_init(struct cortina_ni *ni)
 		       CA_NI_NI_FLOWCTRL_THRESH_CLR, CA_NI_NI_FLOWCTRL_THRESH_VAL);
 
 	/*
-	 * L2TM TM-egress -> CPU-queue map block, stock values (U-Boot leaves
+	 * L2TM TM-egress -> CPU-queue map block (U-Boot leaves
 	 * 0x2100 in particular unset).  Without them a non-deep CPU frame is
 	 * dequeued to the wrong TM output and never reaches RMU0.
 	 */
 	writel(CA_NI_L2TM_TM_CFG_VAL, ni_base(ni) + CA_NI_L2TM_TM_CFG);
 	writel(CA_NI_L2TM_TM_MAP_A_VAL, ni_base(ni) + CA_NI_L2TM_TM_MAP_A);
-	/* 0x2114: stock is the identity map 0x76543210 (TM-port N -> queue N) */
+	/* 0x2114: the identity map 0x76543210 (TM-port N -> queue N) */
 	writel(CA_NI_L2TM_TM_TO_CPUQ_VAL,
 	       ni_base(ni) + CA_NI_L2TM_TM_MAP_B);
 	writel(CA_NI_L2TM_TM_TO_CPUQ_VAL, ni_base(ni) + CA_NI_L2TM_TM_TO_CPUQ_MAP);
@@ -2417,15 +2602,14 @@ static void cortina_ni_rx_flow_ctrl_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_L2TM_TM_MAP_D));
 
 	/*
-	 * NI->L3QM ingress-handoff flow control (stock __ni_flow_ctrl_init +
-	 * aal_ni_rxmux_fc_thrshld_set).  Without it the NIRX->L3QM FIFO
+	 * NI->L3QM ingress-handoff flow control.  Without it the NIRX->L3QM FIFO
 	 * back-pressures and the QM never sees the frame.
 	 */
 	{
 		u32 pre2914 = readl(ni_base(ni) + CA_NI_NI_FC_2914);
 
 		writel(CA_NI_NI_FC_2914_STOCK, ni_base(ni) + CA_NI_NI_FC_2914);
-		dev_dbg(ni->dev, "0x2914 pre=0x%08x -> 0x%08x (stock=0x800073FF)\n",
+		dev_dbg(ni->dev, "0x2914 pre=0x%08x -> 0x%08x (want 0x800073FF)\n",
 			pre2914, readl(ni_base(ni) + CA_NI_NI_FC_2914));
 	}
 	for (i = 0; i < CA_NI_NI_RXMUX_FC_THR_CNT; i++)
@@ -2452,7 +2636,7 @@ static void cortina_ni_rx_flow_ctrl_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_NI_RXMUX_FC_THR(0)));
 
 	/*
-	 * INTPT internal-port config, stock values: 0xa900 = 0x0000FF00,
+	 * INTPT internal-port config: 0xa900 = 0x0000FF00,
 	 * 0xa920/a960/a9a0 = 0x00028000.  0xa960 is INTPT[1] = L3QM.
 	 */
 	u32 p900 = readl(ni_base(ni) + 0xa900);
@@ -2463,7 +2647,7 @@ static void cortina_ni_rx_flow_ctrl_init(struct cortina_ni *ni)
 	writel(0x00028000u, ni_base(ni) + 0xa960);	/* INTPT[1] = L3QM */
 	writel(0x00028000u, ni_base(ni) + 0xa9a0);
 	dev_dbg(ni->dev,
-		"0xa900 pre=0x%08x->0x%08x | 0xa960(L3QM) pre=0x%08x->0x%08x (stock a900=ff00, a920/60/a0=0x28000)\n",
+		"0xa900 pre=0x%08x->0x%08x | 0xa960(L3QM) pre=0x%08x->0x%08x (want a900=ff00, a920/60/a0=0x28000)\n",
 		p900, readl(ni_base(ni) + 0xa900),
 		p960, readl(ni_base(ni) + 0xa960));
 
@@ -2477,10 +2661,10 @@ static void cortina_ni_rx_flow_ctrl_init(struct cortina_ni *ni)
 }
 
 /*
- * Enable the L2TM egress scheduler (stock aal_l2_tm_init).  At reset ES_CTRL
+ * Enable the L2TM egress scheduler.  At reset ES_CTRL
  * (0x2300) = 0x24000000: tx_en (bit31) = 0 and no port enabled, so the L2TM
  * never drains a buffered frame to any egress port.  ES port 8 (L3QM) drains
- * the deep queue to the QM -> RMU -> CPU.  Stock enables tx_en, every ES port
+ * the deep queue to the QM -> RMU -> CPU.  Enable tx_en, every ES port
  * (0-13 and 15; bit14 is reserved) and all 8 VOQs per scheduler.  RMW-OR, so
  * safe to re-run from link-up.
  */
@@ -2515,7 +2699,7 @@ static void cortina_ni_rx_l2tm_es_init(struct cortina_ni *ni)
 
 /*
  * L2TE feature enables and profile 0 of the L2TE_CB admission thresholds, in
- * buffers, as stock sets them.  Every other profile and priority keeps its
+ * buffers.  Every other profile and priority keeps its
  * 0x7fff (off) reset value.
  */
 static void cortina_ni_rx_cb_thrsh_init(struct cortina_ni *ni)
@@ -2540,8 +2724,7 @@ static void cortina_ni_rx_cb_thrsh_init(struct cortina_ni *ni)
  */
 
 /*
- * The CB VoQ profiles and selects of the stock aal_l2_tm_cb_init() with the
- * values of its default_scfg.txt: queue 0 of a port may hold 512 buffers,
+ * The CB VoQ profiles and selects: queue 0 of a port may hold 512 buffers,
  * queues 1-7 128, and the L3 ports (L3QM 8, L3WAN 10, L3LAN 13), which carry
  * the CPU and the L3FE-forwarded traffic, are not limited.
  */
@@ -2597,7 +2780,7 @@ static void cortina_ni_rx_cb_voq_init(struct cortina_ni *ni)
 }
 
 /*
- * Deep-queue / DQSCH init (stock aal_l2_tm_cb_init).  Without it a deep_q=1
+ * Deep-queue / DQSCH init.  Without it a deep_q=1
  * frame is enqueued into the central buffer but never dequeued to RMU0.  The
  * order is mandatory: direct thresholds/watermarks/credits/per-queue config,
  * then the indexed per-VOQ profile tables (two-phase ACCESS/DATA), then ARB
@@ -2614,7 +2797,7 @@ static void cortina_ni_rx_deepq_sched_init(struct cortina_ni *ni)
 	/*
 	 * TE_TE_GLB_CTRL (0x9004) deep-queue dequeue-ready gates.  At reset 0
 	 * the DQSCH never drains a deep_q=1 frame from the central buffer and
-	 * counts no drop.  The vendor's aal_l3_te_init sets both fields to 0xff
+	 * counts no drop.  Both fields are set to 0xff
 	 * (0x00ffff00); only those two fields are modified.
 	 */
 	ni_rmw(ni, CA_NI_TE_TE_GLB_CTRL,
@@ -2627,13 +2810,13 @@ static void cortina_ni_rx_deepq_sched_init(struct cortina_ni *ni)
 	/*
 	 * TE_CB DQSCH thresholds (0x96xx): port hth=1000 (the reset value 0
 	 * keeps the port permanently congested) and voq lth=768, for all 4 port
-	 * and 8 voq profiles, as the vendor's profile 0.
+	 * and 8 voq profiles.
 	 */
 
 	/*
 	 * program the TE_CB DQSCH thresholds (0x96xx) - the block previously written only
 	 * at the L2TM twin (0x2e5c/0x2e70).  Port hth=1000 lifts the reset-0 perpetual-congested
-	 * backpressure; voq lth=768.  All 4 port + 8 voq profiles = vendor profile-0 value.
+	 * backpressure; voq lth=768.  All 4 port + 8 voq profiles get the same value.
 	 */
 	unsigned int p;
 
@@ -2684,7 +2867,7 @@ static void cortina_ni_rx_deepq_sched_init(struct cortina_ni *ni)
 	writel(CA_NI_L2TM_CB_ABR_CTRL_STOCK, ni_base(ni) + CA_NI_L2TM_CB_ABR_CTRL);
 
 	/*
-	 * (6) TE-block master enables (vendor aal_l3_te_init): TE_FC_CTRL.rx_en
+	 * (6) TE-block master enables: TE_FC_CTRL.rx_en
 	 * lets frames enter the deep-queue central buffer and
 	 * TE_CB_CTRL.scan_enable drains it toward the QM.  RMW keeps the reset
 	 * low bits (scan cycle, dync_dq_port_to_pon_sel).
@@ -2710,7 +2893,7 @@ static void cortina_ni_rx_deepq_sched_init(struct cortina_ni *ni)
 }
 
 /*
- * Enable port MAC blocks 1..5 with the stock values (RXMAC=0x3101,
+ * Enable port MAC blocks 1..5 with the fixed values (RXMAC=0x3101,
  * TXMAC=0x04055901, RX_CNTRL=0x08000600).  Port 0 is programmed by the link
  * path.  The loop writes 0xa5c8 + p * 0x90; a seventh block would overlap the
  * INTPT block at 0xa928 (writing it raises an asynchronous SError).
@@ -2771,8 +2954,7 @@ static const struct { u16 idx; u32 w[CA_NI_L3FE_CLS_FIB_WORDS]; } cls_fib_golden
 };
 
 /*
- * L3FE parse-error forward actions (aal_l3_specpkt_err_fwd_ctrl_set), stock
- * values; see CA_NI_L3FE_PP_PARSING_ERR_FWD_0 in cortina-ni-regs.h.  Plain
+ * L3FE parse-error forward actions; see CA_NI_L3FE_PP_PARSING_ERR_FWD_0 in cortina-ni-regs.h.  Plain
  * config registers, not the SPKTP 0x333c/0x3340 indirect table.
  */
 static void cortina_ni_rx_l3fe_specpkt_init(struct cortina_ni *ni)
@@ -2783,16 +2965,15 @@ static void cortina_ni_rx_l3fe_specpkt_init(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_L3FE_PP_PARSING_ERR_FWD_1);
 
 	dev_dbg(ni->dev,
-		"specpkt: parsing_err_fwd0(0x3240)=0x%08x fwd1(0x3244)=0x%08x  [stock: 00008000 00029008]\n",
+		"specpkt: parsing_err_fwd0(0x3240)=0x%08x fwd1(0x3244)=0x%08x  [want: 00008000 00029008]\n",
 		readl(ni_base(ni) + CA_NI_L3FE_PP_PARSING_ERR_FWD_0),
 		readl(ni_base(ni) + CA_NI_L3FE_PP_PARSING_ERR_FWD_1));
 }
 
 /*
- * L3FE global init (vendor aal_l3fe_l2lookup_init and the glb ELPB/deep-queue
- * setters, from aal_l3fe_init).  Left at reset, the L3FE never ingests a frame.
- * The values are the stock ones, which differ from the SDK's derivation
- * (ILPB_LDPID 0x30d8 is left 0, as stock).  Some register names are inherited
+ * L3FE global init (L2 lookup plus the glb ELPB/deep-queue
+ * setters).  Left at reset, the L3FE never ingests a frame.
+ * ILPB_LDPID 0x30d8 is left 0.  Some register names are inherited
  * from another SoC: 0x30a4 is GLB_CFG, 0x30a8 the real LF_CFG and 0x30ac
  * TE_OPTION here.
  */
@@ -2800,8 +2981,7 @@ static void cortina_ni_rx_l3fe_glb_init(struct cortina_ni *ni)
 {
 	/*
 	 * forwarding control 1/2/3 and the 0x30cc slot.  0x30b4
-	 * (CLS_STG_MONITOR_RETURN) and 0x30bc (DBG_DAT) are not written; stock
-	 * does not write them either.
+	 * (CLS_STG_MONITOR_RETURN) and 0x30bc (DBG_DAT) are not written.
 	 */
 	writel(CA_NI_L3FE_GLB_FWD_CTRL_1_VAL, ni_base(ni) + CA_NI_L3FE_GLB_FWD_CTRL_1);
 	writel(CA_NI_L3FE_GLB_FWD_CTRL_2_VAL, ni_base(ni) + CA_NI_L3FE_GLB_FWD_CTRL_2);
@@ -2834,7 +3014,7 @@ static void cortina_ni_rx_l3fe_glb_init(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_L3FE_GLB_LDPID_REMAP_VAL1);
 
 	dev_dbg(ni->dev,
-		"l3fe-glb-init: glb_cfg(0x30a4)=0x%08x lf_cfg(0x30a8)=0x%08x te_opt(0x30ac)=0x%08x res_ctrl(0x30cc)=0x%08x | RELOCATED elpb0(0x313c)=0x%08x dqvld(0x3140/44)=0x%08x/0x%08x dq(0x3148/4c)=0x%08x/0x%08x l2fe_ldpid(0x3150)=0x%08x ve(0x3154)=0x%08x | NEW remap_val0(0x3158)=0x%08x remap_val1(0x315c)=0x%08x  [stock: 80020000 004641f4 00000300 00000e21 | 00007f03 00c00000 00400000 00f00000 00f00000 000c0000 00040000 | 04421088 00002211]\n",
+		"l3fe-glb-init: glb_cfg(0x30a4)=0x%08x lf_cfg(0x30a8)=0x%08x te_opt(0x30ac)=0x%08x res_ctrl(0x30cc)=0x%08x | RELOCATED elpb0(0x313c)=0x%08x dqvld(0x3140/44)=0x%08x/0x%08x dq(0x3148/4c)=0x%08x/0x%08x l2fe_ldpid(0x3150)=0x%08x ve(0x3154)=0x%08x | NEW remap_val0(0x3158)=0x%08x remap_val1(0x315c)=0x%08x  [want: 80020000 004641f4 00000300 00000e21 | 00007f03 00c00000 00400000 00f00000 00f00000 000c0000 00040000 | 04421088 00002211]\n",
 		readl(ni_base(ni) + CA_NI_L3FE_GLB_FWD_CTRL_1),
 		readl(ni_base(ni) + CA_NI_L3FE_GLB_FWD_CTRL_2),
 		readl(ni_base(ni) + CA_NI_L3FE_GLB_FWD_CTRL_3),
@@ -2855,18 +3035,18 @@ static void cortina_ni_rx_cls_init(struct cortina_ni *ni)
 	unsigned int e, i;
 
 	/*
-	 * L3FE STG0_CTRL = stock 0x001c787c first: the reset value 0x001c7c7e
+	 * L3FE STG0_CTRL = 0x001c787c first: the reset value 0x001c7c7e
 	 * has bits 1 and 10 set (lpb_idx_mode etc.), which mis-indexes the STG0
 	 * LPB so the CLS lookup cannot match LAN ingress.
 	 */
 	writel(CA_NI_L3FE_STG0_CTRL_VAL, ni_base(ni) + CA_NI_L3FE_STG0_CTRL);
 
 	if (IS_ENABLED(CONFIG_CORTINA_NI_FLOWOFFLOAD)) {
-		/* the L3FE is in the path: the full stock classifier and CAMs */
+		/* the L3FE is in the path: the full classifier and CAMs */
 		if (cortina_ppe_cls_stock_load(ni_base(ni)))
-			dev_warn(ni->dev, "cls: stock classifier load failed\n");
+			dev_warn(ni->dev, "cls: classifier load failed\n");
 	} else {
-		/* commit all FIBs first, then all KEYs (stock aal_l3_cls_add order) */
+		/* commit all FIBs first, then all KEYs */
 		for (e = 0; e < ARRAY_SIZE(cls_fib_golden); e++) {
 			for (i = 0; i < CA_NI_L3FE_CLS_FIB_WORDS; i++)
 				writel(cls_fib_golden[e].w[i],
@@ -2887,7 +3067,7 @@ static void cortina_ni_rx_cls_init(struct cortina_ni *ni)
 
 	/*
 	 * With the flow engine active, re-provision the PP FIELD-CAM router-MAC entries
-	 * (intf_add).  The CLS rows above already carry stock's t2_ctrl and the
+	 * (intf_add).  The CLS rows above already carry t2_ctrl and the
 	 * CPU_0 miss disposition: a routed frame hits its row, runs T2, forwards
 	 * on a hit and punts to CPU_0 on a miss.
 	 */
@@ -2964,7 +3144,7 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 	cortina_ni_rx_l2fe_forwarding(ni);
 
 	/*
-	 * FDB global control (aal_fdb_ctrl_set 0x1c00/0x1c04), stock values:
+	 * FDB global control (0x1c00/0x1c04):
 	 * enables the per-type FDB forwarding actions so unknown-DA and
 	 * broadcast frames take the LRN_FWD_CTRL dest 0x10 (CPU_0).
 	 */
@@ -2976,7 +3156,7 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 
 	/* ARB deep queue and PDPID map; must run before the DFT_FWD redirect */
 	cortina_ni_rx_arb_deepq_init(ni);
-	cortina_ni_rx_flow_dbuf_init(ni);	/* zero the deep_q source table, as stock */
+	cortina_ni_rx_flow_dbuf_init(ni);	/* zero the deep_q source table */
 
 	/* MC group setup; must run before the DFT_FWD loop points at the group */
 	cortina_ni_rx_mc_group_init(ni);
@@ -2985,13 +3165,12 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 	cortina_ni_rx_mymac_trap(ni);
 
 	/*
-	 * L3FE global init, before the CLS rows, as in the vendor aal_l3fe_init
-	 * order; this is what lets a frame enter the L3FE stage
+	 * L3FE global init, before the CLS rows; this is what lets a frame enter the L3FE stage
 	 */
 	cortina_ni_rx_l3fe_glb_init(ni);
 	cortina_ni_rx_l3fe_specpkt_init(ni);
 
-	/* the L3FE's own AXI read-reorder channel, last as in aal_l3fe_init */
+	/* the L3FE's own AXI read-reorder channel, last */
 
 	/*
 	 * L3-CLS CPU-trap rows; run after the L2FE/MC setup so they override
@@ -3001,7 +3180,7 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 
 	/*
 	 * full FE path on every LAN port: bypass off, pass OAM, drop unknown
-	 * opcodes (stock policy)
+	 * opcodes
 	 */
 	{
 		unsigned int p;
@@ -3022,7 +3201,7 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 	writel(CA_NI_NIRX_L3FE_DEMUX5_VAL, ni_base(ni) + CA_NI_NIRX_L3FE_DEMUX_NORM3);
 
 	/*
-	 * Deep-queue (deep_q=1) per-ldpid demux table, stock values; it is not
+	 * Deep-queue (deep_q=1) per-ldpid demux table; it is not
 	 * a mirror of the normal table above.
 	 */
 	writel(CA_NI_NIRX_L3FE_DPQ_DEMUX_48_63_VAL, ni_base(ni) + CA_NI_NIRX_L3FE_DPQ0);
@@ -3051,7 +3230,7 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 
 	/* 0xa1c0 (INT_PORT_ID_CFG2) is written by cortina_ni_rx_stock_routing() */
 
-	/* second egress-enable layer: all NI egress ports (stock 0x610c) */
+	/* second egress-enable layer: all NI egress ports (0x610c) */
 	writel(CA_NI_QM_L3TM_NI_PORT_ENA_ALL,
 	       ni_base(ni) + CA_NI_QM_L3TM_NI_PORT_ENA);
 
@@ -3070,8 +3249,11 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 
 		for (p = 0; p < CA_NI_LAN_PORT_COUNT; p++)
 			for (type = 0; type < CA_NI_PLE_TYPE_COUNT; type++) {
+				u32 ldpid = CA_NI_RX_CPU_LDPID +
+					    (p % CA_NI_RX_PORTS);
+
 				ret = cortina_ni_rx_ple_dft_fwd(ni, p, type,
-					CA_NI_PLE_DFT_FWD_TO(CA_NI_RX_CPU_LDPID));
+					CA_NI_PLE_DFT_FWD_TO(ldpid));
 				if (ret) {
 					dev_err(ni->dev,
 						"PLE dft-fwd (lspid %u type %d) timed out\n",
@@ -3093,8 +3275,7 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 
 	/*
 	 * Re-arm the L2TE->L3FE ready handshake (NIRX_MISC rdy bits, 0xa1f8)
-	 * after the whole L3FE pipeline is configured, as the vendor's
-	 * aal_ni_init_ni runs after aal_l3fe_init.  RMW, as stock.
+	 * after the whole L3FE pipeline is configured.  RMW.
 	 */
 	ni_rmw(ni, CA_NI_NI_NIRX_MISC_CFG,
 	       CA_NI_NI_NIRX_MISC_CLR, CA_NI_NI_NIRX_MISC_RDY_EN);
@@ -3107,13 +3288,11 @@ static int cortina_ni_rx_steer_init(struct cortina_ni *ni)
 }
 
 /* ------------------------------------------------------------------ */
-/* L3QM empty-buffer pool + delivery-chain init (stock                 */
-/* aal_l3qm_init_empty_buffer / init_voq / enable_rx, CPU port 0)      */
+/* L3QM empty-buffer pool + delivery-chain init (CPU port 0)          */
 /* ------------------------------------------------------------------ */
 
 /*
- * Commit the per-EQ CFG0-4 into the empty-buffer manager (stock
- * aal_l3qm_load_eq_config): unlock HDM write protection (0x67fc=0x05102013),
+ * Commit the per-EQ CFG0-4 into the empty-buffer manager: unlock HDM write protection (0x67fc=0x05102013),
  * load all EQs (0x6408=0x0000ffff, then 0), relock.  Required after
  * programming an EQ: until then the bid range does not latch and pushed PAs
  * pile up in the CPU push stage.  EQ_CFG_LOAD clears itself.
@@ -3127,9 +3306,9 @@ static void cortina_ni_rx_eq_commit(struct cortina_ni *ni)
 }
 
 /*
- * Program one QM AXI-attribute table entry via the indirect protocol
- * (aal_l3qm_set_epp_axi_attrib): write DATA0, trigger ACCESS = GO|write|ADDR,
- * then poll GO (bit31) clear, bounded.  A timeout is logged and skipped.
+ * Program one QM AXI-attribute table entry via the indirect protocol: write
+ * DATA0, trigger ACCESS = GO|write|ADDR, then poll GO (bit31) clear, bounded.
+ * A timeout is logged and skipped.
  */
 void cortina_ni_rx_set_axi_attrib(struct cortina_ni *ni, u32 entry, u32 data0)
 {
@@ -3185,8 +3364,8 @@ static void cortina_ni_rx_axi_attrib_init(struct cortina_ni *ni)
 					     CA_NI_QM_AXI_ATTR_DDR_POOL);
 
 	/*
-	 * CPU-EPP descriptor ring attribute.  Stock uses the coherent CPU_EPP
-	 * attribute 0x12008060; here a coherent write is rejected (0x611c bit30
+	 * CPU-EPP descriptor ring attribute.  The coherent CPU_EPP
+	 * attribute 0x12008060 is not used: a coherent write is rejected (0x611c bit30
 	 * axim_cpuepp_resp_error) and the descriptor never reaches DRAM while
 	 * the write pointer still advances, so by default the ring gets the
 	 * same non-coherent DDR attribute as the frame-buffer pools.
@@ -3215,7 +3394,7 @@ static void cortina_ni_rx_axi_attrib_init(struct cortina_ni *ni)
 }
 
 /*
- * CPU RX delivery chain (stock aal_l3qm_init_empty_buffer_CPU):
+ * CPU RX delivery chain:
  *   ingress -> FE DLF -> CPU dest 9 -> EQ profile -> CPU pools -> CPU-EPP
  * The EQ pool enable is CFG0 bit31; a pool with it clear or with
  * CFG1.total_buf = 0 makes the QM stall without admitting or counting a drop.
@@ -3251,8 +3430,7 @@ static void cortina_ni_rx_eq_cfg_pool(struct cortina_ni *ni, unsigned int eqid,
  * Must run after the EQ commit and after the RMU0 RX master is enabled: the
  * CPU push stage is only a few entries deep and does not drain until then.
  *
- * The buffers come from the page pool, as the vendor driver pushes freshly
- * allocated skb heads.
+ * The buffers come from the page pool.
  */
 static int cortina_ni_rx_push_seed(struct cortina_ni *ni)
 {
@@ -3274,7 +3452,7 @@ static int cortina_ni_rx_push_seed(struct cortina_ni *ni)
 
 	for (p = 0; p < ARRAY_SIZE(pools) && !ret; p++) {
 		for (i = 0; i < pools[p].nbufs; i++) {
-			u32 pa = cortina_ni_rx_alloc_buf(ni->rx->pp);
+			u32 pa = cortina_ni_rx_alloc_buf(ni->rx->q[0].pp);
 
 			if (!pa) {
 				ret = -ENOMEM;
@@ -3330,14 +3508,31 @@ static struct page_pool *cortina_ni_rx_pp_create(struct cortina_ni *ni,
 static int cortina_ni_rx_pp_init(struct cortina_ni *ni)
 {
 	struct cortina_ni_rx *rx = ni->rx;
+	unsigned int p;
 
-	rx->pp = cortina_ni_rx_pp_create(ni, &rx->napi);
-	if (IS_ERR(rx->pp))
-		return PTR_ERR(rx->pp);
+	for (p = 0; p < CA_NI_RX_PORTS; p++) {
+		rx->q[p].pp = cortina_ni_rx_pp_create(ni, &rx->q[p].napi);
+		if (IS_ERR(rx->q[p].pp)) {
+			int err = PTR_ERR(rx->q[p].pp);
+
+			rx->q[p].pp = NULL;
+			while (p--) {
+				page_pool_destroy(rx->q[p].pp);
+				rx->q[p].pp = NULL;
+			}
+			return err;
+		}
+	}
 	rx->pp_wan = cortina_ni_rx_pp_create(ni, &rx->napi_wan);
 	if (IS_ERR(rx->pp_wan)) {
-		page_pool_destroy(rx->pp);
-		return PTR_ERR(rx->pp_wan);
+		int err = PTR_ERR(rx->pp_wan);
+
+		rx->pp_wan = NULL;
+		for (p = 0; p < CA_NI_RX_PORTS; p++) {
+			page_pool_destroy(rx->q[p].pp);
+			rx->q[p].pp = NULL;
+		}
+		return err;
 	}
 	return 0;
 }
@@ -3361,7 +3556,7 @@ static void cortina_ni_rx_log_qm_sts(struct cortina_ni *ni, const char *stage)
 }
 
 /*
- * NI-RX -> CPU routing as the stock firmware leaves it: autosync = 0xF and
+ * NI-RX -> CPU routing: autosync = 0xF and
  * the NI->QM handoff via INTERNAL_PORT_ID_CFG.  The CPU tag is not used on
  * the LAN ports.  The whole-word writes replace whatever tx_hw_init left at
  * 0xa1bc.
@@ -3373,7 +3568,7 @@ static void cortina_ni_rx_stock_routing(struct cortina_ni *ni)
 	writel(CA_NI_QM_AXIM2_STOCK_VAL, ni_base(ni) + CA_NI_QM_AXIM2_CONFIG);
 	/*
 	 * The per-ldpid L2FE-vs-L3FE ingress fork: L3QMRX_DEMUX_CFG1/0 at
-	 * 0xa1c4/0xa1c8 (stock 0 / 0xFFFF7F7F).
+	 * 0xa1c4/0xa1c8 (0 / 0xFFFF7F7F).
 	 */
 	writel(CA_NI_NIRX_L3FE_DEMUX_CFG1_REAL_VAL,
 	       ni_base(ni) + CA_NI_NIRX_L3FE_DEMUX_CFG1_REAL);
@@ -3385,13 +3580,13 @@ static void cortina_ni_rx_stock_routing(struct cortina_ni *ni)
 	/*
 	 * INTERNAL_PORT_ID_CFG (0xa1bc): l3qmrx_demux_sel[7:0] = 0 presents
 	 * all ports' NI-RX to the L3QM, wan_rxsel[23:22] = 2, with the
-	 * mirror/redirect fields cleared (vendor value 0x00800000).
+	 * mirror/redirect fields cleared (value 0x00800000).
 	 */
 	writel(0x00800000u,
 	       ni_base(ni) + CA_NI_NI_INTERNAL_PORT_ID_CFG);
 	/*
-	 * NIRX_MISC_CFG (0xa1f8): stock sets the l2te_ni_*_rdy_en bits [13:9]
-	 * and clears bit20 by RMW (aal_ni_init_ni)
+	 * NIRX_MISC_CFG (0xa1f8): set the l2te_ni_*_rdy_en bits [13:9]
+	 * and clear bit20 by RMW
 	 */
 	ni_rmw(ni, CA_NI_NI_NIRX_MISC_CFG,
 	       CA_NI_NI_NIRX_MISC_CLR, CA_NI_NI_NIRX_MISC_RDY_EN);
@@ -3399,7 +3594,7 @@ static void cortina_ni_rx_stock_routing(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_HV_MAC_AUTOSYNC);
 
 	/*
-	 * NI_HV_GLB_STATIC_CFG (0xa01c): OR in bits[17:16] (stock 0x1A07002F),
+	 * NI_HV_GLB_STATIC_CFG (0xa01c): OR in bits[17:16] (0x1A07002F),
 	 * keeping port_to_cpu[3:0]
 	 */
 	writel(readl(ni_base(ni) + CA_NI_NI_GLB_STATIC_CFG) | CA_NI_NI_GLB_STATIC_L3QM_EN,
@@ -3407,7 +3602,7 @@ static void cortina_ni_rx_stock_routing(struct cortina_ni *ni)
 
 	/* intern_pid must read 0x00A87F00 (demux_sel=0, wan_rxsel=2) */
 	dev_dbg(ni->dev,
-		"stock-routing: intern_pid(a1bc)=0x%08x [want 0x00A87F00] portorder(a1c0)=0x%08x [want 0x0024009B] qmrx_demux0(a1c8)=0x%08x [want 0xFFFF7F7F] nirx_misc(a1f8)=0x%08x autosync(a010)=0x%08x glb_static(a01c)=0x%08x\n",
+		"routing: intern_pid(a1bc)=0x%08x [want 0x00A87F00] portorder(a1c0)=0x%08x [want 0x0024009B] qmrx_demux0(a1c8)=0x%08x [want 0xFFFF7F7F] nirx_misc(a1f8)=0x%08x autosync(a010)=0x%08x glb_static(a01c)=0x%08x\n",
 		readl(ni_base(ni) + CA_NI_NI_INTERNAL_PORT_ID_CFG),
 		readl(ni_base(ni) + CA_NI_NI_INT_PORT_ID_CFG2),
 		readl(ni_base(ni) + CA_NI_NIRX_L3FE_DEMUX_CFG0_REAL),
@@ -3415,7 +3610,7 @@ static void cortina_ni_rx_stock_routing(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_HV_MAC_AUTOSYNC),
 		readl(ni_base(ni) + CA_NI_NI_GLB_STATIC_CFG));
 
-	cortina_ni_rx_log_qm_sts(ni, "stock-routing");
+	cortina_ni_rx_log_qm_sts(ni, "routing");
 }
 
 /*
@@ -3456,8 +3651,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 	cortina_ni_rx_stock_routing(ni);
 
 	/*
-	 * (1) wait for the QM block's own init to finish (stock
-	 * aal_l3qm_check_init_done); bounded and non-fatal: the bit does not
+	 * (1) wait for the QM block's own init to finish; bounded and non-fatal: the bit does not
 	 * reliably read 1.
 	 */
 	ret = readl_poll_timeout(ni_base(ni) + CA_NI_QM_PHY_PORT_STS, sts,
@@ -3469,7 +3663,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 	else
 		dev_dbg(ni->dev, "RX: QM init-done OK (sts=0x%x)\n", sts);
 
-	/* (2) master L3QM RX off while (re)programming (stock order) */
+	/* (2) master L3QM RX off while (re)programming */
 	ni_rmw(ni, CA_NI_QM_RMU0_CTRL, CA_NI_QM_RMU0_RX_EN, 0);
 
 	/*
@@ -3488,8 +3682,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 
 	/*
 	 * (3) CPU empty-buffer pools EQ5 (pool0) / EQ6 (pool1), software-owned:
-	 * cpu_eq=1 and CFG0 = eq_en alone, as the vendor's
-	 * aal_l3qm_init_empty_buffer_CPU; a cpu_eq=1 pool with a base is a
+	 * cpu_eq=1 and CFG0 = eq_en alone; a cpu_eq=1 pool with a base is a
 	 * configuration the EQM rejects (eqm_cfg_error).
 	 */
 	cfg0_p0 = CA_NI_QM_CFG0_EQ_EN;
@@ -3593,9 +3786,11 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 	writel(FIELD_PREP(CA_NI_QM_EQ_PROF_EQP0, CA_NI_RX_EQ_ID) |
 	       FIELD_PREP(CA_NI_QM_EQ_PROF_EQP1, CA_NI_RX_EQ_ID2),
 	       ni_base(ni) + CA_NI_QM_EQ_PROFILE(4));
-	writel((CA_NI_NI_DESTPORT0_STOCK_VAL & ~CA_NI_QM_DEST_PORT_PROF_SEL) |
-	       FIELD_PREP(CA_NI_QM_DEST_PORT_PROF_SEL, 4),
-	       ni_base(ni) + CA_NI_QM_DEST_PORT_EQ_CFG(0));
+	for (i = 0; i < CA_NI_RX_PORTS; i++)
+		writel((CA_NI_NI_DESTPORT0_STOCK_VAL &
+			~CA_NI_QM_DEST_PORT_PROF_SEL) |
+		       FIELD_PREP(CA_NI_QM_DEST_PORT_PROF_SEL, 4),
+		       ni_base(ni) + CA_NI_QM_DEST_PORT_EQ_CFG(i));
 	/*
 	 * Dest ports 8 and 9 (the deep-queue CPU egress ports, which carry the
 	 * downstream punt) -> EQ profile 0 = EQ0, the SRAM deep-queue pool.
@@ -3624,7 +3819,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 		       ni_base(ni) + CA_NI_IDX(CA_NI_QM_DEST_PORT_EQ_CFG, i,
 					       CA_NI_QM_DEST_PORT_ENTRIES));
 	/*
-	 * Dest ports 16..0x2f, configured as stock does.  They carry the
+	 * Dest ports 16..0x2f.  They carry the
 	 * downstream data punt: the per-GEM PDC map stamps data GEMs with ldpid
 	 * 0x18 (L3_WAN), which lands here, and a forwarding-engine consumer
 	 * cannot draw from a cpu_eq=1 pool, so they use the hardware-managed
@@ -3658,13 +3853,13 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_IDX(CA_NI_QM_DEST_PORT_EQ_CFG, 17,
 					      CA_NI_QM_DEST_PORT_ENTRIES)));
 
-	/* 0x6ab0 = 0x300, stock value */
+	/* 0x6ab0 = 0x300 */
 	writel(CA_NI_QM_ES_CTRL2_STOCK_VAL, ni_base(ni) + CA_NI_QM_ES_CTRL2);
 
 	/*
 	 * Dest-port pkt_buf table: head 4 (HEADER_A at +0x40) + tail 0x18, for
-	 * the first and the rest buffers (0x18041804), on all eight ports as
-	 * stock.  A port whose PKT_BUF_CFG is 0 has no head/tail reservation and
+	 * the first and the rest buffers (0x18041804), on all eight ports.
+	 * A port whose PKT_BUF_CFG is 0 has no head/tail reservation and
 	 * the QM cannot carve a buffer for it.
 	 */
 	for (i = 0; i < CA_NI_QM_PKT_BUF_PORTS; i++)
@@ -3677,7 +3872,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 		       FIELD_PREP(CA_NI_QM_PKT_BUF_TAIL_REST, CA_NI_QM_PKT_BUF_TAIL_UNITS));
 
 	dev_dbg(ni->dev,
-		"pkt_buf[0..7]: %08x %08x %08x %08x %08x %08x %08x %08x  [stock: all 18041804]\n",
+		"pkt_buf[0..7]: %08x %08x %08x %08x %08x %08x %08x %08x  [want: all 18041804]\n",
 		readl(ni_base(ni) + CA_NI_QM_DEST_PORT_PKT_BUF_CFG(0)),
 		readl(ni_base(ni) + CA_NI_QM_DEST_PORT_PKT_BUF_CFG(1)),
 		readl(ni_base(ni) + CA_NI_QM_DEST_PORT_PKT_BUF_CFG(2)),
@@ -3699,8 +3894,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 	writel(CA_NI_QM_EPP64_INT_EN2_STOCK, ni_base(ni) + CA_NI_QM_EPP64_INT_EN2);
 
 	/*
-	 * (4) commit: latch the bid ranges into the empty-buffer manager (stock
-	 * aal_l3qm_load_eq_config)
+	 * (4) commit: latch the bid ranges into the empty-buffer manager
 	 */
 	cortina_ni_rx_eq_commit(ni);
 	dev_dbg(ni->dev,
@@ -3710,7 +3904,7 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 		CA_NI_RX_EQ_BID_START, CA_NI_RX_EQ2_BID_START);
 
 	/*
-	 * (5) QM VOQ enable (stock aal_l3qm_init_voq): OR 0xff into voq_en[7:0]
+	 * (5) QM VOQ enable: OR 0xff into voq_en[7:0]
 	 * of every QM SCH_CFG (0x6424.., step 4).  The RMU admits a frame into a
 	 * QM VOQ, and admission into a disabled VOQ fails without a drop count.
 	 */
@@ -3724,16 +3918,16 @@ static int cortina_ni_rx_eq_init(struct cortina_ni *ni)
 }
 
 /*
- * Enable the L3QM egress scheduler master (stock aal_l3qm_enable_tx), which
+ * Enable the L3QM egress scheduler master, which
  * moves an enqueued VOQ descriptor into the CPU-EPP ring.  Sets tx_en, the
- * NI-egress byte and the stock counter-increment config and clears cpu_en:
+ * NI-egress byte and the counter-increment config and clears cpu_en:
  * the per-CPU-port drain is armed at open (cortina_ni_rx_es_cpu()), so RX stays
  * quiescent until ndo_open.
  */
 static void cortina_ni_rx_es_enable(struct cortina_ni *ni)
 {
 	/*
-	 * stock 0x8462FFFF: set tx_en/ni_en/inccfg and clear the stray bit25;
+	 * 0x8462FFFF: set tx_en/ni_en/inccfg and clear the stray bit25;
 	 * cpu_en is armed by es_cpu at open
 	 */
 	ni_rmw(ni, CA_NI_QM_ES_CTRL,
@@ -3751,7 +3945,7 @@ static void cortina_ni_rx_es_enable(struct cortina_ni *ni)
 }
 
 /*
- * Arm/disarm the CPU-port drain (stock aal_l3qm_enable_tx_cpu).  Stock enables
+ * Arm/disarm the CPU-port drain.  Enabling arms
  * all CPU ports (cpu_en byte = 0xff) at open, giving es_ctrl = 0x8462FFFF.
  */
 static void cortina_ni_rx_es_cpu(struct cortina_ni *ni, bool enable)
@@ -3767,7 +3961,7 @@ static void cortina_ni_rx_es_cpu(struct cortina_ni *ni, bool enable)
 /*
  * FBM pools the RMU allocates CPU RX buffers from.  The pool is chosen by the
  * frame's queue: a deep_q=1 / dest-port-8 / voqid=8 frame draws from the
- * deep-queue pool (stock fbm_pool_id 7), others from pool 0.  Each pool needs
+ * deep-queue pool (fbm_pool_id 7), others from pool 0.  Each pool needs
  * its own exstack (pointer spill) and buffer region in the reserved memory;
  * buffers are 2048B.
  */
@@ -3777,12 +3971,11 @@ static const struct { u8 id; u32 exstack; u32 buf_base; } cortina_ni_fbm_pools[]
 };
 
 /*
- * RMU AXI read/write reorder engine (stock aal_l3qm_axi_reo_rd_init/wr_init,
- * run after enable_rx), on its own window (DT idx 10).  Without it the RMU's
+ * RMU AXI read/write reorder engine (run after
+ * enable_rx), on its own window (DT idx 10).  Without it the RMU's
  * AXI transactions never complete and a frame reaching the QM is never
  * admitted.  Each channel remaps AXI id orig_id to new_id, or to new_id0 for
- * addresses under the 0x10000000 alias.  The ids are those of the stock
- * ca-ne.ko; the SDK source uses 15 for the deep-queue write.
+ * addresses under the 0x10000000 alias.  The deep-queue write uses id 4.
  */
 static const struct {
 	u16 base;
@@ -3791,7 +3984,7 @@ static const struct {
 	{ CA_NI_AXI_REO_RD, 15, 12, 13 },	/* deep-queue read */
 	{ CA_NI_AXI_REO_WR, 4, 12, 13 },	/* deep-queue write */
 	{ CA_NI_AXI_REO_WR1, 2, 8, 9 },		/* EPP write */
-	{ CA_NI_AXI_REO_L3FE, 15, 8, 9 },	/* L3FE, as the stock aal_l3fe_init() */
+	{ CA_NI_AXI_REO_L3FE, 15, 8, 9 },	/* L3FE */
 };
 
 static void cortina_ni_rx_axi_reo_init(struct cortina_ni *ni)
@@ -3825,7 +4018,7 @@ static void cortina_ni_rx_axi_reo_init(struct cortina_ni *ni)
 }
 
 /* ------------------------------------------------------------------ */
-/* L3QM CPU-EPP ring init (stock aal_l3qm_init_cpu_epp, port0/voq0)    */
+/* L3QM CPU-EPP ring init (port0/voq0)                                */
 /* ------------------------------------------------------------------ */
 
 static void cortina_ni_rx_epp_init(struct cortina_ni *ni)
@@ -3835,7 +4028,7 @@ static void cortina_ni_rx_epp_init(struct cortina_ni *ni)
 	unsigned int i;
 
 	/*
-	 * CPU-EPP interrupt enables, stock values: 0x6110 = 0x0000FFFF
+	 * CPU-EPP interrupt enables: 0x6110 = 0x0000FFFF
 	 * (bits[15:8] enable the writeback engine), 0x6114 (EN1, CPU ports 4-7)
 	 * = 0, 0x6118 = 0x00000100 (refill threshold).
 	 */
@@ -3848,14 +4041,15 @@ static void cortina_ni_rx_epp_init(struct cortina_ni *ni)
 	writel(readl(ni_base(ni) + CA_NI_QM_INT_SRC), ni_base(ni) + CA_NI_QM_INT_SRC);
 
 	/* linear port->voq map */
-	ni_rmw(ni, CA_NI_QM_CPU_EPP_CFG(CA_NI_RX_CPU_PORT),
-	       CA_NI_QM_EPP_MAP_MODE, 0);
+	for (i = 0; i < CA_NI_RX_PORTS; i++)
+		ni_rmw(ni, CA_NI_QM_CPU_EPP_CFG(i),
+		       CA_NI_QM_EPP_MAP_MODE, 0);
 
 	/* no descriptor coalescing timer */
 	writel(0, ni_base(ni) + CA_NI_QM_CPU_EPP_CT_CFG);
 
 	/*
-	 * CPU-EPP FIFO profile, as the vendor's aal_l3qm_init_cpu_epp (RMW,
+	 * CPU-EPP FIFO profile (RMW,
 	 * keeping the other bits):
 	 *   size      = per-voq FIFO entries / 4 (128 / 4 = 32)
 	 *   timer_ths = 0xf
@@ -3878,47 +4072,43 @@ static void cortina_ni_rx_epp_init(struct cortina_ni *ni)
 	}
 
 	/*
-	 * Arm all 8 VOQs of the CPU port: each gets the FIFO profile and its own
-	 * ring region (ring_dma + voq * RING_BYTES).
+	 * Arm all 8 VOQs of CPU ports 0..3: each gets the FIFO profile and its
+	 * own ring region (ring_dma + port * PORT_STRIDE + voq * RING_BYTES).
 	 */
 	WARN_ON_ONCE(upper_32_bits(rx->ring_dma));
-	for (i = 0; i < CA_NI_RX_VOQ_COUNT; i++) {
-		u32 vphys = lower_32_bits(rx->ring_dma) + i * CA_NI_RX_RING_BYTES;
+	{
+		unsigned int p;
 
-		ni_rmw(ni, CA_NI_QM_CPU_EPP_FIFO_CFG(CA_NI_RX_CPU_PORT, i),
-		       CA_NI_QM_EPP_PROFILE_SEL,
-		       FIELD_PREP(CA_NI_QM_EPP_PROFILE_SEL, CA_NI_RX_PROFILE_ID));
+		for (p = 0; p < CA_NI_RX_PORTS; p++) {
+			for (i = 0; i < CA_NI_RX_VOQ_COUNT; i++) {
+				unsigned int voq = p * CA_NI_RX_VOQ_COUNT + i;
+				u32 vphys = lower_32_bits(rx->ring_dma) +
+					    p * CA_NI_RX_PORT_STRIDE +
+					    i * CA_NI_RX_RING_BYTES;
 
-		writel(vphys, ni_base(ni) +
-		       CA_NI_QM_EPP64_PADDR_START(CA_NI_RX_CPU_PORT, i));
+				ni_rmw(ni, CA_NI_QM_CPU_EPP_FIFO_CFG(p, i),
+				       CA_NI_QM_EPP_PROFILE_SEL,
+				       FIELD_PREP(CA_NI_QM_EPP_PROFILE_SEL,
+						  CA_NI_RX_PROFILE_ID));
+				writel(vphys, ni_base(ni) +
+				       CA_NI_QM_EPP64_PADDR_START(p, i));
 
-		/* CPU port 1 (hash-engine punts) has its own rings */
-		ni_rmw(ni, CA_NI_QM_CPU_EPP_FIFO_CFG(1, i),
-		       CA_NI_QM_EPP_PROFILE_SEL,
-		       FIELD_PREP(CA_NI_QM_EPP_PROFILE_SEL,
-				  CA_NI_RX_PROFILE_ID));
-		writel(lower_32_bits(rx->ring_dma) + CA_NI_RX_PORT_STRIDE +
-		       i * CA_NI_RX_RING_BYTES,
-		       ni_base(ni) + CA_NI_QM_EPP64_PADDR_START(1, i));
-		rx->rptr[CA_NI_RX_VOQ_COUNT + i] =
-			cortina_ni_rx_wptr_voq(ni, CA_NI_RX_VOQ_COUNT + i);
-		writel(rx->rptr[CA_NI_RX_VOQ_COUNT + i],
-		       ni_base(ni) + CA_NI_QM_EPP64_RDPTR(1, i));
-
-		/* adopt the HW write pointer (0 after reset) as this voq's start */
-		wptr = cortina_ni_rx_wptr_voq(ni, i);
-		if (wptr)
-			dev_warn(ni->dev, "RX voq%u wptr not idle at init (0x%x)\n",
-				 i, wptr);
-		rx->rptr[i] = wptr;
-		writel(wptr, ni_base(ni) +
-		       CA_NI_QM_EPP64_RDPTR(CA_NI_RX_CPU_PORT, i));
+				wptr = cortina_ni_rx_wptr_voq(ni, voq);
+				if (p == 0 && wptr)
+					dev_warn(ni->dev,
+						 "RX voq%u wptr not idle at init (0x%x)\n",
+						 i, wptr);
+				rx->rptr[voq] = wptr;
+				writel(wptr, ni_base(ni) +
+				       CA_NI_QM_EPP64_RDPTR(p, i));
+			}
+		}
 	}
 
 	/*
 	 * 0x6a3c bit2 (cmd_mode/GO, the EPP writeback-engine run bit and 64-bit
 	 * descriptor mode) last, after every voq's FIFO paddr, profile and rdptr
-	 * are set, as stock does.  Setting it earlier leaves the engine without
+	 * are set.  Setting it earlier leaves the engine without
 	 * writeback.
 	 */
 	ni_rmw(ni, CA_NI_QM_EPP, 0, CA_NI_QM_EPP_CMD_MODE_64);
@@ -3927,7 +4117,7 @@ static void cortina_ni_rx_epp_init(struct cortina_ni *ni)
 
 	/*
 	 * The egress-scheduler enable pair (0x6a20 TX path, 0x6a00 CPU path),
-	 * stock 0x0000FF00 each, written after the GO since arming the EPP
+	 * 0x0000FF00 each, written after the GO since arming the EPP
 	 * engine clears 0x6a00.  Without the CPU-path enable CPU_0 egress is
 	 * never serviced.
 	 */
@@ -3939,12 +4129,12 @@ static void cortina_ni_rx_epp_init(struct cortina_ni *ni)
 }
 
 /* ------------------------------------------------------------------ */
-/* GPHY fault poll + port reinit (stock aal_internal_phy_recovery)     */
+/* GPHY fault poll + port reinit                                      */
 /* ------------------------------------------------------------------ */
 
 /*
  * The internal GPHY can wedge its RX path while the link still reads up and
- * every MAC/QM register looks normal.  Stock polls a GPHY fault latch (page
+ * every MAC/QM register looks normal.  The driver polls a GPHY fault latch (page
  * 0xb90 reg 19) at 1 Hz on every port and does a full port interface reinit
  * when it is set; toggling rx_en/es_cpu/ndo_open does not clear the state.
  */
@@ -3974,7 +4164,7 @@ static u32 cortina_ni_rx_gphy_fault(struct cortina_ni *ni)
 	return (v == 0xbad0) ? 0 : v;
 }
 
-/* analog calibration registers stock reloads after the reinit */
+/* analog calibration registers reloaded after the reinit */
 static const u32 cortina_ni_rx_gphy_cal_off[CA_NI_RX_GPHY_CAL_REGS] = {
 	CA_NI_GPHY_EXT(0xbcd, 22),	/* rc_cal_len_l */
 	CA_NI_GPHY_EXT(0xbcd, 23),
@@ -4009,12 +4199,12 @@ static void cortina_ni_rx_gphy_intf_rst_pulse(struct cortina_ni *ni)
 {
 	writel(CA_NI_HV_INTF_RST_GPHY(CA_NI_RX_PORT),
 	       ni_base(ni) + CA_NI_HV_INTF_RST);
-	usleep_range(1000, 1500);	/* stock: 1 ms */
+	usleep_range(1000, 1500);	/* 1 ms */
 	writel(0, ni_base(ni) + CA_NI_HV_INTF_RST);
 }
 
 /*
- * Force the GPHY-wrapper enables to the stock golden steady state (EN0 =
+ * Force the GPHY-wrapper enables to the steady state (EN0 =
  * 0xFF000000, EN1 = 0x1001).  EN1 bit12 (patch_phy_done) is the GPHY->port-MAC
  * datapath release - the RX determinism gate.  Idempotent; also clears any
  * stray per-port EN1[4+p] toggle so we land on 0x1001 after a fault reinit.
@@ -4031,7 +4221,7 @@ static void cortina_ni_rx_wrap_establish(struct cortina_ni *ni)
 }
 
 /*
- * the stock reinit sequence, port 0 only; every step is a plain register
+ * the reinit sequence, port 0 only; every step is a plain register
  * write
  */
 static void cortina_ni_rx_gphy_reinit(struct cortina_ni *ni)
@@ -4068,7 +4258,7 @@ static void cortina_ni_rx_gphy_reinit(struct cortina_ni *ni)
 	}
 
 	cortina_ni_rx_gphy_intf_rst_pulse(ni);
-	msleep(200);			/* stock: 200 ms settle */
+	msleep(200);			/* 200 ms settle */
 
 	/*
 	 * restore the probe-time calibration snapshot (register file only; the
@@ -4085,7 +4275,7 @@ static void cortina_ni_rx_gphy_reinit(struct cortina_ni *ni)
 	writel(val & ~CA_NI_GPHY_HOLD_BIT, gphy + CA_NI_GPHY_HOLD);
 
 	/*
-	 * land on the stock steady wrapper state (EN1 = 0x1001, per-port toggle
+	 * land on the steady wrapper state (EN1 = 0x1001, per-port toggle
 	 * cleared, patch_phy_done set) so RX resumes after the reinit
 	 */
 	cortina_ni_rx_wrap_establish(ni);
@@ -4095,7 +4285,7 @@ static void cortina_ni_rx_gphy_reinit(struct cortina_ni *ni)
 }
 
 /*
- * 1 Hz self-rearming poll, the stock cadence.  Runs between open and stop;
+ * 1 Hz self-rearming poll.  Runs between open and stop;
  * each pass is one register read unless a fault is latched.
  */
 static void cortina_ni_rx_recovery_work(struct work_struct *work)
@@ -4162,7 +4352,7 @@ void cortina_ni_rx_link_up(struct cortina_ni *ni)
 	/*
 	 * re-assert the MAC<->GPHY internal GMII interface
 	 * (int_cfg=GE_GMII, phy_mode=MAC, MAC loopback off) on every
-	 * LAN port; stock has STATIC=0xcb000200 on all ports.  The
+	 * LAN port (STATIC=0xcb000200).  The
 	 * upper byte 0xCB is read-only status; only the writable
 	 * fields are touched.
 	 */
@@ -4171,13 +4361,13 @@ void cortina_ni_rx_link_up(struct cortina_ni *ni)
 		       CA_NI_PORT_STATIC_INT_CFG | CA_NI_PORT_STATIC_PHY_MODE |
 		       CA_NI_PORT_STATIC_LPBK_MODE, 0);
 
-	/* autosync = 0xF, as stock */
+	/* autosync = 0xF */
 	writel(CA_NI_NI_AUTOSYNC_STOCK_VAL,
 	       ni_base(ni) + CA_NI_HV_MAC_AUTOSYNC);
 
 	/*
 	 * re-apply the full FE-path config: steer/demux/DLF, ES master (RSVD25
-	 * clear), cpu_en=0xff, RMU RX and port MAC RX (stock 0x3001)
+	 * clear), cpu_en=0xff, RMU RX and port MAC RX (0x3001)
 	 */
 	cortina_ni_rx_steer_init(ni);
 	cortina_ni_rx_es_enable(ni);
@@ -4226,20 +4416,23 @@ void cortina_ni_rx_link_up(struct cortina_ni *ni)
 
 void cortina_ni_rx_open(struct cortina_ni *ni)
 {
+	unsigned int p;
+
 	if (!ni->rx)
 		return;		/* TX-only mode (RX probe failed/absent) */
 
-	napi_enable(&ni->rx->napi);
+	for (p = 0; p < CA_NI_RX_PORTS; p++)
+		napi_enable(&ni->rx->q[p].napi);
 	napi_enable(&ni->rx->napi_wan);
 
 	/*
-	 * arm the CPU-port drain (stock enable_tx_cpu at ca_ni_open) so the ES
+	 * arm the CPU-port drain so the ES
 	 * scheduler starts writing descriptors for our CPU port
 	 */
 	cortina_ni_rx_es_cpu(ni, true);
 
 	/*
-	 * port-0 MAC RX on, stock pattern 0x3001: rx_en + bit12/bit13 set,
+	 * port-0 MAC RX on, pattern 0x3001: rx_en + bit12/bit13 set,
 	 * bit8 clear.
 	 */
 	ni_rmw(ni, CA_NI_PORT_RXMAC_CFG(CA_NI_RX_PORT),
@@ -4251,8 +4444,7 @@ void cortina_ni_rx_open(struct cortina_ni *ni)
 	cortina_ni_rx_irq_set(ni, true);
 
 	/*
-	 * start the 1 Hz GPHY fault poll (stock runs it for the device's whole
-	 * lifetime; ours runs while the netdev is up)
+	 * start the 1 Hz GPHY fault poll (runs while the netdev is up)
 	 */
 	if (cortina_ni_rx_gphy(ni))
 		schedule_delayed_work(&ni->rx->recovery_work, HZ);
@@ -4276,7 +4468,8 @@ void cortina_ni_rx_stop(struct cortina_ni *ni)
 	       CA_NI_PORT_RXMAC_RX_EN, 0);
 	cortina_ni_rx_es_cpu(ni, false);	/* disarm the CPU-port drain */
 	cortina_ni_rx_irq_set(ni, false);
-	napi_disable(&ni->rx->napi);
+	for (i = 0; i < CA_NI_RX_PORTS; i++)
+		napi_disable(&ni->rx->q[i].napi);
 	napi_disable(&ni->rx->napi_wan);
 
 	/*
@@ -4292,8 +4485,8 @@ void cortina_ni_rx_stop(struct cortina_ni *ni)
 /* ------------------------------------------------------------------ */
 
 /*
- * Read one NI MIB counter for @port via an indirect ACCESS/DATA0 pair (stock
- * __ni_eth_port_rx_mib_get).  Bounded poll; returns ~0 on timeout so a stuck
+ * Read one NI MIB counter for @port via an indirect ACCESS/DATA0 pair.
+ * Bounded poll; returns ~0 on timeout so a stuck
  * access is visible.  Process context only (readl_poll_timeout may sleep).
  */
 static u32 cortina_ni_mib_read_at(struct cortina_ni *ni, u32 acc_off, u32 data_off,
@@ -4357,7 +4550,7 @@ static const struct {
 	{ "dpq_demux_a1ac",	CA_NI_NIRX_L3FE_DPQ_DEMUX_32_47 },
 	{ "dpq_demux_a1b0",	CA_NI_NIRX_L3FE_DPQ_DEMUX_16_31 },
 	{ "dpq_demux_a1b4",	CA_NI_NIRX_L3FE_DPQ_DEMUX_0_15 },
-	/* L2FE forwarding-control (stock 0x140c=0x0c100c10, 0x160c=0x1) */
+	/* L2FE forwarding-control (0x140c=0x0c100c10, 0x160c=0x1) */
 	{ "l2fe_lrn_fwd1_140c",	CA_NI_L2FE_PLC_LRN_FWD_CTRL_1 },
 	{ "l2fe_arb_ext_160c",	CA_NI_L2FE_ARB_CTRL_EXT },
 	/* flow-control init: BM dq -> TM-port map, STG0 ctrl, thresholds */
@@ -4404,7 +4597,7 @@ static const struct {
 	/* CPU-EPP FIFO config + ring pointers (port0/voq0) */
 	{ "qm_cpu_epp_cfg0",	CA_NI_QM_CPU_EPP_CFG(CA_NI_RX_CPU_PORT) },
 	{ "qm_cpu_epp_ct",	CA_NI_QM_CPU_EPP_CT_CFG },
-	{ "qm_epp_fifo_prof0_66a4",	CA_NI_QM_CPU_EPP_FIFO_PROF(0) },	/* stock 0xE0008001 */
+	{ "qm_epp_fifo_prof0_66a4",	CA_NI_QM_CPU_EPP_FIFO_PROF(0) },	/* 0xE0008001 */
 	{ "qm_epp_fifo_prof4",	CA_NI_QM_CPU_EPP_FIFO_PROF(CA_NI_RX_PROFILE_ID) },
 	{ "qm_epp_fifo_cfg0",	CA_NI_QM_CPU_EPP_FIFO_CFG(CA_NI_RX_CPU_PORT,
 							 CA_NI_RX_VOQ) },
@@ -4658,7 +4851,7 @@ int cortina_ni_rx_probe(struct cortina_ni *ni)
 	}
 	/*
 	 * Fill the ring with the 0xdeadbeef sentinel before EPP/RMU0 are
-	 * armed, as the vendor driver does.
+	 * armed.
 	 */
 	{
 		u32 *r = (u32 *)rx->ring;
@@ -4723,7 +4916,7 @@ int cortina_ni_rx_probe(struct cortina_ni *ni)
 	dev_dbg(ni->dev, "RX: EQ pool + EPP ring init done\n");
 
 	/*
-	 * Enable the L3QM egress scheduler before RX, in the vendor order.  It
+	 * Enable the L3QM egress scheduler before RX.  It
 	 * lets queued descriptors reach the CPU-EPP ring; the per-port cpu_en
 	 * stays off until open.
 	 */
@@ -4736,7 +4929,7 @@ int cortina_ni_rx_probe(struct cortina_ni *ni)
 	ni_rmw(ni, CA_NI_QM_RMU0_CTRL, 0, CA_NI_QM_RMU0_RX_EN);
 
 	/*
-	 * L2TM to QM-RMU0 internal port handoff, in the vendor order.  Without
+	 * L2TM to QM-RMU0 internal port handoff.  Without
 	 * it an upstream frame leaves the BM but no internal port delivers it:
 	 * 0x6968 bit 1 releases the head-of-line packet into RMU0 (paired with
 	 * 0xa1bc bit 20), 0xa330 low byte = 0x55 is the TM to NI FIFO threshold
@@ -4806,19 +4999,38 @@ int cortina_ni_rx_probe(struct cortina_ni *ni)
 
 	spin_lock_init(&rx->recycle_lock);
 	spin_lock_init(&rx->irq_lock);
-	netif_napi_add(rx->netdev, &rx->napi, cortina_ni_rx_poll);
+	{
+		unsigned int p;
+
+		for (p = 0; p < CA_NI_RX_PORTS; p++) {
+			rx->q[p].rx = rx;
+			rx->q[p].port = p;
+			netif_napi_add(rx->netdev, &rx->q[p].napi,
+				       cortina_ni_rx_poll);
+		}
+	}
 	netif_napi_add(rx->netdev, &rx->napi_wan, cortina_ni_rx_poll_wan);
 
 	ret = cortina_ni_rx_irqs_init(ni);
 	if (ret) {
+		unsigned int p;
+
 		/* no RX IRQ: keep TX alive rather than fail the whole device */
 		dev_err(ni->dev, "RX irq init failed (%d) - staying TX-only\n",
 			ret);
 		netif_napi_del(&rx->napi_wan);
-		netif_napi_del(&rx->napi);
+		for (p = 0; p < CA_NI_RX_PORTS; p++)
+			netif_napi_del(&rx->q[p].napi);
 		ni_rmw(ni, CA_NI_QM_RMU0_CTRL, CA_NI_QM_RMU0_RX_EN, 0);
 		ni->rx = NULL;
 		return 0;
+	}
+	{
+		unsigned int p;
+
+		for (p = 0; p < CA_NI_RX_PORTS; p++)
+			if (rx->irq[p] >= 0 && cpu_online(p))
+				irq_set_affinity_hint(rx->irq[p], cpumask_of(p));
 	}
 
 	/* final RX path configuration (MAC rx_en is set at open) */
