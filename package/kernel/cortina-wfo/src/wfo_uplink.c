@@ -66,7 +66,9 @@ void wfo_ul_activate_locked(struct wfo_radio *r, unsigned int macid)
 	WRITE_ONCE(*config, WFO_UL_CFG_ADMIT |
 		   FIELD_PREP(WFO_UL_CFG_WIFI_ID, peer->wifi_id) |
 		   FIELD_PREP(WFO_UL_CFG_KEYID, peer->keyidx) |
-		   FIELD_PREP(WFO_UL_CFG_TRIGGER_TIDS, peer->ul_trigger_tids));
+		   FIELD_PREP(WFO_UL_CFG_TRIGGER_TIDS, peer->ul_trigger_tids) |
+		   (peer->ap_isolate ? WFO_UL_CFG_AP_ISOLATE : 0) |
+		   (peer->use_4addr ? WFO_UL_CFG_4ADDR : 0));
 	dma_wmb();
 }
 
@@ -116,16 +118,16 @@ void wfo_ul_arm(struct wfo_radio *r)
 		wifi_id = primary->wifi_id;
 	r->ul.default_wifi_id = wifi_id;
 
-	wfo_pe0_wr(r, WFO_RXM_UL_RING_DMA, lower_32_bits(r->ni.uplink_dma));
-	wfo_pe0_wr(r, WFO_RXM_VP_WRITE, vp_read);
-	wfo_pe0_wr(r, WFO_RXM_VP_READ, vp_read);
-	wfo_pe0_wr(r, WFO_RXM_VP_RELEASED, vp_read);
-	wfo_pe0_wr(r, WFO_RXM_DEFAULT_WIFI_ID, wifi_id ?: 1);
-	wfo_pe0_wr(r, WFO_RXM_UL_ENABLE, 1);
-	wfo_pe0_wr(r, WFO_RXM_UL_STATE_DMA, lower_32_bits(r->ul.states_dma));
+	wfo_pe0_wr(r, ul_ring_dma, lower_32_bits(r->ni.uplink_dma));
+	wfo_pe0_wr(r, vp_write, vp_read);
+	wfo_pe0_wr(r, vp_read, vp_read);
+	wfo_pe0_wr(r, vp_released, vp_read);
+	wfo_pe0_wr(r, default_wifi_id, wifi_id ?: 1);
+	wfo_pe0_wr(r, ul_enable, 1);
+	wfo_pe0_wr(r, ul_state_dma, lower_32_bits(r->ul.states_dma));
 	wfo_ul_reset_peers(r);
 	dma_wmb();
-	wfo_pe0_wr(r, WFO_RXM_VP_REG, WFO_NI_VP_REG(r->ni.vp));
+	wfo_pe0_wr(r, vp_reg, WFO_NI_VP_REG(r->ni.vp));
 	r->ul.armed = true;
 	dma_wmb();
 	mutex_unlock(&r->ul.lock);
@@ -151,6 +153,13 @@ static bool wfo_ul_publish(struct wfo_radio *r, unsigned int macid,
 	dma_wmb();
 	WRITE_ONCE(state[WFO_UL_SN], WFO_UL_SN_VALID | next);
 	peer->ul_pending_tids &= ~BIT(tid);
+	if (peer->ul_inval_ns[tid]) {
+		u64 us = div_u64(ktime_get_ns() - peer->ul_inval_ns[tid], 1000);
+
+		r->ul.inval_hist[us < 1000 ? 0 : us < 5000 ? 1 : us < 20000 ? 2 :
+				 us < 100000 ? 3 : 4]++;
+		peer->ul_inval_ns[tid] = 0;
+	}
 	return true;
 }
 
@@ -165,7 +174,10 @@ static bool wfo_ul_seed_tid(const struct cortina_wfo_rx_meta *meta,
 		    ((fc & WFO_UL_SEED_FC_MASK) !=
 		     (WFO_UL_SEED_QOS_DATA | IEEE80211_FCTL_TODS) &&
 		     (fc & WFO_UL_SEED_FC_MASK) !=
-		     (WFO_UL_SEED_QOS_DATA | IEEE80211_FCTL_FROMDS)) ||
+		     (WFO_UL_SEED_QOS_DATA | IEEE80211_FCTL_FROMDS) &&
+		     (fc & WFO_UL_SEED_FC_MASK) !=
+		     (WFO_UL_SEED_QOS_DATA | IEEE80211_FCTL_TODS |
+		      IEEE80211_FCTL_FROMDS)) ||
 		    (meta->seq_ctrl & IEEE80211_SCTL_FRAG))
 			return false;
 	}
@@ -194,9 +206,17 @@ void wfo_ul_seed(struct wfo_radio *r, const struct cortina_wfo_rx_meta *meta)
 			break;
 	}
 	if (macid < WFO_MACIDS) {
-		r->peers[macid].ul_pending_tids |= BIT(tid);
-		if (!wfo_ul_publish(r, macid, tid))
+		struct wfo_peer *peer = &r->peers[macid];
+		bool was_pending = peer->ul_pending_tids & BIT(tid);
+
+		peer->ul_pending_tids |= BIT(tid);
+		if (!wfo_ul_publish(r, macid, tid)) {
+			if (!was_pending) {
+				peer->ul_inval_ns[tid] = ktime_get_ns();
+				r->ul.inval_eps++;
+			}
 			WRITE_ONCE(wfo_ul_tid(r, macid, tid)[WFO_UL_SN], 0);
+		}
 	}
 	mutex_unlock(&r->ul.lock);
 }
@@ -270,7 +290,7 @@ void wfo_ul_sync(struct wfo_radio *r)
 	if (!r->ul.armed || !r->ul.states || !r->pe0.memory)
 		return;
 	mutex_lock(&r->ul.lock);
-	forwarded = wfo_pe0_rd(r, WFO_RXM_UL_MSDUS);
+	forwarded = wfo_pe0_rd(r, ul_msdus);
 	changed = forwarded != r->ul.forwarded_seen;
 	if (changed)
 		dma_rmb();

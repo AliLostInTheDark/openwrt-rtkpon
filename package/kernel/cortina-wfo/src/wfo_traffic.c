@@ -8,6 +8,7 @@
 #include <linux/build_bug.h>
 #include <linux/etherdevice.h>
 #include <linux/math64.h>
+#include <linux/module.h>
 
 #include "wfo.h"
 
@@ -18,6 +19,10 @@
 	((txop) << 16 | (cwmax) << 12 | (cwmin) << 8 | (aifs))
 
 #define WFO_MBPS(kbits)			((kbits) >> 10)
+
+#define WFO_AIRTIME_CHARGE_MAX	4
+
+#define WFO_AQL_US		12000
 
 /* Firmware flow record, WFO_TX_FLOWS_PER_PEER of them per peer */
 struct wfo_flow {
@@ -113,6 +118,81 @@ static bool wfo_traffic_high_rate(const struct wfo_traffic_peer *p)
 	       (rate >= 0x187 && rate <= 0x18b);
 }
 
+/* PHY rate in 100 kbit/s units for one stream at 20 MHz, short GI */
+static const u16 wfo_rate_he[] = {
+	86, 172, 258, 344, 516, 688, 774, 860, 1032, 1147, 1290, 1434
+};
+
+static const u16 wfo_rate_vht[] = {
+	72, 144, 217, 289, 433, 578, 650, 722, 867, 963
+};
+
+static const u16 wfo_rate_legacy[] = {
+	10, 20, 55, 110, 60, 90, 120, 180, 240, 360, 480, 540
+};
+
+/*
+ * Airtime cost of a hardware rate code at the peer's bandwidth, as 16 times
+ * the nanoseconds per byte. Only the ratio between peers matters to the PE.
+ */
+static u32 wfo_airtime_cost(u16 rate, u8 bw)
+{
+	static const u16 he_bw[] = { 100, 200, 419, 838 };
+	static const u16 vht_bw[] = { 100, 208, 450, 900 };
+	unsigned int mcs, nss = 1, rate10;
+
+	if (rate < 0x80) {
+		if (rate >= ARRAY_SIZE(wfo_rate_legacy))
+			return 0;
+		rate10 = wfo_rate_legacy[rate];
+	} else if (rate < 0x100) {
+		mcs = rate & 0x1f;
+		nss += mcs / 8;
+		rate10 = wfo_rate_vht[mcs % 8] * nss * vht_bw[bw & 3] / 100;
+	} else {
+		mcs = rate & 0xf;
+		nss += (rate >> 4) & 3;
+		if (rate >= 0x180)
+			rate10 = mcs < ARRAY_SIZE(wfo_rate_he) ?
+				 wfo_rate_he[mcs] * nss * he_bw[bw & 3] / 100 : 0;
+		else
+			rate10 = mcs < ARRAY_SIZE(wfo_rate_vht) ?
+				 wfo_rate_vht[mcs] * nss * vht_bw[bw & 3] / 100 : 0;
+	}
+	/* 8 bits per byte, 1000 ns per us, x16, rate in 100 kbit/s */
+	return rate10 ? 1280000 / rate10 : 0;
+}
+
+/*
+ * Charge a peer for the airtime of its uplink as well as its downlink, like
+ * mac80211 does, so a slow uploader does not take airtime from the others
+ * through the downlink. The extra cost per downlink byte is the uplink
+ * airtime per downlink byte, capped so an idle downlink cannot starve a peer.
+ */
+static u32 wfo_airtime_charge(const struct wfo_traffic_peer *p, u32 cost)
+{
+	u32 rx_cost = READ_ONCE(p->rx_cost);
+	u64 extra;
+
+	if (!cost || !rx_cost || !p->smooth_tx)
+		return cost;
+	extra = div_u64((u64)p->smooth_rx * rx_cost, p->smooth_tx);
+	return min_t(u64, cost + extra, (u64)cost * WFO_AIRTIME_CHARGE_MAX);
+}
+
+/*
+ * In-flight MPDU cap worth WFO_AQL_US of airtime. Without it a busy peer keeps
+ * its whole NI quota queued and TCP sees tens of ms of RTT jitter.
+ */
+static u32 wfo_traffic_aql(u32 cost, u16 amsdu_bytes)
+{
+	u32 bytes = max_t(u32, amsdu_bytes, 1500);
+
+	if (!cost)
+		return 0;
+	return max_t(u32, 32, div_u64((u64)WFO_AQL_US * 1000 * 16, cost * bytes));
+}
+
 static void wfo_traffic_amsdu(struct wfo_traffic_peer *p)
 {
 	u32 tp = WFO_MBPS(p->tx_kbits);
@@ -121,10 +201,14 @@ static void wfo_traffic_amsdu(struct wfo_traffic_peer *p)
 	if (p->bandwidth == CORTINA_WFO_BW_160 && tp > 1300)
 		num = p->max_num <= 4 ? p->max_num : 7;
 	else if (p->mode == WFO_TRAFFIC_IDLE)
-		num = p->he && p->band5g ? p->max_num : 0;
+		num = p->he ? p->max_num : 0;
 	else if (tp > (p->band5g ? 600 : 300) || wfo_traffic_high_rate(p))
 		num = p->max_num;
-	else if (tp > (p->band5g ? 300 : 100))
+	else if (tp > (p->band5g ? 300 : 100) || p->he)
+		/*
+		 * An HE peer at a low MCS sends at low throughput, and single
+		 * MSDUs then cost it six times the MPDUs and descriptors.
+		 */
 		num = p->max_num / 2;
 	else
 		num = 0;
@@ -222,9 +306,17 @@ static u64 wfo_traffic_peer_run(struct wfo_radio *r, unsigned int macid,
 {
 	struct wfo_traffic_peer *p = &r->peers[macid].traffic;
 	struct cortina_wfo_sta_caps caps = {};
+	const u32 *tx_stats = wfo_pe1_tbl(r, WFO_TX_PEER_STATS + macid * 8);
 	u8 addr[ETH_ALEN], bssid[ETH_ALEN];
+	u32 ni_bytes = READ_ONCE(tx_stats[0]);
+	u32 ni_pkts = READ_ONCE(tx_stats[1]);
+	u32 d_bytes = ni_bytes - p->ni_tx_bytes_seen;
+	u32 d_pkts = ni_pkts - p->ni_tx_pkts_seen;
 	unsigned int tid;
+	u32 cost;
 
+	p->ni_tx_bytes_seen = ni_bytes;
+	p->ni_tx_pkts_seen = ni_pkts;
 	for (tid = 0; tid < WFO_TIDS; tid++)
 		ac[wfo_tid_to_ac[tid]] +=
 			READ_ONCE(*wfo_pe1_tid(r, WFO_TX_ACTIVITY, macid, tid));
@@ -233,6 +325,9 @@ static u64 wfo_traffic_peer_run(struct wfo_radio *r, unsigned int macid,
 	p->rate = READ_ONCE(r->peers[macid].ra_rate);
 
 	wfo_peer_ids(r, macid, addr, bssid);
+	if ((d_pkts || d_bytes) && r->host_ops->tx_shortcut_account)
+		r->host_ops->tx_shortcut_account(r->host_ctx, addr, bssid,
+						 d_pkts, d_bytes);
 	if (r->host_ops->get_sta_caps(r->host_ctx, addr, bssid, &caps) &&
 	    caps.max_amsdu_len) {
 		p->bandwidth = caps.bw;
@@ -241,18 +336,28 @@ static u64 wfo_traffic_peer_run(struct wfo_radio *r, unsigned int macid,
 		wfo_amsdu_apply(r, macid, p, addr, bssid,
 				caps.max_amsdu_subframes);
 	}
+	cost = wfo_airtime_cost(p->rate, p->bandwidth);
+	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_AIRTIME, macid),
+		   wfo_airtime_charge(p, cost));
+	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_AQL, macid),
+		   wfo_traffic_aql(cost, p->amsdu_bytes));
 	return (u64)p->tx_kbits + p->rx_kbits;
 }
 
+/*
+ * Share the radio's NI buffers among the busy streams. Without a cap a slow
+ * peer keeps most of the pool in flight and the QM drops every peer's frames.
+ */
 static void wfo_traffic_wmm(struct wfo_radio *r, const u32 ac[WFO_ACS],
-			    u64 now_ns)
+			    unsigned int tx_peers, u64 now_ns)
 {
 	struct wfo_traffic *t = &r->traffic;
 	bool was_wmm = t->wmm.enabled;
 	u32 quota = 0;
 
-	if (wfo_traffic_wmm_update(&t->wmm, ac, now_ns))
-		quota = (r->slot ? 1024 : 2048) / max_t(u32, t->wmm.streams, 1);
+	if (wfo_traffic_wmm_update(&t->wmm, ac, now_ns) || tx_peers > 1)
+		quota = (r->slot ? 1024 : 2048) /
+			max3(1U, (unsigned int)t->wmm.streams, tx_peers);
 	spin_lock_bh(&r->lock);
 	r->tx.wmm_quota = quota;
 	spin_unlock_bh(&r->lock);
@@ -346,7 +451,7 @@ static void wfo_traffic_work(struct work_struct *work)
 {
 	struct wfo_radio *r = container_of(to_delayed_work(work),
 					   struct wfo_radio, traffic.work);
-	unsigned int macid, best = 0, peers = 0;
+	unsigned int macid, best = 0, peers = 0, tx_peers = 0;
 	unsigned int previous = r->traffic.peer;
 	bool was_wmm = r->traffic.wmm.enabled;
 	u64 now_ns = ktime_get_ns();
@@ -356,7 +461,7 @@ static void wfo_traffic_work(struct work_struct *work)
 	if (!READ_ONCE(r->running) || !READ_ONCE(r->tx_active))
 		return;
 	if (r->ul.armed && r->pe0.memory &&
-	    wfo_pe0_rd(r, WFO_RXM_UL_MSDUS) != r->ul.forwarded_seen)
+	    wfo_pe0_rd(r, ul_msdus) != r->ul.forwarded_seen)
 		wfo_ul_sync(r);
 
 	for (macid = 1; macid < WFO_MACIDS; macid++) {
@@ -366,18 +471,20 @@ static void wfo_traffic_work(struct work_struct *work)
 			continue;
 		peers++;
 		tp = wfo_traffic_peer_run(r, macid, ac, now_ns);
+		tx_peers += r->peers[macid].traffic.tx_kbits > 8192;
 		total += tp;
 		if (tp > peak || (tp == peak && macid == previous)) {
 			peak = tp;
 			best = macid;
 		}
 	}
-	wfo_traffic_wmm(r, ac, now_ns);
+	wfo_traffic_wmm(r, ac, tx_peers, now_ns);
 
 	/* A peer is dominant when it carries at least a quarter of the load */
 	macid = peak && peak * 4 >= total ? best : 0;
 	WRITE_ONCE(r->traffic.peer, macid);
 	wfo_traffic_tune(r, macid, peers, previous, was_wmm);
+	wfo_ni_sync_tuning(r);
 
 	if (READ_ONCE(r->running))
 		schedule_delayed_work(&r->traffic.work, HZ / 10);
@@ -404,6 +511,8 @@ void wfo_traffic_peer_init(struct wfo_radio *r, unsigned int macid,
 	struct wfo_traffic_peer *p = &r->peers[macid].traffic;
 	u32 hw_caps = READ_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_CAPS, macid));
 
+	const u32 *tx_stats = wfo_pe1_tbl(r, WFO_TX_PEER_STATS + macid * 8);
+
 	memset(p, 0, sizeof(*p));
 	p->band5g = r->slot == 0;
 	p->he = caps->has_he;
@@ -414,9 +523,14 @@ void wfo_traffic_peer_init(struct wfo_radio *r, unsigned int macid,
 	p->max_num = p->max_bytes > 7433 ? 7 : p->max_bytes > 3793 ? 4 : 2;
 	p->amsdu_num = p->max_num;
 	p->amsdu_bytes = p->max_bytes;
+	p->ni_tx_bytes_seen = READ_ONCE(tx_stats[0]);
+	p->ni_tx_pkts_seen = READ_ONCE(tx_stats[1]);
 	p->tx_seen = wfo_peer_tx_bytes(r, macid);
 	p->rx_seen = wfo_peer_rx_bytes(r, macid);
 	p->sample_ns = ktime_get_ns();
+	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_AIRTIME, macid), 0);
+	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_DEFICIT, macid), 0);
+	WRITE_ONCE(*wfo_pe1_peer(r, WFO_TX_PEER_AQL, macid), 0);
 	wfo_amsdu_apply(r, macid, p, caps->addr, caps->bssid,
 			caps->max_amsdu_subframes);
 }

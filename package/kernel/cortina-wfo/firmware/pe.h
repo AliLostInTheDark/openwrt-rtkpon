@@ -13,10 +13,7 @@
 #define REQ2_HDR(p)		WFO_GET(WFO_REQ2_HDR_LEN, p)
 
 /* A context mailbox and the tables in front of it. */
-static inline u8 *ctx_mem(volatile u32 *mb)
-{
-	return (u8 *)mb - WFO_MBOX_OFFSET;
-}
+#define ctx_mem(mb)		((u8 *)(mb) - WFO_MBOX_OFFSET)
 
 static inline u32 *tbl(u8 *mem, u32 off)
 {
@@ -28,10 +25,7 @@ static inline volatile u32 *vtbl(u8 *mem, u32 off)
 	return (volatile u32 *)(mem + off);
 }
 
-static inline volatile u32 *bar_reg(volatile u32 *mb, u32 off)
-{
-	return (volatile u32 *)(mb[WFO_MB_BAR] + off);
-}
+#define bar_reg(mb, off)	((volatile u32 *)((mb)->bar + (off)))
 
 static inline volatile u32 *ni_reg(u32 off)
 {
@@ -43,15 +37,8 @@ static inline u32 next_tag(u32 tag)
 	return tag == TAG_LIMIT ? 1 : tag + 1;
 }
 
-static inline u32 tsf_low(volatile u32 *mb)
-{
-	return *bar_reg(mb, PCIE_TSF_LOW);
-}
-
-static inline void raise_event(volatile u32 *mb)
-{
-	mb[WFO_MB_EVENT_COUNT]++;
-}
+#define tsf_low(mb)		(*bar_reg(mb, PCIE_TSF_LOW))
+#define raise_event(mb)		((mb)->event_count++)
 
 /*
  * Offset of the body behind the info word, the RX WD and its optional
@@ -120,22 +107,25 @@ static inline u32 req_words(u32 segs)
 					    WFO_REQ_MAX_WORDS;
 }
 
-/* tx.c */
-u32 txbd_hw_idx(volatile u32 *mb, u32 ring);
+/* main.c */
 void copy_bytes(u8 *dst, const u8 *src, u32 len);
+
+/* tx.c */
+u32 txbd_hw_idx(volatile struct wfo_tx_mbox *mb, u32 ring);
 void wp_release(u8 *mem, u32 cookie);
 u32 wp_available(u8 *mem, u32 ring);
-void tx_report(volatile u32 *mb, u8 *mem);
-void tx_publish(volatile u32 *mb, u32 budget, u32 (*staged)[WFO_REQ_MAX_WORDS]);
+void tx_report(volatile struct wfo_tx_mbox *mb, u8 *mem);
+void tx_publish(volatile struct wfo_tx_mbox *mb, u32 budget, u32 (*staged)[WFO_REQ_MAX_WORDS]);
 
 /* ni.c */
-u32 ni_ingest(volatile u32 *mb, u8 *mem);
-u32 ni_select(volatile u32 *mb, u8 *mem, u32 *req);
-void ni_ps_scan(volatile u32 *mb, u8 *mem);
-void ni_recycle(volatile u32 *mb, u8 *mem);
+u32 ni_ingest(volatile struct wfo_tx_mbox *mb, u8 *mem);
+u32 ni_select(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 *req);
+void ni_ps_scan(volatile struct wfo_tx_mbox *mb, u8 *mem);
+void ni_recycle(volatile struct wfo_tx_mbox *mb, u8 *mem);
+u32 ni_drain_all(volatile struct wfo_tx_mbox *mb, u8 *mem);
 
 /* rx.c */
-void rx_capture(volatile u32 *mb, const u32 *bufs);
-void rx_process(volatile u32 *mb, const u32 *bufs);
+void rx_capture(volatile struct wfo_rx_mbox *mb, const u32 *bufs);
+void rx_process(volatile struct wfo_rx_mbox *mb, const u32 *bufs);
 
 #endif

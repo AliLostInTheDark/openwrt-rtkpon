@@ -8,16 +8,16 @@ LLVM_READELF ?= $(shell for c in llvm-readelf-18 llvm-readelf-19 llvm-readelf-17
 PYTHON3      ?= $(shell command -v python3)
 
 ifeq ($(CLANG),)
-$(error clang is required to build pe-radio.bin)
+$(error clang is required to build PE firmware)
 endif
 ifeq ($(LLD),)
-$(error ld.lld is required to build pe-radio.bin)
+$(error ld.lld is required to build PE firmware)
 endif
 ifeq ($(LLVM_OBJCOPY),)
-$(error llvm-objcopy is required to build pe-radio.bin)
+$(error llvm-objcopy is required to build PE firmware)
 endif
 ifeq ($(LLVM_READELF),)
-$(error llvm-readelf is required to build pe-radio.bin)
+$(error llvm-readelf is required to build PE firmware)
 endif
 
 TARGET  := --target=mipsel-none-elf -march=mips32 -msoft-float -mno-abicalls -fno-pic -G0
@@ -26,21 +26,32 @@ CFLAGS  := $(TARGET) -mno-check-zero-division -ffreestanding -fno-builtin \
 	   -Wall -Wextra -Werror
 ASFLAGS := $(TARGET) -I../src
 
-OBJS := start.o main.o rx.o tx.o ni.o
-HDRS := hw.h pe.h ../src/wfo-pe-abi.h
+OBJS_RX := start.o main-rx.o rx.o
+OBJS_TX := start.o main-tx.o tx.o ni.o
+HDRS    := hw.h pe.h ../src/wfo-pe-abi.h
+BINS    := pe-rx.bin pe-tx.bin
 
-all: pe-radio.bin
+all: $(BINS)
 
 start.o: start.S ../src/wfo-pe-abi.h
 	$(CLANG) $(ASFLAGS) -c $< -o $@
 
+main-rx.o: main.c $(HDRS)
+	$(CLANG) $(CFLAGS) -DWFO_PE_RX -c $< -o $@
+
+main-tx.o: main.c $(HDRS)
+	$(CLANG) $(CFLAGS) -DWFO_PE_TX -c $< -o $@
+
 %.o: %.c $(HDRS)
 	$(CLANG) $(CFLAGS) -c $< -o $@
 
-pe-radio.elf: $(OBJS) pe.ld
-	$(LLD) -m elf32ltsmip -T pe.ld $(OBJS) -o $@
+pe-rx.elf: $(OBJS_RX) pe.ld
+	$(LLD) -m elf32ltsmip -T pe.ld $(OBJS_RX) -o $@
 
-pe-radio.bin: pe-radio.elf check_pe_isa.py pe_regions.py
+pe-tx.elf: $(OBJS_TX) pe.ld
+	$(LLD) -m elf32ltsmip -T pe.ld $(OBJS_TX) -o $@
+
+%.bin: %.elf check_pe_isa.py pe_regions.py
 	$(PYTHON3) check_pe_isa.py $<
 	$(PYTHON3) pe_regions.py $<
 	$(LLVM_OBJCOPY) -O binary $< $@
@@ -48,6 +59,7 @@ pe-radio.bin: pe-radio.elf check_pe_isa.py pe_regions.py
 		test "$${sz}" -gt 0 -a "$${sz}" -le 32768 -a $$((sz % 4)) -eq 0
 
 clean:
-	rm -f start.o main.o rx.o tx.o ni.o pe-radio.elf pe-radio.bin
+	rm -f start.o main-rx.o main-tx.o rx.o tx.o ni.o \
+		pe-rx.elf pe-rx.bin pe-tx.elf pe-tx.bin
 
 .PHONY: all clean

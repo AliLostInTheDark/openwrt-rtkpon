@@ -8,7 +8,6 @@
 #include <linux/delay.h>
 #include <linux/iopoll.h>
 #include <linux/netdevice.h>
-#include <linux/skbuff.h>
 #include <linux/slab.h>
 #include <linux/unaligned.h>
 
@@ -19,9 +18,10 @@
 #define WFO_TX_WD_AREA_BYTES	(WFO_TX_WD_PAGES * WFO_TX_WD_BYTES)
 #define WFO_TX_HDR_AREA_BYTES	(WFO_TX_HDR_IDS * WFO_TX_HDR_BYTES)
 #define WFO_RX_BD_AREA_BYTES	(WFO_RX_ENTRIES * WFO_BD_BYTES)
-#define WFO_RX_ADDR_BYTES	(WFO_RX_BUFFERS * sizeof(u32))
+#define WFO_RX_ADDR_BYTES	(WFO_RX_BUFFERS_MAX * sizeof(u32))
 /* RPQ buffers and the PE forward area: one RPQ buffer per RX entry */
-#define WFO_RPQ_AREA_BYTES	(WFO_RX_ENTRIES * WFO_RPQ_BUFFER_BYTES)
+#define WFO_RPQ_BD_AREA_BYTES	(WFO_RPQ_ENTRIES * WFO_BD_BYTES)
+#define WFO_RPQ_AREA_BYTES	(WFO_RPQ_ENTRIES * WFO_RPQ_BUFFER_BYTES)
 
 #define WFO_DMA_STOP_ALL	(WFO_DMA_STOP_TX | WFO_DMA_STOP_RXQ | \
 				 WFO_DMA_STOP_RPQ)
@@ -125,7 +125,7 @@ static int wfo_dma_setup_tx(struct wfo_radio *r)
 }
 
 static int wfo_dma_setup_rx_ring(struct wfo_radio *r, u32 idx, u32 num,
-				 u32 desa, dma_addr_t bd)
+				 u32 entries, u32 desa, dma_addr_t bd)
 {
 	u32 val;
 	int ret;
@@ -133,7 +133,7 @@ static int wfo_dma_setup_rx_ring(struct wfo_radio *r, u32 idx, u32 num,
 	ret = wfo_dma_poll_clear(r, idx, WFO_BD_IDX_MASK, &val);
 	if (ret)
 		return ret;
-	wfo_w16(r, num, WFO_RX_ENTRIES);
+	wfo_w16(r, num, entries);
 	wfo_w32(r, desa, lower_32_bits(bd) | WFO_BD_DESA_VALID);
 	wfo_w32(r, desa + 4, 0);
 	return 0;
@@ -150,11 +150,11 @@ static int wfo_dma_setup_rx(struct wfo_radio *r)
 		return ret;
 	wfo_w32(r, WFO_R_RXBD_RWPTR_CLR, WFO_RXBD_CLR_ALL);
 	ret = wfo_dma_setup_rx_ring(r, WFO_R_RXQ_RXBD_IDX, WFO_R_RXQ_RXBD_NUM,
-				    WFO_R_RXQ_RXBD_DESA_L, r->rx.rxbd_dma);
+				    WFO_RX_ENTRIES, WFO_R_RXQ_RXBD_DESA_L, r->rx.rxbd_dma);
 	if (ret)
 		return ret;
 	ret = wfo_dma_setup_rx_ring(r, WFO_R_RPQ_RXBD_IDX, WFO_R_RPQ_RXBD_NUM,
-				    WFO_R_RPQ_RXBD_DESA_L, r->rx.rpqbd_dma);
+				    WFO_RPQ_ENTRIES, WFO_R_RPQ_RXBD_DESA_L, r->rx.rpqbd_dma);
 	if (ret)
 		return ret;
 
@@ -183,25 +183,9 @@ int wfo_dma_configure(struct wfo_radio *r)
 
 static int wfo_dma_rx_buf(struct wfo_radio *r, struct wfo_rx_buf *buf)
 {
-	struct sk_buff *skb;
-	dma_addr_t dma;
-
-	skb = alloc_skb(WFO_RX_BUFFER_BYTES + NET_SKB_PAD, GFP_KERNEL);
-	if (!skb)
-		return -ENOMEM;
-	skb_reserve(skb, NET_SKB_PAD);
-	/* Info word: nothing received yet */
-	put_unaligned_le32(0, skb->data);
-	dma = dma_map_single(r->dma_dev, skb->data, WFO_RX_BUFFER_BYTES,
-			     DMA_BIDIRECTIONAL);
-	if (dma_mapping_error(r->dma_dev, dma)) {
-		kfree_skb(skb);
-		return -EIO;
-	}
-	buf->data = skb->data;
-	buf->dma = dma;
-	buf->skb = skb;
-	return 0;
+	buf->data = dma_alloc_coherent(r->dma_dev, WFO_RX_BUFFER_BYTES, &buf->dma,
+				       GFP_KERNEL);
+	return buf->data ? 0 : -ENOMEM;
 }
 
 static void wfo_dma_fill_rx_bds(struct wfo_radio *r)
@@ -210,13 +194,16 @@ static void wfo_dma_fill_rx_bds(struct wfo_radio *r)
 
 	for (id = 0; id < WFO_RX_ENTRIES; id++) {
 		__le32 *rxq = (__le32 *)(r->rx.rxbd + id * WFO_BD_BYTES);
-		__le32 *rpq = (__le32 *)(r->rx.rpqbd + id * WFO_BD_BYTES);
-		dma_addr_t rpq_buf = r->rx.rpq_bufs_dma +
-				     id * WFO_RPQ_BUFFER_BYTES;
 
 		rxq[0] = cpu_to_le32(WFO_RX_BUFFER_BYTES);
 		rxq[1] = cpu_to_le32(lower_32_bits(r->rx.bufs[id].dma));
 		r->rx.slot_ids[id] = id;
+	}
+	for (id = 0; id < WFO_RPQ_ENTRIES; id++) {
+		__le32 *rpq = (__le32 *)(r->rx.rpqbd + id * WFO_BD_BYTES);
+		dma_addr_t rpq_buf = r->rx.rpq_bufs_dma +
+				     id * WFO_RPQ_BUFFER_BYTES;
+
 		rpq[0] = cpu_to_le32(WFO_RPQ_BUFFER_BYTES);
 		rpq[1] = cpu_to_le32(lower_32_bits(rpq_buf));
 	}
@@ -227,16 +214,16 @@ static int wfo_dma_alloc_rx(struct wfo_radio *r)
 {
 	struct device *dev = r->dma_dev;
 	unsigned int id;
-	int ret;
+	int ret = 0;
 
-	r->rx.bufs = kcalloc(WFO_RX_BUFFERS, sizeof(*r->rx.bufs), GFP_KERNEL);
+	r->rx.bufs = kcalloc(r->rx.nbufs, sizeof(*r->rx.bufs), GFP_KERNEL);
 	if (!r->rx.bufs)
 		return -ENOMEM;
 	r->rx.addresses = dma_alloc_coherent(dev, WFO_RX_ADDR_BYTES,
 					     &r->rx.addresses_dma, GFP_KERNEL);
 	r->rx.rxbd = dma_alloc_coherent(dev, WFO_RX_BD_AREA_BYTES,
 					&r->rx.rxbd_dma, GFP_KERNEL);
-	r->rx.rpqbd = dma_alloc_coherent(dev, WFO_RX_BD_AREA_BYTES,
+	r->rx.rpqbd = dma_alloc_coherent(dev, WFO_RPQ_BD_AREA_BYTES,
 					 &r->rx.rpqbd_dma, GFP_KERNEL);
 	r->rx.rpq_bufs = dma_alloc_coherent(dev, WFO_RPQ_AREA_BYTES,
 					    &r->rx.rpq_bufs_dma, GFP_KERNEL);
@@ -244,11 +231,18 @@ static int wfo_dma_alloc_rx(struct wfo_radio *r)
 	    !r->rx.rpq_bufs)
 		return -ENOMEM;
 
-	for (id = 0; id < WFO_RX_BUFFERS; id++) {
+	for (id = 0; id < r->rx.nbufs; id++) {
 		ret = wfo_dma_rx_buf(r, &r->rx.bufs[id]);
 		if (ret)
-			return ret;
+			break;
 		r->rx.addresses[id] = lower_32_bits(r->rx.bufs[id].dma);
+	}
+	if (ret) {
+		if (id < WFO_RX_BUFFERS_MIN)
+			return ret;
+		dev_info(dev, "RX pool short, using %u of %u buffers\n",
+			 id, r->rx.nbufs);
+		r->rx.nbufs = id;
 	}
 	wfo_dma_fill_rx_bds(r);
 	return 0;
@@ -302,14 +296,10 @@ static void wfo_dma_free_rx_bufs(struct wfo_radio *r)
 
 	if (!r->rx.bufs)
 		return;
-	for (id = 0; id < WFO_RX_BUFFERS; id++) {
+	for (id = 0; id < r->rx.nbufs; id++) {
 		struct wfo_rx_buf *buf = &r->rx.bufs[id];
 
-		if (!buf->skb)
-			continue;
-		dma_unmap_single(r->dma_dev, buf->dma, WFO_RX_BUFFER_BYTES,
-				 DMA_BIDIRECTIONAL);
-		dev_kfree_skb_any(buf->skb);
+		wfo_dma_release(r, WFO_RX_BUFFER_BYTES, buf->data, buf->dma);
 	}
 	kfree(r->rx.bufs);
 	r->rx.bufs = NULL;

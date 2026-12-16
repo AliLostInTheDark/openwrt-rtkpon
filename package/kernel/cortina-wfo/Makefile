@@ -48,7 +48,8 @@ endef
 
 define Package/cortina-wfo-firmware/install
 	$(INSTALL_DIR) $(1)/lib/firmware/cortina
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/firmware/pe-radio.bin $(1)/lib/firmware/cortina/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/firmware/pe-rx.bin $(1)/lib/firmware/cortina/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/firmware/pe-tx.bin $(1)/lib/firmware/cortina/
 endef
 
 $(eval $(call BuildPackage,cortina-wfo-firmware))

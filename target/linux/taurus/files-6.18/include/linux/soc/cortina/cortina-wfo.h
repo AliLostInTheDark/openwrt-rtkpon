@@ -9,7 +9,12 @@
 #ifndef _LINUX_CORTINA_WFO_H
 #define _LINUX_CORTINA_WFO_H
 
+#include <linux/err.h>
 #include <linux/if_ether.h>
+#include <linux/module.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
+#include <linux/platform_device.h>
 #include <linux/types.h>
 
 struct dentry;
@@ -65,6 +70,8 @@ struct cortina_wfo_hw_caps {
 struct cortina_wfo_vif_info {
 	enum cortina_wfo_iftype iftype;
 	u8 mac_id;
+	bool ap_isolate;
+	bool use_4addr;
 	u8 addr[ETH_ALEN];
 	struct net_device *netdev;
 };
@@ -76,6 +83,7 @@ struct cortina_wfo_sta_caps {
 	u8 bssid[ETH_ALEN];
 	struct net_device *netdev;
 	bool wme;
+	bool use_4addr;
 	bool has_ht;
 	bool has_vht;
 	bool has_he;
@@ -135,6 +143,60 @@ struct cortina_wfo_rx_meta {
 typedef bool (*cortina_wfo_txq_hold_fn)(void *wfo_ctx, u8 macid, u8 ac,
 					 u8 tid);
 
+/**
+ * struct cortina_wfo_host_ops - services the Wi-Fi driver gives the engine
+ * @read16: read a 16-bit register of the radio
+ * @read32: read a 32-bit register of the radio
+ * @write16: write a 16-bit register of the radio
+ * @write32: write a 32-bit register of the radio
+ * @write8_clr: clear the bits of @mask in an 8-bit register
+ * @set_state: tell the host driver which paths the engines own: @attached
+ *	the rings were handed over, @tx_active the engines transmit,
+ *	@rx_owned the engines receive
+ * @quiesce_irq_napi: mask the radio interrupt and wait for a running
+ *	interrupt thread or NAPI poll, before the rings change hands
+ * @restore_irq: unmask the radio interrupt; the host rings are restored
+ *	first when the engines own neither path
+ * @stop_queues: stop all mac80211 queues of the radio
+ * @wake_queues: wake all mac80211 queues of the radio
+ * @drain_txqs: move frames from the mac80211 queues to the transmit path.
+ *	@hold_fn lets the engine keep the last frame of a queue to build a
+ *	batch, unless @flush_tail is set or less than @tail_bytes remain.
+ *	@rearm_tail is set when a frame was held back.
+ * @complete_tx: report the fate of a transmitted frame to mac80211.
+ *	@tx_status is 0 when it was acknowledged, @polluted drops the status,
+ *	@firmware_rate marks the rate as unknown, @restore_seq puts
+ *	@seq_ctrl back into the header and @free_list collects frames for
+ *	a batched free.
+ * @free_tx_skb: free a frame without reporting a status
+ * @deliver_rx: parse the RX descriptor in @buf (@written bytes), fill
+ *	@meta and pass the frame to the host receive path; 0 or -errno
+ * @rx_shortcut_snapshot: read the receive state of a station for @tid
+ *	(next sequence number, packet number) before the engine handles its
+ *	uplink frames; false when the station or its key is unknown
+ * @rx_shortcut_sync: store the state back after the engine handled
+ *	@frames frames, @msdus MSDUs and @bytes bytes of the station
+ * @rx_shortcut_rate: report the receive rate in descriptor word @rx_wd1
+ *	of a station
+ * @sta_set_buffered: set the TIDs of @tid_mask as having buffered frames
+ *	in mac80211
+ * @sta_tx_ba_activity: start a transmit block ack session of a station
+ *	(@start) or refresh the timer of its running session
+ * @get_sta_caps: fill @out for the station with this address; false when
+ *	it is unknown
+ * @set_sta_rc_amsdu: set the A-MSDU length limit of rate control
+ * @get_channel_busy: share of airtime the channel is busy, 0 to 100
+ * @send_h2c_cmac_ext: update CMAC table words of a station, five
+ *	value and mask word pairs
+ * @send_h2c_dctl_key_pn: update the packet number of the key of a station
+ * @replay_state: announce every interface again through vif_up
+ * @sta_eosp: end a service period, with a QoS Null frame of @tid for U-APSD
+ * @tx_shortcut_account: add @packets and @bytes to the transmit statistics
+ *	of a station
+ *
+ * Every callback gets the @host_ctx the Wi-Fi driver put in
+ * &struct cortina_wfo_radio_info. Stations are named by @sta_addr and @bssid.
+ */
 struct cortina_wfo_host_ops {
 	/* Register access (PCI BAR2 mapped by Wi-Fi host driver) */
 	u16 (*read16)(void *host_ctx, u32 addr);
@@ -142,9 +204,6 @@ struct cortina_wfo_host_ops {
 	void (*write16)(void *host_ctx, u32 addr, u16 val);
 	void (*write32)(void *host_ctx, u32 addr, u32 val);
 	void (*write8_clr)(void *host_ctx, u32 addr, u8 mask);
-	void (*write32_set)(void *host_ctx, u32 addr, u32 mask);
-	void (*write32_clr)(void *host_ctx, u32 addr, u32 mask);
-	void (*write32_mask)(void *host_ctx, u32 addr, u32 mask, u32 data);
 
 	/* Fast-path state synchronization back into host adapter */
 	void (*set_state)(void *host_ctx, bool attached, bool tx_active,
@@ -200,10 +259,28 @@ struct cortina_wfo_host_ops {
 	/* end the PS service period, with a QoS Null for U-APSD */
 	void (*sta_eosp)(void *host_ctx, const u8 *sta_addr,
 			 const u8 *bssid, bool send_nullfunc, u8 tid);
+	void (*tx_shortcut_account)(void *host_ctx, const u8 *sta_addr,
+				    const u8 *bssid, u32 packets, u32 bytes);
 };
 
+struct cortina_wfo;
+
+/**
+ * struct cortina_wfo_radio_info - what the block learns about a radio
+ * @abi_version: CORTINA_WFO_ABI_VERSION the Wi-Fi driver was built for
+ * @wfo: the block that serves the radio
+ * @dev: PCI device of the radio, used to map transmit frames
+ * @slot: 0 for the RTL8852C, 1 for the RTL8192XB
+ * @chip: radio chip
+ * @is_ap_fw: the radio runs access point firmware
+ * @rfe_type: RF front end type of the board
+ * @hw_queues: number of mac80211 queues
+ * @host_ops: services of the Wi-Fi driver
+ * @host_ctx: first argument of every @host_ops callback
+ */
 struct cortina_wfo_radio_info {
 	u32 abi_version;
+	struct cortina_wfo *wfo;
 	struct device *dev;
 	u32 slot;
 	enum cortina_wfo_chip chip;
@@ -214,6 +291,52 @@ struct cortina_wfo_radio_info {
 	void *host_ctx;
 };
 
+/**
+ * struct cortina_wfo_backend_ops - what the Wi-Fi driver asks of the engine
+ * @owner: module that provides the operations
+ * @abi_version: CORTINA_WFO_ABI_VERSION of the block
+ * @probe_radio: set up a radio and fill @hw_caps; returns its context or an
+ *	ERR_PTR
+ * @free_radio: release a radio context
+ * @attach: take over the rings of the radio and start the engines
+ * @detach: stop the engines; the host rings are restored when
+ *	@restore_host is set
+ * @wake_tx_queue: a mac80211 queue has frames; true when the engine
+ *	schedules it, false to let the host path run. @depth_frames is the
+ *	queue depth.
+ * @tx_request: transmit @skb with @tx_info; 0 when taken, a negative errno
+ *	when the host must send it
+ * @rx_poll: host receive poll; frames come back through deliver_rx
+ * @rate_report: the rate of a station changed (@hw_rate, @is_eht)
+ * @ba_session: a block ack session of @macid and @tid changed, with window
+ *	@buf_size
+ * @peer_ssn: next transmit sequence number of a station and TID, -1 when
+ *	unknown
+ * @peer_tx_kbits: transmit rate to a station over the last sample, kbit/s
+ * @peer_rx_kbits: receive rate from a station over the last sample, kbit/s
+ * @peer_rx_cost: airtime cost of the uplink of a station, charged to its
+ *	downlink share
+ * @can_aggregate_in_amsdu: may another subframe join an A-MSDU
+ * @key: a pairwise CCMP key was @added or removed, with its transmit packet
+ *	number
+ * @flush_key: wait until no queued frame uses the hardware key; 0 or
+ *	-ETIMEDOUT
+ * @flush: wait until the engine has sent its queued frames unless @drop
+ * @sta_add: a station was added
+ * @sta_remove: a station was removed
+ * @sta_assoc: a station became (@associated) or stopped being authorized
+ * @sta_set_4addr: a station switched 4-address mode
+ * @sta_notify: a station went to sleep or woke up
+ * @vif_up: an interface came up
+ * @vif_down: an interface went down
+ * @conf_tx: EDCA parameter register value @val of access category @ac
+ * @status_show: print the state of the radio to a debugfs file
+ * @release_buffered_frames: a PS-Poll or U-APSD trigger arrived; true when
+ *	a service period started for the frames the engine holds
+ * @has_buffered_frames: the engine holds frames of the station and TIDs
+ *
+ * Every operation but @probe_radio gets the context @probe_radio returned.
+ */
 struct cortina_wfo_backend_ops {
 	struct module *owner;
 	u32 abi_version;
@@ -235,6 +358,9 @@ struct cortina_wfo_backend_ops {
 			   enum cortina_wfo_ba_action action, u16 tid,
 			   u16 buf_size);
 	int (*peer_ssn)(void *wfo_ctx, u8 macid, u16 tid);
+	u32 (*peer_tx_kbits)(void *wfo_ctx, u8 macid);
+	u32 (*peer_rx_kbits)(void *wfo_ctx, u8 macid);
+	void (*peer_rx_cost)(void *wfo_ctx, u8 macid, u32 cost);
 	bool (*can_aggregate_in_amsdu)(void *wfo_ctx, u8 macid, u8 subframes,
 				       u8 segments, u16 total_len, u8 tid,
 				       bool has_tx_flags, bool is_ap_vif,
@@ -248,6 +374,7 @@ struct cortina_wfo_backend_ops {
 	void (*sta_assoc)(void *wfo_ctx,
 			  const struct cortina_wfo_sta_caps *caps,
 			  bool associated);
+	void (*sta_set_4addr)(void *wfo_ctx, u8 macid, bool enabled);
 	void (*sta_notify)(void *wfo_ctx, u8 macid, bool asleep);
 	void (*vif_up)(void *wfo_ctx, const struct cortina_wfo_vif_info *vif);
 	void (*vif_down)(void *wfo_ctx,
@@ -260,7 +387,52 @@ struct cortina_wfo_backend_ops {
 	bool (*has_buffered_frames)(void *wfo_ctx, u8 macid, u16 tids);
 };
 
-int cortina_wfo_register_backend(const struct cortina_wfo_backend_ops *ops);
-void cortina_wfo_unregister_backend(const struct cortina_wfo_backend_ops *ops);
+/**
+ * struct cortina_wfo - the packet engine Wi-Fi offload block
+ * @dev: platform device of the block
+ * @ops: operations the Wi-Fi driver calls
+ *
+ * Drvdata of the platform device bound to the "cortina,taurus-wfo" node.
+ */
+struct cortina_wfo {
+	struct device *dev;
+	const struct cortina_wfo_backend_ops *ops;
+};
+
+/**
+ * cortina_wfo_get() - find the offload block of a Wi-Fi device
+ * @dev: Wi-Fi device whose node has a "cortina,wfo" phandle
+ *
+ * Return: the block with a reference on its module, ERR_PTR(-ENODEV) when
+ * the node names none, or ERR_PTR(-EPROBE_DEFER) when its driver is not
+ * bound yet. Release it with cortina_wfo_put().
+ */
+static inline struct cortina_wfo *cortina_wfo_get(struct device *dev)
+{
+	struct device_node *np;
+	struct platform_device *pdev;
+	struct cortina_wfo *wfo;
+
+	np = of_parse_phandle(dev->of_node, "cortina,wfo", 0);
+	if (!np)
+		return ERR_PTR(-ENODEV);
+	pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!pdev)
+		return ERR_PTR(-ENODEV);
+
+	wfo = platform_get_drvdata(pdev);
+	if (!wfo || !try_module_get(wfo->ops->owner)) {
+		put_device(&pdev->dev);
+		return ERR_PTR(-EPROBE_DEFER);
+	}
+	return wfo;
+}
+
+static inline void cortina_wfo_put(struct cortina_wfo *wfo)
+{
+	module_put(wfo->ops->owner);
+	put_device(wfo->dev);
+}
 
 #endif /* _LINUX_CORTINA_WFO_H */

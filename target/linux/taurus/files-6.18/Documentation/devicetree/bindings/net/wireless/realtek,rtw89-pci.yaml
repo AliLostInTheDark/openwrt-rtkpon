@@ -33,6 +33,13 @@ properties:
   nvmem-cell-names:
     const: mac-address
 
+  cortina,wfo:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      Packet engine Wi-Fi offload block of the SoC (cortina,taurus-wfo) that
+      takes over the DMA rings of the device. The device waits for the block
+      to probe before it registers.
+
   realtek,rfe-type:
     $ref: /schemas/types.yaml#/definitions/uint32
     maximum: 254
