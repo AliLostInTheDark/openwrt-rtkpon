@@ -61,6 +61,13 @@
 			clocks = <&glb>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu_opp_table>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2>;
 			#cooling-cells = <2>;
 		};
 
@@ -72,6 +79,13 @@
 			clocks = <&glb>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu_opp_table>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2>;
 			#cooling-cells = <2>;
 		};
 
@@ -83,6 +97,13 @@
 			clocks = <&glb>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu_opp_table>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2>;
 			#cooling-cells = <2>;
 		};
 
@@ -94,7 +115,23 @@
 			clocks = <&glb>;
 			clock-names = "cpu";
 			operating-points-v2 = <&cpu_opp_table>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <64>;
+			i-cache-sets = <128>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <64>;
+			d-cache-sets = <128>;
+			next-level-cache = <&l2>;
 			#cooling-cells = <2>;
+		};
+
+		l2: l2-cache0 {
+			compatible = "cache";
+			cache-level = <2>;
+			cache-unified;
+			cache-size = <0x80000>;
+			cache-line-size = <64>;
+			cache-sets = <512>;
 		};
 
 		cpu-map {
@@ -151,18 +188,26 @@
 			opp-hz = /bits/ 64 <1100000000>;
 			opp-microvolt = <1000000>;
 			clock-latency-ns = <2100000>;
+			turbo-mode;
 		};
 
 		opp-1200000000 {
 			opp-hz = /bits/ 64 <1200000000>;
 			opp-microvolt = <1000000>;
 			clock-latency-ns = <2100000>;
+			turbo-mode;
 		};
 	};
 
 	pmu {
 		compatible = "arm,cortex-a55-pmu";
 		interrupts = <GIC_PPI 7 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	dsu-pmu {
+		compatible = "arm,dsu-pmu";
+		interrupts = <GIC_SPI 106 IRQ_TYPE_LEVEL_HIGH>;
+		cpus = <&cpu0>, <&cpu1>, <&cpu2>, <&cpu3>;
 	};
 
 	timer {

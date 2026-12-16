@@ -3,9 +3,9 @@ REQUIRE_IMAGE_METADATA=1
 RAMFS_COPY_BIN='fitblk fw_printenv fw_setenv'
 RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
 
-# The stock firmware is gone for good: the first upgrade removes all of its
-# volumes, which gives rootfs_data their space, and adds the two volumes (one
-# LEB each) that hold the environment of U-Boot. fit_do_upgrade releases the
+# The first upgrade removes all existing volumes, which gives rootfs_data
+# their space, and adds the two volumes (one LEB each) that hold the
+# environment of U-Boot. fit_do_upgrade releases the
 # running rootfs (/dev/fit0) and writes the sysupgrade.itb (kernel, DT and
 # rootfs) to "fit"; "recovery" is kept.
 vsol_hg325ax30_volumes() {
@@ -31,8 +31,8 @@ vsol_hg325ax30_prepare() {
 }
 
 # U-Boot counts the boots of the new image until /etc/init.d/bootcount clears
-# upgrade_available. Only its own environment has bootlimit: neither the vendor
-# one nor the empty volumes of a first upgrade are written.
+# upgrade_available. Only its own environment has bootlimit: neither an inherited
+# environment nor the empty volumes of a first upgrade are written.
 vsol_hg325ax30_arm_bootcount() {
 	[ -n "$(fw_printenv -n bootlimit 2>/dev/null)" ] || return 0
 	printf 'bootcount 0\nupgrade_available 1\n' | fw_setenv -s -

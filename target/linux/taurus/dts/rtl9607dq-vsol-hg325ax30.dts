@@ -14,7 +14,7 @@
 	compatible = "vsol,hg325ax30", "realtek,rtl9607dq", "realtek,taurus";
 
 	thermal-zones {
-		/* passive: the vendor driver's TX throttle point, thermal code 0x33 */
+		/* passive: TX throttle point, thermal code 0x33 */
 		wifi5g-thermal {
 			polling-delay-passive = <2000>;
 			polling-delay = <10000>;
@@ -107,6 +107,17 @@
 			no-map;
 		};
 
+		/*
+		 * The Wi-Fi offload engines reach only the first 256 MiB DRAM bank
+		 * (reads above it return 0xdeadbeef), so their rings, contexts and
+		 * RX buffers are allocated from this pool.
+		 */
+		wfo_pool: wfo-pool@c000000 {
+			compatible = "shared-dma-pool";
+			reg = <0x0 0x0c000000 0x0 0x3000000>;
+			no-map;
+		};
+
 		/* TF-A */
 		tz@ffc0000 {
 			reg = <0x0 0x0ffc0000 0x0 0x40000>;
@@ -117,6 +128,11 @@
 		 * U-Boot adds the ramoops node, 1 MiB at 0x10100000 (CMD_PSTORE).
 		 * BL2 stamps its DRAM size probe on 0x10000000 at every boot.
 		 */
+	};
+
+	wifi_offload: wifi-offload {
+		compatible = "cortina,taurus-wfo";
+		memory-region = <&wfo_pool>;
 	};
 
 	keys {
@@ -355,6 +371,7 @@
 		wifi5g: wifi@0,0 {
 			compatible = "pci10ec,c852";
 			reg = <0x0000 0 0 0 0>;
+			cortina,wfo = <&wifi_offload>;
 			#cooling-cells = <2>;
 			#thermal-sensor-cells = <0>;
 			nvmem-cells = <&macaddr_lan 5>;
@@ -363,7 +380,6 @@
 			realtek,led-gpio8;
 			realtek,rfe-type = <54>;
 			realtek,xtal-cap = <63>;
-			realtek,share-xtal;
 		};
 	};
 };
@@ -382,13 +398,13 @@
 		wifi2g: wifi@0,0 {
 			compatible = "pci10ec,0192";
 			reg = <0x0000 0 0 0 0>;
+			cortina,wfo = <&wifi_offload>;
 			#cooling-cells = <2>;
 			#thermal-sensor-cells = <0>;
 			nvmem-cells = <&macaddr_lan 1>;
 			nvmem-cell-names = "mac-address";
 			realtek,rfe-type = <54>;
 			realtek,xtal-cap = <63>;
-			realtek,share-xtal;
 		};
 	};
 };

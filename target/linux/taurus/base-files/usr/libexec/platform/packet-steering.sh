@@ -32,6 +32,7 @@ vsol,hg325ax30)
 	irq_cpu 2 f4325000.pcie		# RTL8852CE, 5 GHz; rtw89 NAPI runs here
 	irq_cpu 4 4f4300000.ethernet-rx0
 	irq_cpu 8 f4326000.pcie		# RTL8192XB, 2.4 GHz
+	irq_cpu 8 xhci-hcd:usb1		# USB 3.0; keep CPU0 dedicated to WFO
 
 	cpu=2
 	for pid in $(pgrep '^napi/eth0-'); do
