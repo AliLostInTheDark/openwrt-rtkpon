@@ -1,4 +1,4 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From 1762e2737a4eb7acd292c725c5369ccf892c1307 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Sat, 12 Dec 2026 01:31:52 +0530
 Subject: [PATCH] wifi: rtw89: support SU beamformer and coordinate BFEE with
@@ -30,26 +30,26 @@ and avoid clobbering cortina-wfo BFEE registers on RTL8852C.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
- drivers/net/wireless/realtek/rtw89/core.c     |  23 +
+ drivers/net/wireless/realtek/rtw89/core.c     |  27 +
  drivers/net/wireless/realtek/rtw89/core.h     |  26 +
  drivers/net/wireless/realtek/rtw89/debug.c    |  86 +++
  drivers/net/wireless/realtek/rtw89/fw.c       | 135 +++++
  drivers/net/wireless/realtek/rtw89/fw.h       |  36 ++
  drivers/net/wireless/realtek/rtw89/mac.c      | 518 +++++++++++++++++-
  drivers/net/wireless/realtek/rtw89/mac.h      |   9 +
- drivers/net/wireless/realtek/rtw89/mac80211.c |   3 +
+ drivers/net/wireless/realtek/rtw89/mac80211.c |   4 +
  drivers/net/wireless/realtek/rtw89/phy.c      |  36 ++
  drivers/net/wireless/realtek/rtw89/phy.h      |   1 +
  drivers/net/wireless/realtek/rtw89/reg.h      |  11 +
  .../net/wireless/realtek/rtw89/rtw8192xb.c    |   3 +
  drivers/net/wireless/realtek/rtw89/rtw8852c.c |   4 +
- 13 files changed, 887 insertions(+), 4 deletions(-)
+ 13 files changed, 892 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index c0d4b4e..7882767 100644
+index 40af5f3..efe5ef6 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -6141,6 +6141,12 @@ static void rtw89_init_vht_cap(struct rtw89_dev *rtwdev,
+@@ -6107,6 +6107,12 @@ static void rtw89_init_vht_cap(struct rtw89_dev *rtwdev,
  	vht_cap->cap |= IEEE80211_VHT_CAP_MU_BEAMFORMEE_CAPABLE |
  			IEEE80211_VHT_CAP_SU_BEAMFORMEE_CAPABLE;
  	vht_cap->cap |= sts_cap << IEEE80211_VHT_CAP_BEAMFORMEE_STS_SHIFT;
@@ -62,7 +62,7 @@ index c0d4b4e..7882767 100644
  	if (band != NL80211_BAND_2GHZ &&
  	    (chip->support_bandwidths & BIT(NL80211_CHAN_WIDTH_160)))
  		vht_cap->cap |= IEEE80211_VHT_CAP_SUPP_CHAN_WIDTH_160MHZ |
-@@ -6229,6 +6235,18 @@ static void rtw89_init_he_cap(struct rtw89_dev *rtwdev,
+@@ -6195,6 +6201,18 @@ static void rtw89_init_he_cap(struct rtw89_dev *rtwdev,
  	phy_cap_info[5] = no_ng16 ? 0 :
  			  IEEE80211_HE_PHY_CAP5_NG16_SU_FEEDBACK |
  			  IEEE80211_HE_PHY_CAP5_NG16_MU_FEEDBACK;
@@ -81,7 +81,7 @@ index c0d4b4e..7882767 100644
  	phy_cap_info[6] = IEEE80211_HE_PHY_CAP6_CODEBOOK_SIZE_42_SU |
  			  IEEE80211_HE_PHY_CAP6_CODEBOOK_SIZE_75_MU |
  			  IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMING_FB |
-@@ -6804,6 +6822,8 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
+@@ -6768,6 +6786,8 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
  	wiphy_delayed_work_cancel(wiphy, &rtwdev->mcc_prepare_done_work);
  	cancel_delayed_work_sync(&rtwdev->forbid_ba_work);
  	wiphy_delayed_work_cancel(wiphy, &rtwdev->antdiv_work);
@@ -89,19 +89,23 @@ index c0d4b4e..7882767 100644
 +	wiphy_delayed_work_cancel(wiphy, &rtwdev->bfer_work);
  
  	rtw89_btc_ntfy_poweroff(rtwdev);
- 	rtw89_wfo_detach(rtwdev);
-@@ -7043,6 +7063,9 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
+ 	rtw89_hci_flush_queues(rtwdev, BIT(rtwdev->hw->queues) - 1, true);
+@@ -7006,6 +7026,13 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
  	wiphy_delayed_work_init(&rtwdev->tx_wait_work, rtw89_tx_wait_work);
  	INIT_DELAYED_WORK(&rtwdev->forbid_ba_work, rtw89_forbid_ba_work);
  	wiphy_delayed_work_init(&rtwdev->antdiv_work, rtw89_phy_antdiv_work);
 +	wiphy_delayed_work_init(&rtwdev->bfer_work, rtw89_mac_bfer_work);
 +	INIT_LIST_HEAD(&rtwdev->bfer_list);
 +	rtwdev->bfer_period_ms = RTW89_BFER_PERIOD_DEFAULT_MS;
++	/* One H2C per STA arms the FW timer. Host-driven sounding sends one per
++	 * STA every period and overflows the FW H2C pool with several clients.
++	 */
++	rtwdev->bfer_fw_timer = true;
  	rtwdev->txq_wq = alloc_workqueue("rtw89_tx_wq", WQ_UNBOUND | WQ_HIGHPRI, 0);
  	if (!rtwdev->txq_wq)
  		return -ENOMEM;
 diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
-index b320617..caf8c0f 100644
+index dbfc2ee..9377e43 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -3648,6 +3648,18 @@ struct rtw89_sta_link {
@@ -162,9 +166,9 @@ index b320617..caf8c0f 100644
 +	bool bfer_fw_timer;
 +	u16 bfer_period_ms;
 +
- 	struct rtw89_wfo *wfo;
- 
  	/* HCI related data, keep last */
+ 	u8 priv[] __aligned(sizeof(void *));
+ };
 diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
 index 0ec43a3..94df4f2 100644
 --- a/drivers/net/wireless/realtek/rtw89/debug.c
@@ -1111,38 +1115,39 @@ index 539061f..eb2b729 100644
  				struct ieee80211_bss_conf *conf);
  void rtw89_mac_bf_monitor_calc(struct rtw89_dev *rtwdev,
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index 0f25211..8a01ee5 100644
+index a5bbc2d..94e3a98 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
-@@ -295,6 +295,7 @@ bottom:
+@@ -284,6 +284,7 @@ bottom:
  
  	rtw89_recalc_lps(rtwdev);
  	rtw89_enter_ips_by_hwflags(rtwdev);
 +	rtw89_mac_bfer_stop_ap(rtwdev, rtwvif_link);
- 	rtw89_wfo_vif_down(rtwdev, vif);
  }
  
-@@ -863,6 +864,7 @@ static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
+ static int rtw89_ops_change_interface(struct ieee80211_hw *hw,
+@@ -850,6 +851,7 @@ static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
  			return ret;
  	}
  
 +	rtw89_mac_bfer_init(rtwdev, rtwvif_link);
  	rtw89_queue_chanctx_work(rtwdev);
- 	rtw89_wfo_vif_up(rtwdev, vif);
  
-@@ -887,6 +889,7 @@ void rtw89_ops_stop_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 	return 0;
+@@ -873,6 +875,8 @@ void rtw89_ops_stop_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
  		return;
  	}
  
 +	rtw89_mac_bfer_stop_ap(rtwdev, rtwvif_link);
- 	rtw89_wfo_vif_down(rtwdev, vif);
- 
++
  	if (RTW89_CHK_FW_FEATURE(NOTIFY_AP_INFO, &rtwdev->fw))
+ 		rtw89_fw_h2c_ap_info_refcount(rtwdev, false);
+ 
 diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
-index 1037880..1dafd3e 100644
+index 6cfd89d..cd25ca9 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
-@@ -9318,3 +9318,39 @@ const struct rtw89_phy_gen_def rtw89_phy_gen_ax = {
+@@ -9313,3 +9313,39 @@ const struct rtw89_phy_gen_def rtw89_phy_gen_ax = {
  	.set_txpwr_limit_ru = rtw89_phy_set_txpwr_limit_ru_ax,
  };
  EXPORT_SYMBOL(rtw89_phy_gen_ax);

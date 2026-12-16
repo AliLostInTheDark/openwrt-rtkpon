@@ -1,5 +1,8 @@
+From 2317f728363a691c5ccd55bb1e920e02baa17b28 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] wifi: rtw89: 8852c: set the ADC up per bandwidth like the vendor
+Date: Sat, 5 Dec 2026 20:02:21 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: set the ADC up per bandwidth like the
+ vendor
 
 From 20 to 160 MHz the vendor driver also programs IDAC2, the RCK
 offset and reset count, the RX ADC clock, the ADC reset cycle (2 with
@@ -10,6 +13,13 @@ bandwidth setup from writing those two ADC fields again with the old
 values; the vendor sets them in the BB ADC configuration only.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 47 +++++++++++++++----
+ .../net/wireless/realtek/rtw89/rtw8852c_rfk.c |  8 ----
+ 2 files changed, 37 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 75b111c..ef699f3 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 @@ -779,26 +779,53 @@ static void rtw8852c_bw_setting(struct rtw89_dev *rtwdev, u8 bw, u8 path)
@@ -100,6 +110,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		break;
  	default:
  		rtw89_warn(rtwdev, "Fail to switch bw (bw:%d, pri ch:%d)\n", bw,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+index cbee484..cfff0cd 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
 @@ -3868,23 +3868,15 @@ static void _bw_setting(struct rtw89_dev *rtwdev, enum rtw89_rf_path path,
@@ -126,3 +138,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		break;
  	default:
  		break;
+-- 
+2.43.0
+

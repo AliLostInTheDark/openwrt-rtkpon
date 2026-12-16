@@ -1,0 +1,131 @@
+From 427bbd12795c914a1bd4fe76d3f7eb5f6cdd942c Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 10:51:18 +0530
+Subject: [PATCH] wifi: rtw89: add debugfs txpwr_offset for live TX power
+ tuning
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.h  |  1 +
+ drivers/net/wireless/realtek/rtw89/debug.c | 30 ++++++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/phy.c   | 10 +++++++-
+ 3 files changed, 40 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index e8c05bc..43603ee 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6553,6 +6553,7 @@ struct rtw89_dev {
+ 	struct rtw89_ofdma ofdma;
+ 	bool dl_ofdma_off;
+ 	bool ul_ofdma_en;
++	s8 txpwr_offset;
+ 	refcount_t refcount_ap_info;
+ 
+ 	struct list_head rtwvifs_list;
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index e20cc29..7031a7f 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -98,6 +98,7 @@ struct rtw89_debugfs {
+ 	struct rtw89_debugfs_priv monitor_opts;
+ 	struct rtw89_debugfs_priv bfer_info;
+ 	struct rtw89_debugfs_priv sr_info;
++	struct rtw89_debugfs_priv txpwr_offset;
+ };
+ 
+ struct rtw89_debugfs_iter_data {
+@@ -5616,6 +5617,33 @@ rtw89_debug_priv_sr_info_get(struct rtw89_dev *rtwdev,
+ 			 color_h, color_l, pbssid_h, pbssid_l);
+ }
+ 
++static ssize_t
++rtw89_debug_priv_txpwr_offset_get(struct rtw89_dev *rtwdev,
++				  struct rtw89_debugfs_priv *debugfs_priv,
++				  char *buf, size_t bufsz)
++{
++	return scnprintf(buf, bufsz, "%d\n", READ_ONCE(rtwdev->txpwr_offset));
++}
++
++static ssize_t
++rtw89_debug_priv_txpwr_offset_set(struct rtw89_dev *rtwdev,
++				  struct rtw89_debugfs_priv *debugfs_priv,
++				  const char *buf, size_t count)
++{
++	s8 val;
++
++	lockdep_assert_wiphy(rtwdev->hw->wiphy);
++
++	if (kstrtos8(buf, 0, &val) || val < -40 || val > 16)
++		return -EINVAL;
++
++	WRITE_ONCE(rtwdev->txpwr_offset, val);
++	if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
++		rtw89_core_set_chip_txpwr(rtwdev);
++
++	return count;
++}
++
+ #define rtw89_debug_priv_get(name, opts...)			\
+ {								\
+ 	.cb_read = rtw89_debug_priv_ ##name## _get,		\
+@@ -5685,6 +5713,7 @@ static const struct rtw89_debugfs rtw89_debugfs_templ = {
+ 	.monitor_opts = rtw89_debug_priv_set_and_get(monitor_opts, RWLOCK),
+ 	.bfer_info = rtw89_debug_priv_set_and_get(bfer_info, RWLOCK),
+ 	.sr_info = rtw89_debug_priv_get(sr_info, RLOCK),
++	.txpwr_offset = rtw89_debug_priv_set_and_get(txpwr_offset, RWLOCK),
+ };
+ 
+ #define rtw89_debugfs_add(name, mode, fopname, parent)				\
+@@ -5746,6 +5775,7 @@ void rtw89_debugfs_add_sec2(struct rtw89_dev *rtwdev, struct dentry *debugfs_top
+ 	rtw89_debugfs_add_rw(monitor_opts);
+ 	rtw89_debugfs_add_rw(bfer_info);
+ 	rtw89_debugfs_add_r(sr_info);
++	rtw89_debugfs_add_rw(txpwr_offset);
+ }
+ 
+ void rtw89_debugfs_init(struct rtw89_dev *rtwdev)
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index cd25ca9..2586e07 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -2557,13 +2557,17 @@ s8 rtw89_phy_read_txpwr_byrate(struct rtw89_dev *rtwdev, u8 band, u8 bw,
+ 	struct rtw89_txpwr_byrate *byr_head;
+ 	s8 *byr;
+ 
++	s32 pwr;
++
+ 	if (rate_desc->rs == RTW89_RS_CCK)
+ 		band = RTW89_BAND_2G;
+ 
+ 	byr_head = &rtwdev->byr[band][bw];
+ 	byr = rtw89_phy_raw_byr_seek(rtwdev, byr_head, rate_desc);
++	pwr = rtw89_phy_txpwr_rf_to_mac(rtwdev, *byr) +
++	      READ_ONCE(rtwdev->txpwr_offset);
+ 
+-	return rtw89_phy_txpwr_rf_to_mac(rtwdev, *byr);
++	return clamp_t(s32, pwr, S8_MIN, S8_MAX);
+ }
+ 
+ static u8 rtw89_channel_6g_to_idx(struct rtw89_dev *rtwdev, u8 channel_6g)
+@@ -2705,6 +2709,8 @@ s8 rtw89_phy_read_txpwr_limit(struct rtw89_dev *rtwdev, u8 band,
+ 		offset = rtw89_phy_ant_gain_offset(rtwdev, freq);
+ 
+ 	lmt = rtw89_phy_txpwr_rf_to_mac(rtwdev, min(lmt + offset, da_lmt));
++	lmt = clamp_t(s32, (s32)lmt + READ_ONCE(rtwdev->txpwr_offset),
++		      S8_MIN, S8_MAX);
+ 	sar = rtw89_query_sar(rtwdev, &sar_parm);
+ 	cstr = rtw89_phy_get_tpe_constraint(rtwdev, band);
+ 
+@@ -2992,6 +2998,8 @@ s8 rtw89_phy_read_txpwr_limit_ru(struct rtw89_dev *rtwdev, u8 band,
+ 		offset = rtw89_phy_ant_gain_offset(rtwdev, freq);
+ 
+ 	lmt_ru = rtw89_phy_txpwr_rf_to_mac(rtwdev, min(lmt_ru + offset, da_lmt_ru));
++	lmt_ru = clamp_t(s32, (s32)lmt_ru + READ_ONCE(rtwdev->txpwr_offset),
++			 S8_MIN, S8_MAX);
+ 	sar = rtw89_query_sar(rtwdev, &sar_parm);
+ 	cstr = rtw89_phy_get_tpe_constraint(rtwdev, band);
+ 
+-- 
+2.43.0
+

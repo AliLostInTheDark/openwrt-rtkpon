@@ -1,0 +1,61 @@
+From ddade79e9291f27df0bb116f9dfc32368c963860 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:54 +0530
+Subject: [PATCH] wifi: rtw89: wfo: report the RX rate of a peer to the DL
+ OFDMA grouping
+
+The host does not see the frames a station sends once the offload
+forwards them. Ask the offload for the RX rate it measured for the
+MAC ID.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/wfo.c | 19 +++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/wfo.h |  1 +
+ 2 files changed, 20 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index 3b2ae41..d07930c 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -1573,6 +1573,25 @@ u32 rtw89_wfo_peer_tx_kbits(struct rtw89_dev *rtwdev, u8 macid)
+ 	return kbits;
+ }
+ 
++u32 rtw89_wfo_peer_rx_kbits(struct rtw89_dev *rtwdev, u8 macid)
++{
++	struct rtw89_wfo *wfo = rtwdev->wfo;
++	const struct cortina_wfo_backend_ops *ops;
++	u32 kbits = 0;
++	void *ctx;
++
++	if (!wfo || !macid || macid >= CORTINA_WFO_MAX_MACIDS)
++		return 0;
++
++	rcu_read_lock();
++	ops = rcu_dereference(wfo->ops);
++	ctx = READ_ONCE(wfo->wfo_ctx);
++	if (ops && ctx && ops->peer_rx_kbits)
++		kbits = ops->peer_rx_kbits(ctx, macid);
++	rcu_read_unlock();
++	return kbits;
++}
++
+ bool rtw89_wfo_can_aggregate_in_amsdu(struct rtw89_dev *rtwdev,
+ 				      struct sk_buff *head,
+ 				      struct sk_buff *skb)
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.h b/drivers/net/wireless/realtek/rtw89/wfo.h
+index 3a1c625..c47e680 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.h
++++ b/drivers/net/wireless/realtek/rtw89/wfo.h
+@@ -46,6 +46,7 @@ void rtw89_wfo_ba_session(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
+ int rtw89_wfo_peer_ssn(struct rtw89_dev *rtwdev, struct ieee80211_sta *sta,
+ 		       u16 tid);
+ u32 rtw89_wfo_peer_tx_kbits(struct rtw89_dev *rtwdev, u8 macid);
++u32 rtw89_wfo_peer_rx_kbits(struct rtw89_dev *rtwdev, u8 macid);
+ bool rtw89_wfo_can_aggregate_in_amsdu(struct rtw89_dev *rtwdev,
+ 				      struct sk_buff *head,
+ 				      struct sk_buff *skb);
+-- 
+2.43.0
+

@@ -1,0 +1,212 @@
+From a8cc13a0fd01f8f710904ce192c573a154da12cb Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 22:00:00 +0530
+Subject: [PATCH] wifi: rtw89: send the station RSSI to the AP firmware rate
+ adaptation
+
+The vendor driver pushes the per-station RSSI to the firmware's rate
+adaptation from its BB watchdog (halbb_ra_rssi_setting_watchdog(),
+RA class, RSSI_SETTING function, one 8-byte entry per station, the last
+one flagged and the rest of the 128-entry array marked unused). The AP
+firmware of the RTL8852C selects rates with it. rtw89 never sent it.
+
+Send the list from the track work, next to the RA mask update. The fixed
+rate fields stay clear, as the MACID config already carries the rate
+mask. Limited to the RTL8852C, which runs the AP firmware.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c |  1 +
+ drivers/net/wireless/realtek/rtw89/fw.c   | 28 ++++++++++
+ drivers/net/wireless/realtek/rtw89/fw.h   | 19 +++++++
+ drivers/net/wireless/realtek/rtw89/phy.c  | 66 +++++++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/phy.h  |  1 +
+ 5 files changed, 115 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index d6e99d6..177ad73 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -5882,6 +5882,7 @@ static void rtw89_track_work(struct wiphy *wiphy, struct wiphy_work *work)
+ 	rtw89_phy_dig(rtwdev);
+ 	rtw89_core_rfk_track(rtwdev);
+ 	rtw89_phy_ra_update(rtwdev);
++	rtw89_phy_ra_rssi_update(rtwdev);
+ 	rtw89_phy_cfo_track(rtwdev);
+ 	rtw89_phy_tx_path_div_track(rtwdev);
+ 	rtw89_phy_antdiv_track(rtwdev);
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index bb7cb31..397e9c4 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -6330,6 +6330,34 @@ fail:
+ 	return ret;
+ }
+ 
++int rtw89_fw_h2c_ra_rssi(struct rtw89_dev *rtwdev,
++			 const struct rtw89_h2c_ra_rssi_sta *stas)
++{
++	u32 len = RTW89_H2C_RA_RSSI_MAX_STA * sizeof(*stas);
++	struct sk_buff *skb;
++	int ret;
++
++	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
++	if (!skb) {
++		rtw89_err(rtwdev, "failed to alloc skb for h2c ra rssi\n");
++		return -ENOMEM;
++	}
++	skb_put_data(skb, stas, len);
++
++	rtw89_h2c_pkt_set_hdr(rtwdev, skb, FWCMD_TYPE_H2C,
++			      H2C_CAT_OUTSRC, H2C_CL_OUTSRC_RA,
++			      H2C_FUNC_OUTSRC_RA_RSSI, 0, 0, len);
++
++	ret = rtw89_h2c_tx(rtwdev, skb, false);
++	if (ret) {
++		rtw89_err(rtwdev, "failed to send h2c ra rssi\n");
++		dev_kfree_skb_any(skb);
++		return ret;
++	}
++
++	return 0;
++}
++
+ int rtw89_fw_h2c_tx_history(struct rtw89_dev *rtwdev, u16 mac_id)
+ {
+ 	struct rtw89_bb_stat_cfg *bb_stat = &rtwdev->phy_info.bb_stat_cfg;
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index a39dd09..bf0e3ad 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.h
++++ b/drivers/net/wireless/realtek/rtw89/fw.h
+@@ -471,6 +471,22 @@ struct rtw89_h2c_ra_v1 {
+ #define RTW89_H2C_RA_V1_W4_RAMASK_UHL16 GENMASK(31, 16)
+ #define RTW89_H2C_RA_V1_W5_RAMASK_UHH16 GENMASK(15, 0)
+ 
++#define RTW89_H2C_RA_RSSI_MAX_STA 128
++#define RTW89_H2C_RA_RSSI_END_MACID 0xff
++
++struct rtw89_h2c_ra_rssi_sta {
++	__le32 w0;
++	__le32 w1;
++} __packed;
++
++#define RTW89_H2C_RA_RSSI_W0_MACID GENMASK(7, 0)
++#define RTW89_H2C_RA_RSSI_W0_RSSI_A GENMASK(14, 8)
++#define RTW89_H2C_RA_RSSI_W0_RSSI_B_VALID BIT(15)
++#define RTW89_H2C_RA_RSSI_W0_BCN_RSSI_A GENMASK(22, 16)
++#define RTW89_H2C_RA_RSSI_W0_BCN_RSSI_VALID BIT(23)
++#define RTW89_H2C_RA_RSSI_W1_RSSI_B GENMASK(30, 24)
++#define RTW89_H2C_RA_RSSI_W1_END BIT(31)
++
+ struct rtw89_h2c_ra_tx_history {
+ 	__le32 w0;
+ } __packed;
+@@ -5236,6 +5252,7 @@ enum rtw89_mrc_h2c_func {
+ 
+ #define H2C_CL_OUTSRC_RA		0x1
+ #define H2C_FUNC_OUTSRC_RA_MACIDCFG	0x0
++#define H2C_FUNC_OUTSRC_RA_RSSI		0x1
+ #define H2C_FUNC_OUTSRC_RA_TX_HISTORY	0x9
+ #define H2C_FUNC_OUTSRC_RA_PHY_CH_RPT	0xe
+ #define H2C_FUNC_OUTSRC_RA_DRV_CTRL_FW	0xf
+@@ -5829,6 +5846,8 @@ int rtw89_fw_h2c_tp_offload(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtw
+ int rtw89_fw_h2c_ra(struct rtw89_dev *rtwdev, struct rtw89_ra_info *ra, bool csi);
+ int rtw89_fw_h2c_phy_ch_rpt(struct rtw89_dev *rtwdev);
+ int rtw89_fw_h2c_tx_history(struct rtw89_dev *rtwdev, u16 mac_id);
++int rtw89_fw_h2c_ra_rssi(struct rtw89_dev *rtwdev,
++			 const struct rtw89_h2c_ra_rssi_sta *stas);
+ int rtw89_fw_h2c_drv_ctrl_fw(struct rtw89_dev *rtwdev);
+ int rtw89_fw_h2c_cxdrv_init(struct rtw89_dev *rtwdev, u8 type);
+ int rtw89_fw_h2c_cxdrv_init_v7(struct rtw89_dev *rtwdev, u8 type);
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index e0825db..60b5a21 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -745,6 +745,72 @@ static void rtw89_phy_ra_update_sta_iter(void *data, struct ieee80211_sta *sta)
+ 	rtw89_phy_ra_update_sta(rtwdev, sta, IEEE80211_RC_SUPP_RATES_CHANGED);
+ }
+ 
++struct rtw89_ra_rssi_iter_data {
++	struct rtw89_h2c_ra_rssi_sta *stas;
++	unsigned int num;
++};
++
++static void rtw89_phy_ra_rssi_iter(void *data, struct ieee80211_sta *sta)
++{
++	struct rtw89_ra_rssi_iter_data *iter = data;
++	struct rtw89_sta *rtwsta = sta_to_rtwsta(sta);
++	struct rtw89_sta_link *rtwsta_link;
++	unsigned int link_id;
++
++	rtw89_sta_for_each_link(rtwsta, rtwsta_link, link_id) {
++		u8 avg = ewma_rssi_read(&rtwsta_link->avg_rssi) >> RSSI_FACTOR;
++		u8 rssi_a = ewma_rssi_read(&rtwsta_link->rssi[RF_PATH_A]) >> RSSI_FACTOR;
++		u8 rssi_b = ewma_rssi_read(&rtwsta_link->rssi[RF_PATH_B]) >> RSSI_FACTOR;
++		struct rtw89_h2c_ra_rssi_sta *entry;
++
++		if (!avg || rtwsta_link->mac_id >= RTW89_H2C_RA_RSSI_END_MACID ||
++		    iter->num >= RTW89_H2C_RA_RSSI_MAX_STA)
++			continue;
++
++		entry = &iter->stas[iter->num++];
++		entry->w0 = le32_encode_bits(rtwsta_link->mac_id,
++					     RTW89_H2C_RA_RSSI_W0_MACID) |
++			    le32_encode_bits(rssi_a ?: avg,
++					     RTW89_H2C_RA_RSSI_W0_RSSI_A) |
++			    le32_encode_bits(1, RTW89_H2C_RA_RSSI_W0_RSSI_B_VALID) |
++			    le32_encode_bits(1, RTW89_H2C_RA_RSSI_W0_BCN_RSSI_VALID);
++		entry->w1 = le32_encode_bits(rssi_b ?: avg,
++					     RTW89_H2C_RA_RSSI_W1_RSSI_B);
++	}
++}
++
++/* The AP firmware's rate adaptation takes the per-station RSSI from the host,
++ * like the vendor driver's RA watchdog. The list ends at the entry that has
++ * END set, and the rest of the fixed-size array is marked unused.
++ */
++void rtw89_phy_ra_rssi_update(struct rtw89_dev *rtwdev)
++{
++	struct rtw89_ra_rssi_iter_data iter = {};
++	unsigned int i;
++
++	if (rtwdev->chip->chip_id != RTL8852C)
++		return;
++
++	iter.stas = kcalloc(RTW89_H2C_RA_RSSI_MAX_STA, sizeof(*iter.stas),
++			    GFP_KERNEL);
++	if (!iter.stas)
++		return;
++
++	ieee80211_iterate_stations_atomic(rtwdev->hw, rtw89_phy_ra_rssi_iter,
++					  &iter);
++	if (!iter.num)
++		goto out;
++
++	iter.stas[iter.num - 1].w1 |= le32_encode_bits(1, RTW89_H2C_RA_RSSI_W1_END);
++	for (i = iter.num; i < RTW89_H2C_RA_RSSI_MAX_STA; i++)
++		iter.stas[i].w0 = le32_encode_bits(RTW89_H2C_RA_RSSI_END_MACID,
++						   RTW89_H2C_RA_RSSI_W0_MACID);
++
++	rtw89_fw_h2c_ra_rssi(rtwdev, iter.stas);
++out:
++	kfree(iter.stas);
++}
++
+ void rtw89_phy_ra_update(struct rtw89_dev *rtwdev)
+ {
+ 	ieee80211_iterate_stations_atomic(rtwdev->hw,
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.h b/drivers/net/wireless/realtek/rtw89/phy.h
+index 3aac918..19cbd63 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.h
++++ b/drivers/net/wireless/realtek/rtw89/phy.h
+@@ -1152,6 +1152,7 @@ static inline s16 rtw89_phy_txpwr_mac_to_bb(struct rtw89_dev *rtwdev, s8 txpwr_m
+ 
+ void rtw89_phy_ra_assoc(struct rtw89_dev *rtwdev, struct rtw89_sta_link *rtwsta_link);
+ void rtw89_phy_ra_update(struct rtw89_dev *rtwdev);
++void rtw89_phy_ra_rssi_update(struct rtw89_dev *rtwdev);
+ void rtw89_phy_ra_update_sta(struct rtw89_dev *rtwdev, struct ieee80211_sta *sta,
+ 			     u32 changed);
+ void rtw89_phy_ra_update_sta_link(struct rtw89_dev *rtwdev,
+-- 
+2.43.0
+

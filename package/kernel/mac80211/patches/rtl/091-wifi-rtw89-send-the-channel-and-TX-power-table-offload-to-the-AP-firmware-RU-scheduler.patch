@@ -1,0 +1,198 @@
+From 3357b9e0abb8d589857d8ab0f791762de1c69f8f Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 23:00:00 +0530
+Subject: [PATCH] wifi: rtw89: send the channel and TX power table offload to
+ the AP firmware RU scheduler
+
+When the vendor driver starts an AP (rtw_ap.c), it sends two RUA H2C
+commands that rtw89 never sent: BBINFO, carrying the band, primary and
+center channel, bandwidth and TX sub-channel offsets, and PWR_TBL, which
+turns on the firmware's TX power table offload. The RU scheduler of the
+AP firmware depends on both to place resource units and to set the power
+of OFDMA frames.
+
+Send them from start_ap on the RTL8852C when fw_tx_mode is on, the only
+case where the firmware schedules OFDMA. The power table body stays zero
+as in the vendor driver, which only enables the offload.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/fw.c       | 85 +++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/fw.h       | 35 ++++++++
+ drivers/net/wireless/realtek/rtw89/mac80211.c |  4 +
+ 3 files changed, 124 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index 397e9c4..0530c31 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -6358,6 +6358,91 @@ int rtw89_fw_h2c_ra_rssi(struct rtw89_dev *rtwdev,
+ 	return 0;
+ }
+ 
++static int rtw89_fw_h2c_ru_send(struct rtw89_dev *rtwdev, struct sk_buff *skb,
++				u8 func, u32 len)
++{
++	int ret;
++
++	rtw89_h2c_pkt_set_hdr(rtwdev, skb, FWCMD_TYPE_H2C,
++			      H2C_CAT_OUTSRC, H2C_CL_OUTSRC_RUA, func, 0, 0, len);
++
++	ret = rtw89_h2c_tx(rtwdev, skb, false);
++	if (ret) {
++		rtw89_err(rtwdev, "failed to send h2c ru %#x\n", func);
++		dev_kfree_skb_any(skb);
++	}
++
++	return ret;
++}
++
++/* Tell the AP firmware's RU scheduler which channel it serves. */
++int rtw89_fw_h2c_ru_chan_info(struct rtw89_dev *rtwdev,
++			      const struct rtw89_chan *chan, u8 band_idx)
++{
++	enum rtw89_bandwidth cbw = chan->band_width;
++	struct rtw89_h2c_ru_bbinfo *h2c;
++	u32 len = sizeof(*h2c);
++	u8 txsc_20 = 0, txsc_40 = 0, txsc_80 = 0;
++	struct sk_buff *skb;
++
++	switch (cbw) {
++	case RTW89_CHANNEL_WIDTH_160:
++		txsc_80 = rtw89_phy_get_txsc(rtwdev, chan, RTW89_CHANNEL_WIDTH_80);
++		fallthrough;
++	case RTW89_CHANNEL_WIDTH_80:
++		txsc_40 = rtw89_phy_get_txsc(rtwdev, chan, RTW89_CHANNEL_WIDTH_40);
++		fallthrough;
++	case RTW89_CHANNEL_WIDTH_40:
++		txsc_20 = rtw89_phy_get_txsc(rtwdev, chan, RTW89_CHANNEL_WIDTH_20);
++		break;
++	default:
++		break;
++	}
++
++	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
++	if (!skb) {
++		rtw89_err(rtwdev, "failed to alloc skb for h2c ru chan info\n");
++		return -ENOMEM;
++	}
++	skb_put(skb, len);
++	h2c = (struct rtw89_h2c_ru_bbinfo *)skb->data;
++
++	h2c->w0 = le32_encode_bits(1, RTW89_H2C_RU_BBINFO_W0_CHBW_UPD_EN) |
++		  le32_encode_bits(band_idx, RTW89_H2C_RU_BBINFO_W0_BAND_IDX) |
++		  le32_encode_bits(chan->band_type, RTW89_H2C_RU_BBINFO_W0_BAND_TYPE) |
++		  le32_encode_bits(chan->primary_channel, RTW89_H2C_RU_BBINFO_W0_PRI_CH) |
++		  le32_encode_bits(chan->channel, RTW89_H2C_RU_BBINFO_W0_CENTRAL_CH);
++	h2c->w1 = le32_encode_bits(cbw, RTW89_H2C_RU_BBINFO_W1_CBW);
++	h2c->w2 = 0;
++	h2c->w3 = le32_encode_bits(1, RTW89_H2C_RU_BBINFO_W3_TXSC_UPD_EN);
++	h2c->w4 = le32_encode_bits(txsc_20, RTW89_H2C_RU_BBINFO_W4_TXSC_20) |
++		  le32_encode_bits(txsc_40, RTW89_H2C_RU_BBINFO_W4_TXSC_40) |
++		  le32_encode_bits(txsc_80, RTW89_H2C_RU_BBINFO_W4_TXSC_80);
++
++	return rtw89_fw_h2c_ru_send(rtwdev, skb, H2C_FUNC_OUTSRC_RUA_BBINFO, len);
++}
++
++/* Switch on the firmware's TX power table offload for the RU scheduler. */
++int rtw89_fw_h2c_ru_pwr_tbl_ofld(struct rtw89_dev *rtwdev, u8 band_idx)
++{
++	struct rtw89_h2c_ru_pwr_tbl *h2c;
++	u32 len = sizeof(*h2c);
++	struct sk_buff *skb;
++
++	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
++	if (!skb) {
++		rtw89_err(rtwdev, "failed to alloc skb for h2c ru pwr tbl\n");
++		return -ENOMEM;
++	}
++	skb_put_zero(skb, len);
++	h2c = (struct rtw89_h2c_ru_pwr_tbl *)skb->data;
++
++	h2c->w0 = le32_encode_bits(1, RTW89_H2C_RU_PWR_TBL_W0_OFLD_EN) |
++		  le32_encode_bits(band_idx, RTW89_H2C_RU_PWR_TBL_W0_BAND_IDX);
++
++	return rtw89_fw_h2c_ru_send(rtwdev, skb, H2C_FUNC_OUTSRC_RUA_PWR_TBL, len);
++}
++
+ int rtw89_fw_h2c_tx_history(struct rtw89_dev *rtwdev, u16 mac_id)
+ {
+ 	struct rtw89_bb_stat_cfg *bb_stat = &rtwdev->phy_info.bb_stat_cfg;
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index bf0e3ad..74fae08 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.h
++++ b/drivers/net/wireless/realtek/rtw89/fw.h
+@@ -487,6 +487,36 @@ struct rtw89_h2c_ra_rssi_sta {
+ #define RTW89_H2C_RA_RSSI_W1_RSSI_B GENMASK(30, 24)
+ #define RTW89_H2C_RA_RSSI_W1_END BIT(31)
+ 
++struct rtw89_h2c_ru_bbinfo {
++	__le32 w0;
++	__le32 w1;
++	__le32 w2;
++	__le32 w3;
++	__le32 w4;
++} __packed;
++
++#define RTW89_H2C_RU_BBINFO_W0_CHBW_UPD_EN BIT(0)
++#define RTW89_H2C_RU_BBINFO_W0_BAND_IDX GENMASK(11, 8)
++#define RTW89_H2C_RU_BBINFO_W0_BAND_TYPE GENMASK(15, 12)
++#define RTW89_H2C_RU_BBINFO_W0_PRI_CH GENMASK(23, 16)
++#define RTW89_H2C_RU_BBINFO_W0_CENTRAL_CH GENMASK(31, 24)
++#define RTW89_H2C_RU_BBINFO_W1_CBW GENMASK(7, 0)
++#define RTW89_H2C_RU_BBINFO_W3_TXSC_UPD_EN BIT(0)
++#define RTW89_H2C_RU_BBINFO_W4_TXSC_20 GENMASK(7, 0)
++#define RTW89_H2C_RU_BBINFO_W4_TXSC_40 GENMASK(15, 8)
++#define RTW89_H2C_RU_BBINFO_W4_TXSC_80 GENMASK(23, 16)
++
++/* The firmware's TX power tables follow the header and stay zero: the vendor
++ * driver only switches the offload on.
++ */
++struct rtw89_h2c_ru_pwr_tbl {
++	__le32 w0;
++	u8 tbl[96];
++} __packed;
++
++#define RTW89_H2C_RU_PWR_TBL_W0_OFLD_EN BIT(0)
++#define RTW89_H2C_RU_PWR_TBL_W0_BAND_IDX GENMASK(11, 8)
++
+ struct rtw89_h2c_ra_tx_history {
+ 	__le32 w0;
+ } __packed;
+@@ -5249,6 +5279,8 @@ enum rtw89_mrc_h2c_func {
+ #define H2C_FUNC_OUTSRC_RUA_SWGRP	0x1
+ #define H2C_FUNC_OUTSRC_RUA_DL_MACID	0x2
+ #define H2C_FUNC_OUTSRC_RUA_UL_MACID	0x3
++#define H2C_FUNC_OUTSRC_RUA_BBINFO	0x6
++#define H2C_FUNC_OUTSRC_RUA_PWR_TBL	0x8
+ 
+ #define H2C_CL_OUTSRC_RA		0x1
+ #define H2C_FUNC_OUTSRC_RA_MACIDCFG	0x0
+@@ -5848,6 +5880,9 @@ int rtw89_fw_h2c_phy_ch_rpt(struct rtw89_dev *rtwdev);
+ int rtw89_fw_h2c_tx_history(struct rtw89_dev *rtwdev, u16 mac_id);
+ int rtw89_fw_h2c_ra_rssi(struct rtw89_dev *rtwdev,
+ 			 const struct rtw89_h2c_ra_rssi_sta *stas);
++int rtw89_fw_h2c_ru_chan_info(struct rtw89_dev *rtwdev,
++			      const struct rtw89_chan *chan, u8 band_idx);
++int rtw89_fw_h2c_ru_pwr_tbl_ofld(struct rtw89_dev *rtwdev, u8 band_idx);
+ int rtw89_fw_h2c_drv_ctrl_fw(struct rtw89_dev *rtwdev);
+ int rtw89_fw_h2c_cxdrv_init(struct rtw89_dev *rtwdev, u8 type);
+ int rtw89_fw_h2c_cxdrv_init_v7(struct rtw89_dev *rtwdev, u8 type);
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 79d44f0..ec2ea7f 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -855,6 +855,10 @@ static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	rtw89_mac_bfer_init(rtwdev, rtwvif_link);
++	if (rtw89_fw_tx_mode && rtwdev->chip->chip_id == RTL8852C) {
++		rtw89_fw_h2c_ru_chan_info(rtwdev, chan, rtwvif_link->phy_idx);
++		rtw89_fw_h2c_ru_pwr_tbl_ofld(rtwdev, rtwvif_link->phy_idx);
++	}
+ 	rtw89_queue_chanctx_work(rtwdev);
+ 
+ 	return 0;
+-- 
+2.43.0
+

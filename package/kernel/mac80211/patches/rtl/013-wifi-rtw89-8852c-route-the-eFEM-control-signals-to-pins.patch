@@ -1,4 +1,6 @@
+From 518c74a28d30ef86826adb3a55fe40d3d18e81a2 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8852c: route the eFEM control signals to pins
 
 With an external front-end module (RFE types above 50) the PA enable,
@@ -9,9 +11,15 @@ function. Without this the pins keep their default function, the eFEM
 is never enabled and the link is about 20 dB weaker in both directions.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 46 ++++++++++++++++++-
+ 1 file changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 7788e6a..7070c26 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -1813,6 +1813,50 @@ static void rtw8852c_bb_gpio_init(struct
+@@ -1813,6 +1813,50 @@ static void rtw8852c_bb_gpio_init(struct rtw89_dev *rtwdev)
  	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, LNAON_RFM, 0, 0, 0, lnaon_val);
  }
  
@@ -62,7 +70,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  static void rtw8852c_bb_macid_ctrl_init(struct rtw89_dev *rtwdev,
  					enum rtw89_phy_idx phy_idx)
  {
-@@ -3113,7 +3157,7 @@ static const struct rtw89_chip_ops rtw88
+@@ -3113,7 +3157,7 @@ static const struct rtw89_chip_ops rtw8852c_chip_ops = {
  	.read_phycap		= rtw8852c_read_phycap,
  	.fem_setup		= NULL,
  	.data_setup		= NULL,
@@ -71,3 +79,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.rfk_hw_init		= NULL,
  	.rfk_init		= rtw8852c_rfk_init,
  	.rfk_init_late		= NULL,
+-- 
+2.43.0
+

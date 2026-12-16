@@ -1,4 +1,6 @@
+From de66694efc1accff1bdf52b20bfbea47225376b4 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Thu, 10 Dec 2026 15:45:15 +0530
 Subject: [PATCH] wifi: rtw89: debug: return the error of a failed read
 
 When a debugfs read callback fails, the unlocked read path passes its
@@ -14,11 +16,14 @@ continuation reads of the locked path.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: backports-7.2/drivers/net/wireless/realtek/rtw89/debug.c
-===================================================================
---- backports-7.2.orig/drivers/net/wireless/realtek/rtw89/debug.c
-+++ backports-7.2/drivers/net/wireless/realtek/rtw89/debug.c
-@@ -174,13 +174,15 @@ static ssize_t rtw89_debugfs_file_read(s
+ drivers/net/wireless/realtek/rtw89/debug.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index 78c3bbc..0ec43a3 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -174,13 +174,15 @@ static ssize_t rtw89_debugfs_file_read(struct file *file, char __user *userbuf,
  					      userbuf, count, ppos,
  					      rtw89_debugfs_file_read_helper,
  					      debugfs_priv);
@@ -35,3 +40,6 @@ Index: backports-7.2/drivers/net/wireless/realtek/rtw89/debug.c
  	debugfs_priv->rused = n;
  
  out:
+-- 
+2.43.0
+

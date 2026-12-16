@@ -1,4 +1,6 @@
+From eff84b2e09d99fcba21ddef2db5c8ee0ceb88f40 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: add LED support
 
 Register a LED class device with the mac80211 throughput trigger as its
@@ -8,7 +10,48 @@ LED can take any LED trigger.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+ drivers/net/wireless/realtek/rtw89/Kconfig    |  6 ++
+ drivers/net/wireless/realtek/rtw89/Makefile   |  1 +
+ drivers/net/wireless/realtek/rtw89/core.c     |  9 +++
+ drivers/net/wireless/realtek/rtw89/core.h     |  6 ++
+ drivers/net/wireless/realtek/rtw89/led.c      | 76 +++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/led.h      | 23 ++++++
+ drivers/net/wireless/realtek/rtw89/reg.h      |  5 ++
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 17 +++++
+ local-symbols                                 |  1 +
+ 9 files changed, 144 insertions(+)
+ create mode 100644 drivers/net/wireless/realtek/rtw89/led.c
+ create mode 100644 drivers/net/wireless/realtek/rtw89/led.h
+
+diff --git a/drivers/net/wireless/realtek/rtw89/Kconfig b/drivers/net/wireless/realtek/rtw89/Kconfig
+index 774b322..2bcb9b4 100644
+--- a/drivers/net/wireless/realtek/rtw89/Kconfig
++++ b/drivers/net/wireless/realtek/rtw89/Kconfig
+@@ -234,4 +234,10 @@ config RTW89_DEBUGFS
+ 
+ 	  If unsure, say Y to simplify debug problems
+ 
++
++config RTW89_LEDS
++	bool
++	depends on LEDS_CLASS=y || LEDS_CLASS=MAC80211
++	default y
++
+ endif
+diff --git a/drivers/net/wireless/realtek/rtw89/Makefile b/drivers/net/wireless/realtek/rtw89/Makefile
+index 8455231..932ef13 100644
+--- a/drivers/net/wireless/realtek/rtw89/Makefile
++++ b/drivers/net/wireless/realtek/rtw89/Makefile
+@@ -21,6 +21,7 @@ rtw89_core-y += core.o \
+ 		util.o
+ 
+ rtw89_core-$(CONFIG_PM) += wow.o
++rtw89_core-$(CPTCFG_RTW89_LEDS) += led.o
+ 
+ obj-$(CPTCFG_RTW89_8851B) += rtw89_8851b.o
+ rtw89_8851b-objs := rtw8851b.o \
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index e9e7f65..0a5d2c8 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -15,6 +15,7 @@
@@ -19,7 +62,7 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/rea
  #include "mac.h"
  #include "phy.h"
  #include "ps.h"
-@@ -6766,6 +6767,9 @@
+@@ -6702,6 +6703,9 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
  	rtw89_mac_flush_txq(rtwdev, BIT(rtwdev->hw->queues) - 1, true);
  	rtw89_hci_stop(rtwdev);
  	rtw89_hci_deinit(rtwdev);
@@ -29,7 +72,7 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/rea
  	rtw89_mac_pwr_off(rtwdev);
  	rtw89_hci_reset(rtwdev);
  }
-@@ -7727,9 +7731,13 @@
+@@ -7732,9 +7736,13 @@ int rtw89_core_register(struct rtw89_dev *rtwdev)
  {
  	int ret;
  
@@ -43,7 +86,7 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/rea
  		return ret;
  	}
  
-@@ -7745,6 +7753,7 @@
+@@ -7750,6 +7758,7 @@ void rtw89_core_unregister(struct rtw89_dev *rtwdev)
  {
  	rtw89_thermal_unregister(rtwdev);
  	rtw89_core_unregister_hw(rtwdev);
@@ -51,7 +94,8 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/rea
  
  	rtw89_debugfs_deinit(rtwdev);
  }
-diff -ruN a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 0a40ada..b167d61 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -10,6 +10,7 @@
@@ -62,7 +106,7 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/rea
  #include <linux/workqueue.h>
  #include <net/mac80211.h>
  
-@@ -3847,6 +3848,8 @@
+@@ -3847,6 +3848,8 @@ struct rtw89_hci_info {
  };
  
  struct rtw89_chip_ops {
@@ -71,7 +115,7 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/rea
  	int (*enable_bb_rf)(struct rtw89_dev *rtwdev);
  	int (*disable_bb_rf)(struct rtw89_dev *rtwdev);
  	void (*bb_preinit)(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx);
-@@ -6446,6 +6449,9 @@
+@@ -6446,6 +6449,9 @@ struct rtw89_dev {
  	const struct rtw89_pci_info *pci_info;
  	const struct rtw89_rfe_parms *rfe_parms;
  	struct rtw89_hal hal;
@@ -81,22 +125,10 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/rea
  	struct rtw89_beacon_track_info bcn_track;
  	struct rtw89_mcc_info mcc;
  	struct rtw89_mlo_info mlo;
-diff -ruN a/drivers/net/wireless/realtek/rtw89/Kconfig b/drivers/net/wireless/realtek/rtw89/Kconfig
---- a/drivers/net/wireless/realtek/rtw89/Kconfig
-+++ b/drivers/net/wireless/realtek/rtw89/Kconfig
-@@ -232,4 +232,10 @@
- 
- 	  If unsure, say Y to simplify debug problems
- 
-+
-+config RTW89_LEDS
-+	bool
-+	depends on LEDS_CLASS=y || LEDS_CLASS=MAC80211
-+	default y
-+
- endif
-diff -ruN a/drivers/net/wireless/realtek/rtw89/led.c b/drivers/net/wireless/realtek/rtw89/led.c
---- a/drivers/net/wireless/realtek/rtw89/led.c
+diff --git a/drivers/net/wireless/realtek/rtw89/led.c b/drivers/net/wireless/realtek/rtw89/led.c
+new file mode 100644
+index 0000000..e472eec
+--- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/led.c
 @@ -0,0 +1,76 @@
 +// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
@@ -175,8 +207,10 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/led.c b/drivers/net/wireless/real
 +	led_classdev_unregister(led);
 +	rtwdev->led_registered = false;
 +}
-diff -ruN a/drivers/net/wireless/realtek/rtw89/led.h b/drivers/net/wireless/realtek/rtw89/led.h
---- a/drivers/net/wireless/realtek/rtw89/led.h
+diff --git a/drivers/net/wireless/realtek/rtw89/led.h b/drivers/net/wireless/realtek/rtw89/led.h
+new file mode 100644
+index 0000000..63d7b6c
+--- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/led.h
 @@ -0,0 +1,23 @@
 +/* SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause */
@@ -202,18 +236,8 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/led.h b/drivers/net/wireless/real
 +#endif
 +
 +#endif
-diff -ruN a/drivers/net/wireless/realtek/rtw89/Makefile b/drivers/net/wireless/realtek/rtw89/Makefile
---- a/drivers/net/wireless/realtek/rtw89/Makefile
-+++ b/drivers/net/wireless/realtek/rtw89/Makefile
-@@ -21,6 +21,7 @@
- 		util.o
- 
- rtw89_core-$(CONFIG_PM) += wow.o
-+rtw89_core-$(CPTCFG_RTW89_LEDS) += led.o
- 
- obj-$(CPTCFG_RTW89_8851B) += rtw89_8851b.o
- rtw89_8851b-objs := rtw8851b.o \
-diff -ruN a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index e91df91..b48f6ad 100644
 --- a/drivers/net/wireless/realtek/rtw89/reg.h
 +++ b/drivers/net/wireless/realtek/rtw89/reg.h
 @@ -115,9 +115,12 @@
@@ -238,10 +262,11 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/real
  
  #define R_AX_EECS_EESK_FUNC_SEL 0x02D8
  #define B_AX_PINMUX_EESK_FUNC_SEL_MASK GENMASK(7, 4)
-diff -ruN a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 03eec0b..9671b20 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -1551,7 +1551,24 @@
+@@ -1551,7 +1551,24 @@ static const struct wiphy_wowlan_support rtw_wowlan_stub_8852c = {
  };
  #endif
  
@@ -266,10 +291,11 @@ diff -ruN a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless
  	.enable_bb_rf		= rtw8852cx_mac_enable_bb_rf,
  	.disable_bb_rf		= rtw8852cx_mac_disable_bb_rf,
  	.bb_preinit		= NULL,
-diff -ruN a/local-symbols b/local-symbols
+diff --git a/local-symbols b/local-symbols
+index 01a12ae..cba1a7a 100644
 --- a/local-symbols
 +++ b/local-symbols
-@@ -429,6 +429,7 @@
+@@ -429,6 +429,7 @@ RTW89_8852CU=
  RTW89_8922AE=
  RTW89_8922AU=
  RTW89_DEBUG=
@@ -277,3 +303,6 @@ diff -ruN a/local-symbols b/local-symbols
  RTW89_DEBUGMSG=
  RTW89_DEBUGFS=
  WLAN_VENDOR_RSI=
+-- 
+2.43.0
+

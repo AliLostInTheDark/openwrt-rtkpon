@@ -1,4 +1,6 @@
+From be573d0baad3d25e07998aece4ae2e8ad2856fe4 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: add disable_txpwr_lmt module parameter
 
 On external-FEM access point boards (such as RFE type 54), the vendor
@@ -14,6 +16,13 @@ TX power set through mac80211.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/core.c |  4 ++++
+ drivers/net/wireless/realtek/rtw89/core.h |  2 ++
+ drivers/net/wireless/realtek/rtw89/phy.c  | 14 ++++++++++++++
+ 3 files changed, 20 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 28fc35a..8edf54c 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -29,6 +29,10 @@
@@ -27,6 +36,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  #define RTW89_DEF_CHAN(_freq, _hw_val, _flags, _band)	\
  	{ .center_freq = _freq, .hw_value = _hw_val, .flags = _flags, .band = _band, }
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index ba13318..db102d9 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -8080,6 +8080,8 @@ static inline bool rtw89_is_rtl8852cx(struct rtw89_dev *rtwdev)
@@ -38,6 +49,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  /* RFE types above 50 drive an external front-end module; 0xff is blank efuse */
  static inline bool rtw89_rfe_has_efem(struct rtw89_dev *rtwdev)
  {
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 13bcb32..b1111f9 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
 @@ -2638,6 +2638,13 @@ s8 rtw89_phy_read_txpwr_limit(struct rtw89_dev *rtwdev, u8 band,
@@ -68,3 +81,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	switch (band) {
  	case RTW89_BAND_2G:
  		if (has_ant_gain)
+-- 
+2.43.0
+

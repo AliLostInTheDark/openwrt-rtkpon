@@ -31,11 +31,12 @@ Signed-off-by: Felix Fietkau <nbd@nbd.name>
   */
  enum ieee80211_bss_change {
  	BSS_CHANGED_ASSOC		= 1<<0,
-@@ -413,6 +414,7 @@ enum ieee80211_bss_change {
+@@ -413,7 +414,8 @@ enum ieee80211_bss_change {
  	BSS_CHANGED_TPE			= BIT_ULL(35),
  	BSS_CHANGED_NAN_LOCAL_SCHED	= BIT_ULL(36),
  	BSS_CHANGED_NPCA		= BIT_ULL(37),
-+	BSS_CHANGED_TX_BLOCKED		= BIT_ULL(38),
+ 	BSS_CHANGED_AP_ISOLATE		= BIT_ULL(38),
++	BSS_CHANGED_TX_BLOCKED		= BIT_ULL(39),
  
  	/* when adding here, make sure to change ieee80211_reconfig */
  };

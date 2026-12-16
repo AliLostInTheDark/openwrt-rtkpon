@@ -1,0 +1,50 @@
+From 7ae7ff708088b2efce4ad5dacd38ff79f8a8a9b5 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 21:00:00 +0530
+Subject: [PATCH] wifi: rtw89: wfo: pause the HCI to quiesce the host IRQ and
+ NAPI
+
+The WFO host quiesce masked the device interrupts and waited for NAPI, but left rtwpci->running set. An IRQ thread or NAPI poll still in flight re-enables the interrupts when it ends if the flag is set, so they came back before the packet engines took the DMA rings. Use the HCI pause op, which clears the flag, masks the interrupts and waits for the IRQ handler and NAPI, and resume with it when the device is running.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/wfo.c | 14 +++++---------
+ 1 file changed, 5 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index d588593..b4a0e21 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -231,14 +231,9 @@ static void rtw89_wfo_host_set_state(void *host_ctx, bool attached,
+ static void rtw89_wfo_host_quiesce_irq_napi(void *host_ctx)
+ {
+ 	struct rtw89_wfo *wfo = host_ctx;
+-	struct rtw89_dev *rtwdev = wfo->rtwdev;
+-	struct rtw89_pci *rtwpci = (struct rtw89_pci *)rtwdev->priv;
+-	unsigned long flags;
+ 
+-	spin_lock_irqsave(&rtwpci->irq_lock, flags);
+-	rtw89_chip_disable_intr(rtwdev, rtwpci);
+-	spin_unlock_irqrestore(&rtwpci->irq_lock, flags);
+-	napi_synchronize(&rtwdev->napi);
++	/* also waits for an IRQ thread or NAPI poll that would unmask again */
++	rtw89_hci_pause(wfo->rtwdev, true);
+ }
+ 
+ static void rtw89_wfo_restore_host_rings(struct rtw89_dev *rtwdev)
+@@ -357,9 +352,10 @@ static void rtw89_wfo_host_restore_irq(void *host_ctx)
+ 
+ 	spin_lock_irqsave(&rtwpci->irq_lock, flags);
+ 	rtw89_chip_config_intr_mask(rtwdev, RTW89_PCI_INTR_MASK_NORMAL);
+-	if (rtwpci->running)
+-		rtw89_chip_enable_intr(rtwdev, rtwpci);
+ 	spin_unlock_irqrestore(&rtwpci->irq_lock, flags);
++
++	if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
++		rtw89_hci_pause(rtwdev, false);
+ }
+ 
+ static void rtw89_wfo_host_stop_queues(void *host_ctx)
+-- 
+2.43.0
+

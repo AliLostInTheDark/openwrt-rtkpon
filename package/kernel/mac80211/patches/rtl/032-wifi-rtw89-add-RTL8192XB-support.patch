@@ -1,4 +1,6 @@
+From 26023e49250c659d7babe7849412c2d65f1b5287 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: add RTL8192XB support
 
 The RTL8192XB is a 2T2R 2.4 GHz 802.11ax PCIe chip of the RTL8852C
@@ -8,13 +10,13 @@ now also holds the efuse, phycap, thermal, gain offset, TX shape and TX
 power unit code of both chips.
 
 What differs, following Realtek's rtk_wifi6_ap driver:
-- single band: TX DMA channels ACH0-3, CH8, CH9 and CH12 only, and the
+* single band: TX DMA channels ACH0-3, CH8, CH9 and CH12 only, and the
   HFC quota of all pages in group 0;
-- power on: no CMAC1, PC LDO ports on, P0/P1 isolation released, and a
+* power on: no CMAC1, PC LDO ports on, P0/P1 isolation released, and a
   core voltage trim on T process dies without power calibration;
-- ADC settings per bandwidth from the FT and ADC timing efuse codes;
-- gain error, wideband AGC and front-end pin map of the eFEM RFE types;
-- BB reset, CCK RX enable, T2R time and path-common values.
+* ADC settings per bandwidth from the FT and ADC timing efuse codes;
+* gain error, wideband AGC and front-end pin map of the eFEM RFE types;
+* BB reset, CCK RX enable, T2R time and path-common values.
 
 Calibration is limited to RCK for now. DPK is bypassed, as the vendor
 driver does with an external PA. BB, RF and TX power tables come from
@@ -22,6 +24,30 @@ firmware elements.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/Kconfig    |   17 +
+ drivers/net/wireless/realtek/rtw89/Makefile   |    7 +
+ drivers/net/wireless/realtek/rtw89/core.h     |    1 +
+ drivers/net/wireless/realtek/rtw89/fw.h       |   14 +
+ drivers/net/wireless/realtek/rtw89/reg.h      |   31 +
+ .../net/wireless/realtek/rtw89/rtw8192xb.c    | 1458 +++++++++++++++++
+ .../net/wireless/realtek/rtw89/rtw8192xb.h    |   16 +
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.c    |  173 ++
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.h    |   17 +
+ .../net/wireless/realtek/rtw89/rtw8192xbe.c   |  111 ++
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c |  627 +------
+ drivers/net/wireless/realtek/rtw89/rtw8852c.h |   93 +-
+ .../wireless/realtek/rtw89/rtw8852c_common.c  |  627 ++++++-
+ .../wireless/realtek/rtw89/rtw8852c_common.h  |  209 +++
+ local-symbols                                 |    2 +
+ 15 files changed, 2695 insertions(+), 708 deletions(-)
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xb.h
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xbe.c
+
+diff --git a/drivers/net/wireless/realtek/rtw89/Kconfig b/drivers/net/wireless/realtek/rtw89/Kconfig
+index 3edc491..774b322 100644
 --- a/drivers/net/wireless/realtek/rtw89/Kconfig
 +++ b/drivers/net/wireless/realtek/rtw89/Kconfig
 @@ -53,6 +53,11 @@ config RTW89_8852C
@@ -36,9 +62,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  config RTW89_8922A
  	tristate
  	depends on m
-@@ -154,8 +159,20 @@ config RTW89_8852CE
- 	help
- 	  Select this option will enable support for 8852CE chipset
+@@ -156,6 +161,18 @@ config RTW89_8852CE
  
  	  802.11ax PCIe wireless network (Wi-Fi 6E) adapter
  
@@ -57,6 +81,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  config RTW89_8852CU
  	tristate "Realtek 8852CU USB wireless network (Wi-Fi 6E) adapter"
  	depends on m
+diff --git a/drivers/net/wireless/realtek/rtw89/Makefile b/drivers/net/wireless/realtek/rtw89/Makefile
+index 2688b84..bd09282 100644
 --- a/drivers/net/wireless/realtek/rtw89/Makefile
 +++ b/drivers/net/wireless/realtek/rtw89/Makefile
 @@ -81,6 +81,13 @@ rtw89_8852c-objs := rtw8852c.o \
@@ -73,6 +99,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  obj-$(CPTCFG_RTW89_8852CU) += rtw89_8852cu.o
  rtw89_8852cu-objs := rtw8852cu.o
  
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 1e251f4..0dc9b2a 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -3625,6 +3625,7 @@ struct rtw89_sta_link {
@@ -83,6 +111,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	u8 xtal_cap;
  	u8 addr[ETH_ALEN];
  	u8 rfe_type;
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index 20721d5..d8b46f9 100644
 --- a/drivers/net/wireless/realtek/rtw89/fw.h
 +++ b/drivers/net/wireless/realtek/rtw89/fw.h
 @@ -4369,11 +4369,25 @@ enum rtw89_fw_element_id {
@@ -111,6 +141,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  #define RTW89_AX_GEN_DEF_NEEDED_FW_ELEMENTS_NO_6GHZ \
  	(BIT(RTW89_FW_ELEMENT_ID_BB_REG) | \
  	 BIT(RTW89_FW_ELEMENT_ID_RADIO_A) | \
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 5d97609..73cbd08 100644
 --- a/drivers/net/wireless/realtek/rtw89/reg.h
 +++ b/drivers/net/wireless/realtek/rtw89/reg.h
 @@ -40,6 +40,10 @@
@@ -232,6 +264,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  #define B_PATH1_FRC_FIR_TYPE_MSK_V1 GENMASK(1, 0)
  #define R_PATH1_NOTCH 0x4CD8
  #define B_PATH1_NOTCH_EN BIT(12)
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+new file mode 100644
+index 0000000..b7abed5
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 @@ -0,0 +1,1458 @@
@@ -1693,6 +1728,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +MODULE_AUTHOR("Realtek Corporation");
 +MODULE_DESCRIPTION("Realtek 802.11ax wireless 8192XB driver");
 +MODULE_LICENSE("Dual BSD/GPL");
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.h b/drivers/net/wireless/realtek/rtw89/rtw8192xb.h
+new file mode 100644
+index 0000000..cbee9b4
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.h
 @@ -0,0 +1,16 @@
@@ -1712,6 +1750,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +extern const struct rtw89_chip_info rtw8192xb_chip_info;
 +
 +#endif
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
+new file mode 100644
+index 0000000..527c779
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
 @@ -0,0 +1,173 @@
@@ -1888,6 +1929,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +		_set_rxbb_bw(rtwdev, path, chan->band_width);
 +	}
 +}
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
+new file mode 100644
+index 0000000..cc9cdce
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 @@ -0,0 +1,17 @@
@@ -1908,6 +1952,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +			      enum rtw89_phy_idx phy_idx);
 +
 +#endif
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xbe.c b/drivers/net/wireless/realtek/rtw89/rtw8192xbe.c
+new file mode 100644
+index 0000000..de6096b
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xbe.c
 @@ -0,0 +1,111 @@
@@ -2022,6 +2069,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +MODULE_AUTHOR("Realtek Corporation");
 +MODULE_DESCRIPTION("Realtek 802.11ax wireless 8192XBE driver");
 +MODULE_LICENSE("Dual BSD/GPL");
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 7657bb5..75b111c 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 @@ -451,247 +451,15 @@ static int rtw8852c_pwr_on_func(struct rtw89_dev *rtwdev)
@@ -2768,6 +2817,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.btc_get_bt_rssi	= rtw8852cx_btc_get_bt_rssi,
  	.btc_update_bt_cnt	= rtw8852cx_btc_update_bt_cnt,
  	.btc_wl_s1_standby	= rtw8852cx_btc_wl_s1_standby,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.h b/drivers/net/wireless/realtek/rtw89/rtw8852c.h
+index b1d7c35..d423331 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.h
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.h
 @@ -6,102 +6,11 @@
@@ -2874,6 +2925,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  extern const struct rtw89_chip_info rtw8852c_chip_info;
  
  #endif
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+index d9ab158..6bd67a4 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
 @@ -74,9 +74,11 @@ static int __rtw8852cx_pwr_off_func(struct rtw89_dev *rtwdev)
@@ -3545,6 +3598,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  };
  EXPORT_SYMBOL(rtw8852cx_info);
  
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.h b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.h
+index f5ea9dc..f43ea17 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.h
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.h
 @@ -9,6 +9,105 @@
@@ -3775,9 +3830,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +}
 +
  #endif
+diff --git a/local-symbols b/local-symbols
+index 96e6b9f..01a12ae 100644
 --- a/local-symbols
 +++ b/local-symbols
-@@ -417,6 +417,7 @@ RTW89_8852C_COMMON=
+@@ -414,6 +414,7 @@ RTW89_8852C_COMMON=
  RTW89_8852B=
  RTW89_8852BT=
  RTW89_8852C=
@@ -3785,7 +3842,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  RTW89_8922A=
  RTW89_8851BE=
  RTW89_8851BU=
-@@ -426,6 +427,7 @@ RTW89_8852BE=
+@@ -423,6 +424,7 @@ RTW89_8852BE=
  RTW89_8852BU=
  RTW89_8852BTE=
  RTW89_8852CE=
@@ -3793,3 +3850,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  RTW89_8852CU=
  RTW89_8922AE=
  RTW89_8922AU=
+-- 
+2.43.0
+

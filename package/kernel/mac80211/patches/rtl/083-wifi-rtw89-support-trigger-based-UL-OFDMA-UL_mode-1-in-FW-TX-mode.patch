@@ -1,0 +1,855 @@
+From 112df368311e513a4fe72a626b1b57a81d3d75bd Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 10:50:20 +0530
+Subject: [PATCH] wifi: rtw89: support trigger-based UL OFDMA (UL_mode 1) in FW
+ TX mode
+
+Add a ul_ofdma debugfs switch (off by default). When set, group HE
+clients that send at least RTW89_OFDMA_RX_TP_THRD Mbps into UL OFDMA
+groups every 4 s, with the H2C sequence of the vendor latency UL group
+(rtw_phl_fill_ulru_grp_tbls): UL RU group and fix tables, SWGRP, UL
+MACID, UL_FIXINFO, SS_ULSTA_UPD per STA (BSR threshold select set as
+for a latency STA) and UL_GRP_UPD. UL_FIXINFO has the firmware send a
+basic trigger to the group every 5 ms. Teardown follows
+rtw_phl_disable_sta_grpbitmap and stops the triggers with UL_FIXINFO
+mode 0 as rtw_add_ul_ru_ofdma_grp_3 does.
+
+The UL RU tables take the vendor non-WFA defaults: group PSD from the
+average RSSI (rtw_phl_cal_psd_e, offsets 3 and 6 dB), trigger rate OFDM54
+at 160 MHz, 2XHE16 at 80/160 MHz, fixed rate and target RSSI 65. The
+tables go from RUA index 8, where the vendor puts latency UL groups, so
+they do not share an index with the DL OFDMA groups.
+
+The vendor fixed UL group path (TBLUD fixmode with ULMODE) only got one
+HE TB PPDU and no good one on stock, so it is not used.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c  | 137 +++++++----
+ drivers/net/wireless/realtek/rtw89/core.h  |   5 +
+ drivers/net/wireless/realtek/rtw89/debug.c |  26 ++
+ drivers/net/wireless/realtek/rtw89/fw.c    | 273 ++++++++++++++++++++-
+ drivers/net/wireless/realtek/rtw89/fw.h    | 150 +++++++++++
+ 5 files changed, 542 insertions(+), 49 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index dac2fec..2aeb7f2 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -5496,6 +5496,7 @@ struct rtw89_ofdma_cand {
+ 	u8 macid;
+ 	u8 nss;
+ 	u8 cls;
++	u8 rssi;
+ 	u32 kbits;
+ };
+ 
+@@ -5578,13 +5579,14 @@ static u8 rtw89_ofdma_sta_class(struct rtw89_sta_link *rtwsta_link,
+ }
+ 
+ static void rtw89_ofdma_cand_add(struct rtw89_ofdma_cands *c, u8 macid,
+-				 u8 nss, u8 cls, u32 kbits)
++				 u8 nss, u8 cls, u8 rssi, u32 kbits)
+ {
+ 	struct rtw89_ofdma_cand *cand = &c->cand[c->num++];
+ 
+ 	cand->macid = macid;
+ 	cand->nss = nss;
+ 	cand->cls = cls;
++	cand->rssi = rssi;
+ 	cand->kbits = kbits;
+ 	c->cls_cnt[cls]++;
+ }
+@@ -5623,6 +5625,7 @@ static int rtw89_ofdma_pick(struct rtw89_ofdma_cands *c,
+ 		for (k = 0; k < num; k++) {
+ 			grp[n].macid[k] = sel[k].macid;
+ 			grp[n].nss[k] = sel[k].nss;
++			grp[n].rssi[k] = sel[k].rssi;
+ 			set_bit(sel[k].macid, grouped);
+ 		}
+ 		c->cls_cnt[cls] -= num;
+@@ -5639,6 +5642,49 @@ static bool rtw89_ofdma_grp_eq(const struct rtw89_ofdma_grp *a,
+ 	       !memcmp(a->macid, b->macid, a->num);
+ }
+ 
++static void rtw89_ofdma_sync_groups(struct rtw89_dev *rtwdev,
++				    struct rtw89_ofdma_grp *grp, int n,
++				    struct rtw89_ofdma_grp *cur,
++				    unsigned long *used,
++				    int (*apply)(struct rtw89_dev *,
++						 const struct rtw89_ofdma_grp *,
++						 bool))
++{
++	bool matched[RTW89_OFDMA_GRP_MAX] = {};
++	unsigned long keep = 0;
++	int i, idx;
++
++	for (i = 0; i < n; i++) {
++		for_each_set_bit(idx, used, RTW89_OFDMA_GRP_MAX) {
++			if (rtw89_ofdma_grp_eq(&grp[i], &cur[idx])) {
++				set_bit(idx, &keep);
++				matched[i] = true;
++				break;
++			}
++		}
++	}
++
++	for_each_set_bit(idx, used, RTW89_OFDMA_GRP_MAX) {
++		if (test_bit(idx, &keep))
++			continue;
++		apply(rtwdev, &cur[idx], false);
++		clear_bit(idx, used);
++		memset(&cur[idx], 0, sizeof(cur[idx]));
++	}
++
++	for (i = 0; i < n; i++) {
++		if (matched[i])
++			continue;
++		idx = find_first_zero_bit(used, RTW89_OFDMA_GRP_MAX);
++		if (idx >= RTW89_OFDMA_GRP_MAX)
++			break;
++		grp[i].idx = idx;
++		apply(rtwdev, &grp[i], true);
++		set_bit(idx, used);
++		cur[idx] = grp[i];
++	}
++}
++
+ /*
+  * In FW TX mode the AP firmware sends DL OFDMA only to the users of groups
+  * the driver sets up. Like the vendor driver (UL_mode 2), group the HE
+@@ -5647,27 +5693,33 @@ static bool rtw89_ofdma_grp_eq(const struct rtw89_ofdma_grp *a,
+  * group the remaining clients that receive at least RTW89_OFDMA_TX_TP_THRD
+  * Mbps by STBC support, HE TX rate level and RSSI level, busiest first, up
+  * to RTW89_OFDMA_GRP_MAX groups.
++ *
++ * When ul_ofdma_en is set, also maintain trigger-based UL OFDMA (UL_mode 1)
++ * groups every 2 track ticks (4s) from the HE RX candidates.
+  */
+ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ {
++	struct rtw89_ofdma_grp ul_grp[RTW89_OFDMA_GRP_MAX] = {};
+ 	struct rtw89_ofdma_grp grp[RTW89_OFDMA_GRP_MAX] = {};
+-	struct rtw89_ofdma_cands dl = {}, ul = {};
++	struct rtw89_ofdma_cands dl = {}, ul = {}, ul_tb = {};
+ 	DECLARE_BITMAP(grouped, RTW89_MAX_MAC_ID_NUM) = {};
++	DECLARE_BITMAP(ul_grouped, RTW89_MAX_MAC_ID_NUM) = {};
+ 	struct ieee80211_link_sta *link_sta;
+ 	struct rtw89_sta_link *rtwsta_link;
+ 	struct rtw89_vif_link *rtwvif_link;
+ 	const struct rtw89_chan *chan;
+-	unsigned long keep = 0;
+-	bool matched[RTW89_OFDMA_GRP_MAX] = {};
++	bool dl_off = READ_ONCE(rtwdev->dl_ofdma_off);
++	bool ul_en = READ_ONCE(rtwdev->ul_ofdma_en);
++	bool ul_tick = !(++rtwdev->ofdma.track_cnt & 1);
+ 	u32 tx_kbits, rx_kbits;
+-	u8 macid, nss, bw = 0;
+-	int n = 0, i, idx;
++	u8 macid, nss, rssi, bw = 0;
++	int n = 0, ul_n = 0;
+ 
+ 	if (!rtw89_fw_tx_mode || rtwdev->chip->chip_gen != RTW89_CHIP_AX)
+ 		return;
+ 
+ 	/* no candidates, so active groups get torn down */
+-	if (READ_ONCE(rtwdev->dl_ofdma_off))
++	if (dl_off && !ul_en)
+ 		goto pick;
+ 
+ 	rcu_read_lock();
+@@ -5689,61 +5741,58 @@ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ 
+ 		bw = chan->band_width;
+ 		nss = min(link_sta->rx_nss, rtwdev->hal.tx_nss);
++		rssi = ewma_rssi_read(&rtwsta_link->avg_rssi) >> RSSI_FACTOR;
+ 
+ 		rx_kbits = rtw89_wfo_peer_rx_kbits(rtwdev, macid);
+-		if (rtwsta_link->rx_status.encoding == RX_ENC_HE &&
++		if (!dl_off && rtwsta_link->rx_status.encoding == RX_ENC_HE &&
+ 		    (rx_kbits >> 10) >= RTW89_OFDMA_RX_TP_THRD &&
+-		    ul.num < RTW89_OFDMA_MAX_CAND)
+-			rtw89_ofdma_cand_add(&ul, macid, nss,
+-					     rtw89_ofdma_sta_class(rtwsta_link,
+-								   link_sta,
+-								   rtwsta_link->rx_status.rate_idx),
++		    ul.num < RTW89_OFDMA_MAX_CAND) {
++			u8 cls = rtw89_ofdma_sta_class(rtwsta_link, link_sta,
++						       rtwsta_link->rx_status.rate_idx);
++
++			rtw89_ofdma_cand_add(&ul, macid, nss, cls, rssi, rx_kbits);
++			if (ul_en && ul_tick && ul_tb.num < RTW89_OFDMA_MAX_CAND)
++				rtw89_ofdma_cand_add(&ul_tb, macid, nss, cls,
++						     rssi, rx_kbits);
++		} else if (ul_en && ul_tick &&
++			   rtwsta_link->rx_status.encoding == RX_ENC_HE &&
++			   (rx_kbits >> 10) >= RTW89_OFDMA_RX_TP_THRD &&
++			   ul_tb.num < RTW89_OFDMA_MAX_CAND) {
++			u8 cls = rtw89_ofdma_sta_class(rtwsta_link, link_sta,
++						       rtwsta_link->rx_status.rate_idx);
++
++			rtw89_ofdma_cand_add(&ul_tb, macid, nss, cls, rssi,
+ 					     rx_kbits);
++		}
+ 
+ 		tx_kbits = rtw89_wfo_peer_tx_kbits(rtwdev, macid);
+-		if (rtwsta_link->ra_report.txrate.flags & RATE_INFO_FLAGS_HE_MCS &&
++		if (!dl_off &&
++		    (rtwsta_link->ra_report.txrate.flags & RATE_INFO_FLAGS_HE_MCS) &&
+ 		    (tx_kbits >> 10) >= RTW89_OFDMA_TX_TP_THRD &&
+ 		    dl.num < RTW89_OFDMA_MAX_CAND)
+ 			rtw89_ofdma_cand_add(&dl, macid, nss,
+ 					     rtw89_ofdma_sta_class(rtwsta_link,
+ 								   link_sta,
+ 								   rtwsta_link->ra_report.txrate.mcs),
+-					     tx_kbits);
++					     rssi, tx_kbits);
+ 	}
+ 	rcu_read_unlock();
+ 
+ pick:
+ 	n += rtw89_ofdma_pick(&ul, grp + n, RTW89_OFDMA_GRP_MAX - n, bw, grouped);
+ 	n += rtw89_ofdma_pick(&dl, grp + n, RTW89_OFDMA_GRP_MAX - n, bw, grouped);
+-
+-	for (i = 0; i < n; i++) {
+-		for_each_set_bit(idx, &rtwdev->ofdma.used, RTW89_OFDMA_GRP_MAX) {
+-			if (rtw89_ofdma_grp_eq(&grp[i], &rtwdev->ofdma.grp[idx])) {
+-				set_bit(idx, &keep);
+-				matched[i] = true;
+-				break;
+-			}
+-		}
+-	}
+-
+-	for_each_set_bit(idx, &rtwdev->ofdma.used, RTW89_OFDMA_GRP_MAX) {
+-		if (test_bit(idx, &keep))
+-			continue;
+-		rtw89_fw_h2c_dl_ofdma_grp(rtwdev, &rtwdev->ofdma.grp[idx], false);
+-		clear_bit(idx, &rtwdev->ofdma.used);
+-		memset(&rtwdev->ofdma.grp[idx], 0, sizeof(rtwdev->ofdma.grp[idx]));
+-	}
+-
+-	for (i = 0; i < n; i++) {
+-		if (matched[i])
+-			continue;
+-		idx = find_first_zero_bit(&rtwdev->ofdma.used, RTW89_OFDMA_GRP_MAX);
+-		if (idx >= RTW89_OFDMA_GRP_MAX)
+-			break;
+-		grp[i].idx = idx;
+-		rtw89_fw_h2c_dl_ofdma_grp(rtwdev, &grp[i], true);
+-		set_bit(idx, &rtwdev->ofdma.used);
+-		rtwdev->ofdma.grp[idx] = grp[i];
++	rtw89_ofdma_sync_groups(rtwdev, grp, n, rtwdev->ofdma.grp,
++				&rtwdev->ofdma.used, rtw89_fw_h2c_dl_ofdma_grp);
++
++	if (!ul_en || ul_tick) {
++		if (ul_en)
++			ul_n = rtw89_ofdma_pick(&ul_tb, ul_grp,
++						RTW89_OFDMA_GRP_MAX, bw,
++						ul_grouped);
++		rtw89_ofdma_sync_groups(rtwdev, ul_grp, ul_n,
++					rtwdev->ofdma.ul_grp,
++					&rtwdev->ofdma.ul_used,
++					rtw89_fw_h2c_ul_ofdma_grp);
+ 	}
+ }
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index c2fcca6..e8c05bc 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6507,11 +6507,15 @@ struct rtw89_ofdma_grp {
+ 	u8 bw;
+ 	u8 macid[RTW89_OFDMA_GRP_MAX_STA];
+ 	u8 nss[RTW89_OFDMA_GRP_MAX_STA];
++	u8 rssi[RTW89_OFDMA_GRP_MAX_STA];
+ };
+ 
+ struct rtw89_ofdma {
+ 	struct rtw89_ofdma_grp grp[RTW89_OFDMA_GRP_MAX];
++	struct rtw89_ofdma_grp ul_grp[RTW89_OFDMA_GRP_MAX];
+ 	unsigned long used;
++	unsigned long ul_used;
++	u8 track_cnt;
+ };
+ 
+ struct rtw89_dev {
+@@ -6548,6 +6552,7 @@ struct rtw89_dev {
+ 	struct rtw89_sta_link __rcu *assoc_link_on_macid[RTW89_MAX_MAC_ID_NUM];
+ 	struct rtw89_ofdma ofdma;
+ 	bool dl_ofdma_off;
++	bool ul_ofdma_en;
+ 	refcount_t refcount_ap_info;
+ 
+ 	struct list_head rtwvifs_list;
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index 1a4c039..e20cc29 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -90,6 +90,7 @@ struct rtw89_debugfs {
+ 	struct rtw89_debugfs_priv disable_dm;
+ 	struct rtw89_debugfs_priv static_pd_th;
+ 	struct rtw89_debugfs_priv dl_ofdma;
++	struct rtw89_debugfs_priv ul_ofdma;
+ 	struct rtw89_debugfs_priv mlo_mode;
+ 	struct rtw89_debugfs_priv beacon_info;
+ 	struct rtw89_debugfs_priv diag_mac;
+@@ -4849,6 +4850,29 @@ rtw89_debug_priv_dl_ofdma_set(struct rtw89_dev *rtwdev,
+ 	return count;
+ }
+ 
++static ssize_t
++rtw89_debug_priv_ul_ofdma_get(struct rtw89_dev *rtwdev,
++			      struct rtw89_debugfs_priv *debugfs_priv,
++			      char *buf, size_t bufsz)
++{
++	return scnprintf(buf, bufsz, "%d\n", READ_ONCE(rtwdev->ul_ofdma_en));
++}
++
++static ssize_t
++rtw89_debug_priv_ul_ofdma_set(struct rtw89_dev *rtwdev,
++			      struct rtw89_debugfs_priv *debugfs_priv,
++			      const char *buf, size_t count)
++{
++	bool enable;
++
++	if (kstrtobool(buf, &enable))
++		return -EINVAL;
++
++	WRITE_ONCE(rtwdev->ul_ofdma_en, enable);
++
++	return count;
++}
++
+ #define RTW89_DIG_PD_TH_MIN_DBM		-102
+ #define RTW89_DIG_PD_TH_MAX_DBM		-40
+ #define RTW89_DIG_PD_TH_STEP		2
+@@ -5653,6 +5677,7 @@ static const struct rtw89_debugfs rtw89_debugfs_templ = {
+ 	.disable_dm = rtw89_debug_priv_set_and_get(disable_dm, RWLOCK),
+ 	.static_pd_th = rtw89_debug_priv_set_and_get(static_pd_th, RWLOCK),
+ 	.dl_ofdma = rtw89_debug_priv_set_and_get(dl_ofdma),
++	.ul_ofdma = rtw89_debug_priv_set_and_get(ul_ofdma),
+ 	.mlo_mode = rtw89_debug_priv_set_and_get(mlo_mode, RWLOCK),
+ 	.beacon_info = rtw89_debug_priv_get(beacon_info),
+ 	.diag_mac = rtw89_debug_priv_get(diag_mac, RSIZE_16K, RLOCK),
+@@ -5713,6 +5738,7 @@ void rtw89_debugfs_add_sec2(struct rtw89_dev *rtwdev, struct dentry *debugfs_top
+ 	rtw89_debugfs_add_rw(disable_dm);
+ 	rtw89_debugfs_add_rw(static_pd_th);
+ 	rtw89_debugfs_add_rw(dl_ofdma);
++	rtw89_debugfs_add_rw(ul_ofdma);
+ 	rtw89_debugfs_add_rw(mlo_mode);
+ 	rtw89_debugfs_add_r(beacon_info);
+ 	rtw89_debugfs_add_r(diag_mac);
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index 2634df2..fe5ba8c 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -5425,7 +5425,8 @@ static int rtw89_fw_h2c_rua_dl_fix(struct rtw89_dev *rtwdev,
+ }
+ 
+ static int rtw89_fw_h2c_rua_sw_grp(struct rtw89_dev *rtwdev,
+-				   const struct rtw89_ofdma_grp *grp, u32 bitmap)
++				   const struct rtw89_ofdma_grp *grp,
++				   u32 bitmap, bool ul)
+ {
+ 	struct rtw89_h2c_rua_sw_grp h2c = {};
+ 	int i;
+@@ -5433,9 +5434,13 @@ static int rtw89_fw_h2c_rua_sw_grp(struct rtw89_dev *rtwdev,
+ 	for (i = 0; i < grp->num; i++) {
+ 		h2c.sta[i].w0 =
+ 			le32_encode_bits(grp->macid[i], RTW89_H2C_RUA_SW_GRP_W0_MACID) |
+-			le32_encode_bits(1, RTW89_H2C_RUA_SW_GRP_W0_EN_UPD_DL) |
++			le32_encode_bits(!ul, RTW89_H2C_RUA_SW_GRP_W0_EN_UPD_DL) |
++			le32_encode_bits(ul, RTW89_H2C_RUA_SW_GRP_W0_EN_UPD_UL) |
+ 			le32_encode_bits(i == grp->num - 1, RTW89_H2C_RUA_SW_GRP_W0_CMDEND);
+-		h2c.sta[i].dl_bitmap = cpu_to_le32(bitmap);
++		if (ul)
++			h2c.sta[i].ul_bitmap = cpu_to_le32(bitmap);
++		else
++			h2c.sta[i].dl_bitmap = cpu_to_le32(bitmap);
+ 	}
+ 
+ 	return rtw89_fw_h2c_ofdma_send(rtwdev, &h2c, sizeof(h2c), H2C_CAT_OUTSRC,
+@@ -5528,7 +5533,7 @@ int rtw89_fw_h2c_dl_ofdma_grp(struct rtw89_dev *rtwdev,
+ 		if (ret)
+ 			return ret;
+ 
+-		return rtw89_fw_h2c_rua_sw_grp(rtwdev, grp, 0);
++		return rtw89_fw_h2c_rua_sw_grp(rtwdev, grp, 0, false);
+ 	}
+ 
+ 	ret = rtw89_fw_h2c_rua_dl_grp(rtwdev, grp);
+@@ -5539,7 +5544,7 @@ int rtw89_fw_h2c_dl_ofdma_grp(struct rtw89_dev *rtwdev,
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = rtw89_fw_h2c_rua_sw_grp(rtwdev, grp, BIT(grp->idx));
++	ret = rtw89_fw_h2c_rua_sw_grp(rtwdev, grp, BIT(grp->idx), false);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -5559,6 +5564,264 @@ int rtw89_fw_h2c_dl_ofdma_grp(struct rtw89_dev *rtwdev,
+ 	return rtw89_fw_h2c_dl_grp_upd(rtwdev, grp, true);
+ }
+ 
++/*
++ * Vendor rtw_phl_cal_psd_e: group PSD target in u(9,2) from the average
++ * RSSI (dBm + 110, 1 dB steps here), less the RU size compensation of the
++ * full band RU.
++ */
++static u16 rtw89_ofdma_ul_psd(const struct rtw89_ofdma_grp *grp)
++{
++	static const u8 ru_cmp[RTW89_CHANNEL_WIDTH_160 + 1] = {
++		[RTW89_CHANNEL_WIDTH_20] = 24,
++		[RTW89_CHANNEL_WIDTH_40] = 39,
++		[RTW89_CHANNEL_WIDTH_80] = 51,
++		[RTW89_CHANNEL_WIDTH_160] = 63,
++	};
++	u16 rssi = 0;
++	int i;
++
++	for (i = 0; i < grp->num; i++)
++		rssi += grp->rssi[i];
++	rssi /= grp->num;
++
++	return (rssi << 2) - ru_cmp[grp->bw];
++}
++
++static int rtw89_fw_h2c_rua_ul_grp(struct rtw89_dev *rtwdev,
++				   const struct rtw89_ofdma_grp *grp)
++{
++	struct rtw89_h2c_ul_ru_grp h2c = {};
++	u16 psd_max = rtw89_ofdma_ul_psd(grp) + (RTW89_OFDMA_UL_PSD_OFST1 << 2);
++	u16 psd_min = psd_max - (RTW89_OFDMA_UL_PSD_OFST2 << 2);
++	u16 tf_rate = grp->bw == RTW89_CHANNEL_WIDTH_160 ?
++		      RTW89_HW_RATE_OFDM54 : RTW89_HW_RATE_OFDM24;
++
++	h2c.w0 = le32_encode_bits(psd_max, RTW89_H2C_UL_RU_GRP_W0_GRP_PSD_MAX) |
++		 le32_encode_bits(psd_min, RTW89_H2C_UL_RU_GRP_W0_GRP_PSD_MIN) |
++		 le32_encode_bits(tf_rate, RTW89_H2C_UL_RU_GRP_W0_TF_RATE) |
++		 le32_encode_bits(1, RTW89_H2C_UL_RU_GRP_W0_FIX_TF_RATE);
++	h2c.w1 = le32_encode_bits(grp->bw, RTW89_H2C_UL_RU_GRP_W1_PPDU_BW) |
++		 le32_encode_bits(1, RTW89_H2C_UL_RU_GRP_W1_FIX_MODE);
++
++	return rtw89_fw_h2c_rua_tbl(rtwdev, &h2c, sizeof(h2c),
++				    RTW89_H2C_TBLUD_UL_RU_GRP,
++				    RTW89_OFDMA_UL_TBL(grp), false);
++}
++
++static int rtw89_fw_h2c_rua_ul_fix(struct rtw89_dev *rtwdev,
++				   const struct rtw89_ofdma_grp *grp)
++{
++	struct rtw89_h2c_ul_ru_fix h2c = {};
++	struct rtw89_h2c_ul_ru_fix_sta *sta;
++	u8 gi_ltf;
++	int i;
++
++	switch (grp->bw) {
++	case RTW89_CHANNEL_WIDTH_160:
++	case RTW89_CHANNEL_WIDTH_80:
++		gi_ltf = RTW89_GILTF_2XHE16;
++		break;
++	default:
++		gi_ltf = RTW89_GILTF_LGI_4XHE32;
++		break;
++	}
++
++	h2c.w0 = le32_encode_bits(grp->num, RTW89_H2C_UL_RU_FIX_W0_MAX_STA) |
++		 le32_encode_bits(grp->num, RTW89_H2C_UL_RU_FIX_W0_MIN_STA) |
++		 le32_encode_bits(gi_ltf, RTW89_H2C_UL_RU_FIX_W0_GI_LTF) |
++		 le32_encode_bits(1, RTW89_H2C_UL_RU_FIX_W0_FIX_TB_T_PE) |
++		 le32_encode_bits(2, RTW89_H2C_UL_RU_FIX_W0_TB_T_PE) |
++		 le32_encode_bits(1, RTW89_H2C_UL_RU_FIX_W0_FIX_RU);
++
++	for (i = 0; i < RTW89_OFDMA_STA_NUM; i++) {
++		sta = &h2c.sta[i];
++		memcpy(sta->ru_pos, rtw89_ofdma_ru_pos[grp->bw][i],
++		       sizeof(sta->ru_pos));
++
++		if (i >= grp->num) {
++			sta->macid = 0xff;
++			continue;
++		}
++
++		sta->macid = grp->macid[i];
++		memset(sta->tgt_rssi, RTW89_OFDMA_UL_TGT_RSSI,
++		       sizeof(sta->tgt_rssi));
++		sta->flags = RTW89_H2C_UL_RU_FIX_STA_F_FIX_TGT_RSSI |
++			     RTW89_H2C_UL_RU_FIX_STA_F_FIX_RATE |
++			     RTW89_H2C_UL_RU_FIX_STA_F_FIX_CODING |
++			     RTW89_H2C_UL_RU_FIX_STA_F_CODING;
++		/* shortcut: MCS 11, the vendor takes 11/9/7 from the HE MCS map */
++		sta->rate = u8_encode_bits(grp->nss[i] - 1,
++					   RTW89_H2C_UL_RU_FIX_STA_R_SS) |
++			    u8_encode_bits(11, RTW89_H2C_UL_RU_FIX_STA_R_MCS);
++	}
++
++	return rtw89_fw_h2c_rua_tbl(rtwdev, &h2c, sizeof(h2c),
++				    RTW89_H2C_TBLUD_UL_RU_FIX,
++				    RTW89_OFDMA_UL_TBL(grp), true);
++}
++
++static int rtw89_fw_h2c_rua_ul_macid(struct rtw89_dev *rtwdev,
++				     const struct rtw89_ofdma_grp *grp)
++{
++	struct rtw89_h2c_rua_ul_macid h2c = {};
++	int i;
++
++	for (i = 0; i < grp->num; i++) {
++		h2c.sta[i].w0 =
++			le32_encode_bits(grp->macid[i], RTW89_H2C_RUA_UL_MACID_W0_MACID) |
++			le32_encode_bits(i == grp->num - 1, RTW89_H2C_RUA_UL_MACID_W0_ENDCMD);
++		h2c.sta[i].w1 =
++			le32_encode_bits(1, RTW89_H2C_RUA_UL_MACID_W1_SU_INFO_EN) |
++			le32_encode_bits(grp->bw, RTW89_H2C_RUA_UL_MACID_W1_SU_BW) |
++			le32_encode_bits(RTW89_GILTF_2XHE08, RTW89_H2C_RUA_UL_MACID_W1_SU_GI_LTF) |
++			le32_encode_bits(grp->nss[i] - 1, RTW89_H2C_RUA_UL_MACID_W1_SU_SS) |
++			le32_encode_bits(11, RTW89_H2C_RUA_UL_MACID_W1_SU_MCS) |
++			le32_encode_bits(1, RTW89_H2C_RUA_UL_MACID_W1_SU_CODING) |
++			le32_encode_bits(grp->rssi[i] << 1, RTW89_H2C_RUA_UL_MACID_W1_SU_RSSI_M);
++	}
++
++	return rtw89_fw_h2c_ofdma_send(rtwdev, &h2c, sizeof(h2c), H2C_CAT_OUTSRC,
++				       H2C_CL_OUTSRC_RUA,
++				       H2C_FUNC_OUTSRC_RUA_UL_MACID);
++}
++
++static int rtw89_fw_h2c_ul_fixinfo(struct rtw89_dev *rtwdev,
++				   const struct rtw89_ofdma_grp *grp, bool en)
++{
++	struct rtw89_h2c_ul_fixinfo h2c = {};
++	int i;
++
++	h2c.hdr = le32_encode_bits(RTW89_H2C_TBLUD_UL_FIXINFO,
++				   RTW89_H2C_TBLUD_W0_CLASS);
++	h2c.cfg = le32_encode_bits(en, RTW89_H2C_UL_FIXINFO_CFG_MODE) |
++		  le32_encode_bits(5, RTW89_H2C_UL_FIXINFO_CFG_INTERVAL) |
++		  le32_encode_bits(1, RTW89_H2C_UL_FIXINFO_CFG_STOREMODE);
++	h2c.w0 = le32_encode_bits(en ? RTW89_H2C_UL_FIXINFO_TF_BASIC : 0,
++				  RTW89_H2C_UL_FIXINFO_W0_TF_TYPE);
++	h2c.w1 = le32_encode_bits(RTW89_HW_RATE_OFDM24,
++				  RTW89_H2C_UL_FIXINFO_W1_DATA_RATE) |
++		 le32_encode_bits(1, RTW89_H2C_UL_FIXINFO_W1_APEP_LEN);
++	h2c.w2 = le32_encode_bits(3, RTW89_H2C_UL_FIXINFO_W2_ULFIX_USAGE) |
++		 le32_encode_bits(1, RTW89_H2C_UL_FIXINFO_W2_NO_NEXT_SS);
++	h2c.ulrua0 = le32_encode_bits(grp->num, RTW89_H2C_UL_FIXINFO_ULRUA0_STA_NUM);
++
++	for (i = 0; i < grp->num; i++) {
++		h2c.sta_info[i / 2] |= i & 1 ?
++			le32_encode_bits(grp->macid[i], RTW89_H2C_UL_FIXINFO_STA_INFO_MACID1) :
++			le32_encode_bits(grp->macid[i], RTW89_H2C_UL_FIXINFO_STA_INFO_MACID0);
++		/* shortcut: coding 1 for every STA, the vendor takes it from the HE LDPC cap */
++		h2c.sta[i].w0 =
++			le32_encode_bits(70, RTW89_H2C_UL_FIXINFO_STA_W0_TGT_RSSI) |
++			le32_encode_bits(grp->macid[i], RTW89_H2C_UL_FIXINFO_STA_W0_MACID) |
++			le32_encode_bits((RTW89_H2C_UL_FIXINFO_RU52_1 + i) * 2,
++					 RTW89_H2C_UL_FIXINFO_STA_W0_RU_POS) |
++			le32_encode_bits(1, RTW89_H2C_UL_FIXINFO_STA_W0_CODING);
++		h2c.sta[i].w1 = le32_encode_bits(7, RTW89_H2C_UL_FIXINFO_STA_W1_MCS);
++	}
++
++	return rtw89_fw_h2c_ofdma_send(rtwdev, &h2c, sizeof(h2c), H2C_CAT_MAC,
++				       H2C_CL_MAC_FR_EXCHG, H2C_FUNC_MAC_TBLUD);
++}
++
++static int rtw89_fw_h2c_ss_ulsta_upd(struct rtw89_dev *rtwdev, u8 macid,
++				     bool en)
++{
++	struct rtw89_h2c_ss_ulsta_upd h2c = {};
++
++	h2c.w0 = le32_encode_bits(en, RTW89_H2C_SS_ULSTA_UPD_W0_MODE) |
++		 le32_encode_bits(1, RTW89_H2C_SS_ULSTA_UPD_W0_BSR_TH_SEL);
++	h2c.w1 = le32_encode_bits(macid, RTW89_H2C_SS_ULSTA_UPD_W1_MACID0) |
++		 le32_encode_bits(0xff, RTW89_H2C_SS_ULSTA_UPD_W1_MACID1) |
++		 le32_encode_bits(0xff, RTW89_H2C_SS_ULSTA_UPD_W1_MACID2) |
++		 le32_encode_bits(0xff, RTW89_H2C_SS_ULSTA_UPD_W1_MACID3);
++	h2c.w2 = le32_encode_bits(0xff, RTW89_H2C_SS_ULSTA_UPD_W2_BSR_LEN_U0) |
++		 le32_encode_bits(0xff, RTW89_H2C_SS_ULSTA_UPD_W2_BSR_LEN_U1);
++
++	return rtw89_fw_h2c_ofdma_send(rtwdev, &h2c, sizeof(h2c), H2C_CAT_MAC,
++				       H2C_CL_MAC_FR_EXCHG,
++				       H2C_FUNC_MAC_SS_ULSTA_UPD);
++}
++
++static int rtw89_fw_h2c_ul_grp_upd(struct rtw89_dev *rtwdev, u8 macid0,
++				   u8 macid1, u16 grp_bitmap)
++{
++	struct rtw89_h2c_ul_grp_upd h2c = {};
++
++	h2c.w0 = le32_encode_bits(macid0, RTW89_H2C_UL_GRP_UPD_W0_MACID_U0) |
++		 le32_encode_bits(macid1, RTW89_H2C_UL_GRP_UPD_W0_MACID_U1) |
++		 le32_encode_bits(grp_bitmap, RTW89_H2C_UL_GRP_UPD_W0_GRP_BITMAP);
++
++	return rtw89_fw_h2c_ofdma_send(rtwdev, &h2c, sizeof(h2c), H2C_CAT_MAC,
++				       H2C_CL_MAC_MEDIA_RPT,
++				       H2C_FUNC_MAC_UL_GRP_UPD);
++}
++
++/*
++ * Same order as the vendor latency UL group (rtw_phl_fill_ulru_grp_tbls):
++ * UL_FIXINFO makes the firmware send a basic trigger every 5 ms to the
++ * group. Teardown is rtw_phl_disable_sta_grpbitmap: per STA, leave the
++ * UL scheduler and clear the UL group bitmap, then stop the triggers with
++ * UL_FIXINFO mode 0 as rtw_add_ul_ru_ofdma_grp_3 does.
++ */
++int rtw89_fw_h2c_ul_ofdma_grp(struct rtw89_dev *rtwdev,
++			      const struct rtw89_ofdma_grp *grp, bool en)
++{
++	int ret, i;
++
++	if (!en) {
++		for (i = 0; i < grp->num; i++) {
++			ret = rtw89_fw_h2c_ss_ulsta_upd(rtwdev, grp->macid[i], false);
++			if (ret)
++				return ret;
++
++			ret = rtw89_fw_h2c_ul_grp_upd(rtwdev, grp->macid[i], 0xff, 0);
++			if (ret)
++				return ret;
++		}
++
++		return rtw89_fw_h2c_ul_fixinfo(rtwdev, grp, false);
++	}
++
++	ret = rtw89_fw_h2c_rua_ul_grp(rtwdev, grp);
++	if (ret)
++		return ret;
++
++	ret = rtw89_fw_h2c_rua_ul_fix(rtwdev, grp);
++	if (ret)
++		return ret;
++
++	ret = rtw89_fw_h2c_rua_sw_grp(rtwdev, grp,
++				      BIT(RTW89_OFDMA_UL_TBL(grp)), true);
++	if (ret)
++		return ret;
++
++	ret = rtw89_fw_h2c_rua_ul_macid(rtwdev, grp);
++	if (ret)
++		return ret;
++
++	ret = rtw89_fw_h2c_ul_fixinfo(rtwdev, grp, true);
++	if (ret)
++		return ret;
++
++	for (i = 0; i < grp->num; i++) {
++		ret = rtw89_fw_h2c_ss_ulsta_upd(rtwdev, grp->macid[i], true);
++		if (ret)
++			return ret;
++	}
++
++	for (i = 0; i < grp->num; i += 2) {
++		u8 m1 = i + 1 < grp->num ? grp->macid[i + 1] : 0xff;
++
++		ret = rtw89_fw_h2c_ul_grp_upd(rtwdev, grp->macid[i], m1,
++					      BIT(RTW89_OFDMA_UL_TBL(grp)));
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
+ int rtw89_fw_h2c_notify_dbcc(struct rtw89_dev *rtwdev, bool en)
+ {
+ 	struct rtw89_h2c_notify_dbcc *h2c;
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index ed8dde6..ac8462e 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.h
++++ b/drivers/net/wireless/realtek/rtw89/fw.h
+@@ -1927,7 +1927,10 @@ struct rtw89_h2c_join_v1 {
+ 
+ enum rtw89_h2c_tblud_class {
+ 	RTW89_H2C_TBLUD_DL_RU_GRP = 0,
++	RTW89_H2C_TBLUD_UL_RU_GRP = 1,
+ 	RTW89_H2C_TBLUD_DL_RU_FIX = 3,
++	RTW89_H2C_TBLUD_UL_RU_FIX = 4,
++	RTW89_H2C_TBLUD_UL_FIXINFO = 7,
+ 	RTW89_H2C_TBLUD_F2P_FIXMODE = 8,
+ };
+ 
+@@ -2044,6 +2047,148 @@ struct rtw89_h2c_fixmode {
+ 
+ #define RTW89_H2C_RSP_TYPE_MU_BAR 2
+ 
++struct rtw89_h2c_ul_ru_grp {
++	__le32 hdr;
++	__le32 w0;
++	__le32 w1;
++} __packed;
++
++#define RTW89_H2C_UL_RU_GRP_W0_GRP_PSD_MAX GENMASK(8, 0)
++#define RTW89_H2C_UL_RU_GRP_W0_GRP_PSD_MIN GENMASK(17, 9)
++#define RTW89_H2C_UL_RU_GRP_W0_TF_RATE GENMASK(26, 18)
++#define RTW89_H2C_UL_RU_GRP_W0_FIX_TF_RATE BIT(27)
++#define RTW89_H2C_UL_RU_GRP_W1_PPDU_BW GENMASK(1, 0)
++#define RTW89_H2C_UL_RU_GRP_W1_RF_GAIN_FIX BIT(2)
++#define RTW89_H2C_UL_RU_GRP_W1_RF_GAIN_IDX GENMASK(12, 3)
++#define RTW89_H2C_UL_RU_GRP_W1_FIX_MODE BIT(13)
++
++struct rtw89_h2c_ul_ru_fix_sta {
++	u8 macid;
++	u8 ru_pos[RTW89_OFDMA_STA_NUM - 1];
++	u8 rsvd1;
++	u8 tgt_rssi[RTW89_OFDMA_STA_NUM - 1];
++	u8 flags;
++	u8 rate;
++	u8 rsvd2[2];
++} __packed;
++
++#define RTW89_H2C_UL_RU_FIX_STA_F_FIX_TGT_RSSI BIT(0)
++#define RTW89_H2C_UL_RU_FIX_STA_F_FIX_RATE BIT(1)
++#define RTW89_H2C_UL_RU_FIX_STA_F_FIX_CODING BIT(2)
++#define RTW89_H2C_UL_RU_FIX_STA_F_CODING BIT(3)
++#define RTW89_H2C_UL_RU_FIX_STA_R_DCM BIT(0)
++#define RTW89_H2C_UL_RU_FIX_STA_R_SS GENMASK(3, 1)
++#define RTW89_H2C_UL_RU_FIX_STA_R_MCS GENMASK(7, 4)
++
++struct rtw89_h2c_ul_ru_fix {
++	__le32 hdr;
++	__le32 w0;
++	struct rtw89_h2c_ul_ru_fix_sta sta[RTW89_OFDMA_STA_NUM];
++} __packed;
++
++#define RTW89_H2C_UL_RU_FIX_W0_MAX_STA GENMASK(3, 0)
++#define RTW89_H2C_UL_RU_FIX_W0_MIN_STA GENMASK(7, 4)
++#define RTW89_H2C_UL_RU_FIX_W0_GI_LTF GENMASK(10, 8)
++#define RTW89_H2C_UL_RU_FIX_W0_STBC BIT(11)
++#define RTW89_H2C_UL_RU_FIX_W0_FIX_TB_T_PE BIT(12)
++#define RTW89_H2C_UL_RU_FIX_W0_TB_T_PE GENMASK(14, 13)
++#define RTW89_H2C_UL_RU_FIX_W0_FIX_RU BIT(15)
++#define RTW89_H2C_UL_RU_FIX_W0_DOPPLER BIT(16)
++#define RTW89_H2C_UL_RU_FIX_W0_MA_TYPE BIT(17)
++
++struct rtw89_h2c_rua_ul_macid {
++	struct {
++		__le32 w0;
++		__le32 w1;
++	} __packed sta[RTW89_OFDMA_STA_NUM];
++} __packed;
++
++#define RTW89_H2C_RUA_UL_MACID_W0_MACID GENMASK(7, 0)
++#define RTW89_H2C_RUA_UL_MACID_W0_ENDCMD BIT(8)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_INFO_EN BIT(0)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_BW GENMASK(2, 1)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_GI_LTF GENMASK(5, 3)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_SS GENMASK(11, 9)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_MCS GENMASK(15, 12)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_CODING BIT(22)
++#define RTW89_H2C_RUA_UL_MACID_W1_SU_RSSI_M GENMASK(31, 23)
++
++struct rtw89_h2c_ul_grp_upd {
++	__le32 w0;
++	__le32 w1;
++} __packed;
++
++#define RTW89_H2C_UL_GRP_UPD_W0_MACID_U0 GENMASK(7, 0)
++#define RTW89_H2C_UL_GRP_UPD_W0_MACID_U1 GENMASK(15, 8)
++#define RTW89_H2C_UL_GRP_UPD_W0_GRP_BITMAP GENMASK(31, 16)
++
++struct rtw89_h2c_ss_ulsta_upd {
++	__le32 w0;
++	__le32 w1;
++	__le32 w2;
++} __packed;
++
++#define RTW89_H2C_SS_ULSTA_UPD_W0_MODE GENMASK(7, 0)
++#define RTW89_H2C_SS_ULSTA_UPD_W0_BSR_TH_SEL BIT(8)
++#define RTW89_H2C_SS_ULSTA_UPD_W1_MACID0 GENMASK(7, 0)
++#define RTW89_H2C_SS_ULSTA_UPD_W1_MACID1 GENMASK(15, 8)
++#define RTW89_H2C_SS_ULSTA_UPD_W1_MACID2 GENMASK(23, 16)
++#define RTW89_H2C_SS_ULSTA_UPD_W1_MACID3 GENMASK(31, 24)
++#define RTW89_H2C_SS_ULSTA_UPD_W2_BSR_LEN_U0 GENMASK(15, 0)
++#define RTW89_H2C_SS_ULSTA_UPD_W2_BSR_LEN_U1 GENMASK(31, 16)
++
++struct rtw89_h2c_ul_fixinfo {
++	__le32 hdr;
++	__le32 cfg;
++	__le32 w0;
++	__le32 w1;
++	__le32 w2;
++	__le32 sta_info[RTW89_OFDMA_STA_NUM / 2];
++	__le32 ulrua0;
++	__le32 ulrua1;
++	struct {
++		__le32 w0;
++		__le32 w1;
++	} __packed sta[RTW89_OFDMA_STA_NUM];
++} __packed;
++
++#define RTW89_H2C_UL_FIXINFO_CFG_MODE GENMASK(1, 0)
++#define RTW89_H2C_UL_FIXINFO_CFG_INTERVAL GENMASK(7, 2)
++#define RTW89_H2C_UL_FIXINFO_CFG_BSR_THOLD GENMASK(15, 8)
++#define RTW89_H2C_UL_FIXINFO_CFG_STOREMODE GENMASK(17, 16)
++#define RTW89_H2C_UL_FIXINFO_W0_NDPA_DUR GENMASK(15, 0)
++#define RTW89_H2C_UL_FIXINFO_W0_TF_TYPE GENMASK(18, 16)
++#define RTW89_H2C_UL_FIXINFO_W0_GI_LTF GENMASK(31, 29)
++#define RTW89_H2C_UL_FIXINFO_W1_DATA_RATE GENMASK(8, 0)
++#define RTW89_H2C_UL_FIXINFO_W1_DATA_BW GENMASK(11, 10)
++#define RTW89_H2C_UL_FIXINFO_W1_APEP_LEN GENMASK(27, 16)
++#define RTW89_H2C_UL_FIXINFO_W2_ULFIX_USAGE GENMASK(12, 10)
++#define RTW89_H2C_UL_FIXINFO_W2_STORE_IDX GENMASK(18, 15)
++#define RTW89_H2C_UL_FIXINFO_W2_NO_NEXT_SS BIT(19)
++#define RTW89_H2C_UL_FIXINFO_STA_INFO_MACID0 GENMASK(7, 0)
++#define RTW89_H2C_UL_FIXINFO_STA_INFO_MACID1 GENMASK(23, 16)
++#define RTW89_H2C_UL_FIXINFO_ULRUA0_PPDU_BW GENMASK(2, 1)
++#define RTW89_H2C_UL_FIXINFO_ULRUA0_GI_LTF GENMASK(5, 3)
++#define RTW89_H2C_UL_FIXINFO_ULRUA0_STA_NUM GENMASK(14, 11)
++#define RTW89_H2C_UL_FIXINFO_STA_W0_TGT_RSSI GENMASK(7, 1)
++#define RTW89_H2C_UL_FIXINFO_STA_W0_MACID GENMASK(15, 8)
++#define RTW89_H2C_UL_FIXINFO_STA_W0_RU_POS GENMASK(23, 16)
++#define RTW89_H2C_UL_FIXINFO_STA_W0_CODING BIT(24)
++#define RTW89_H2C_UL_FIXINFO_STA_W1_SS GENMASK(19, 17)
++#define RTW89_H2C_UL_FIXINFO_STA_W1_MCS GENMASK(23, 20)
++
++#define RTW89_H2C_UL_FIXINFO_TF_BASIC 1
++
++/* The vendor puts latency UL RU tables from index 8 (rtw_phl_ru_query_ulru_tbl_res) */
++#define RTW89_OFDMA_UL_TBL(grp) (8 + (grp)->idx)
++
++/* vendor ru_common defaults: ul_psd offsets (dB) and fixed target RSSI */
++#define RTW89_OFDMA_UL_PSD_OFST1 3
++#define RTW89_OFDMA_UL_PSD_OFST2 6
++#define RTW89_OFDMA_UL_TGT_RSSI 65
++/* HE RU index of the first 52-tone RU, after the 37 26-tone RUs */
++#define RTW89_H2C_UL_FIXINFO_RU52_1 37
++
+ struct rtw89_h2c_dl_grp_upd {
+ 	__le32 w0;
+ 	u8 macid[RTW89_OFDMA_STA_NUM];
+@@ -4937,6 +5082,7 @@ enum rtw89_ps_h2c_func {
+ #define H2C_FUNC_MAC_TBLUD		0x0
+ #define H2C_FUNC_MAC_CCTLINFO_UD	0x2
+ #define H2C_FUNC_MAC_BCN_UPD		0x5
++#define H2C_FUNC_MAC_SS_ULSTA_UPD	0x6
+ #define H2C_FUNC_MAC_DCTLINFO_UD_V1	0x9
+ #define H2C_FUNC_MAC_CCTLINFO_UD_V1	0xa
+ #define H2C_FUNC_MAC_DCTLINFO_UD_V2	0xc
+@@ -4952,6 +5098,7 @@ enum rtw89_ps_h2c_func {
+ #define H2C_CL_MAC_MEDIA_RPT		0x8
+ #define H2C_FUNC_MAC_JOININFO		0x0
+ #define H2C_FUNC_MAC_DL_GRP_UPD		0x1
++#define H2C_FUNC_MAC_UL_GRP_UPD		0x2
+ #define H2C_FUNC_MAC_FWROLE_MAINTAIN	0x4
+ #define H2C_FUNC_NOTIFY_DBCC		0x5
+ 
+@@ -5078,6 +5225,7 @@ enum rtw89_mrc_h2c_func {
+ #define H2C_FUNC_OUTSRC_RUA_TABLE	0x0
+ #define H2C_FUNC_OUTSRC_RUA_SWGRP	0x1
+ #define H2C_FUNC_OUTSRC_RUA_DL_MACID	0x2
++#define H2C_FUNC_OUTSRC_RUA_UL_MACID	0x3
+ 
+ #define H2C_CL_OUTSRC_RA		0x1
+ #define H2C_FUNC_OUTSRC_RA_MACIDCFG	0x0
+@@ -5657,6 +5805,8 @@ int rtw89_fw_h2c_join_info(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwv
+ int rtw89_fw_h2c_notify_dbcc(struct rtw89_dev *rtwdev, bool en);
+ int rtw89_fw_h2c_dl_ofdma_grp(struct rtw89_dev *rtwdev,
+ 			      const struct rtw89_ofdma_grp *grp, bool en);
++int rtw89_fw_h2c_ul_ofdma_grp(struct rtw89_dev *rtwdev,
++			      const struct rtw89_ofdma_grp *grp, bool en);
+ int rtw89_fw_h2c_macid_pause(struct rtw89_dev *rtwdev, u8 sh, u8 grp,
+ 			     bool pause);
+ int rtw89_fw_h2c_set_edca(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwvif_link,
+-- 
+2.43.0
+

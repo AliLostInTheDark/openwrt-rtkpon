@@ -1,0 +1,283 @@
+From 7585a32e5e593f190a07715c9f0be3977cc845ee Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 10:45:44 +0530
+Subject: [PATCH] wifi: rtw89: support HE spatial reuse (OBSS PD) on AX chips
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/debug.c    | 42 +++++++++
+ drivers/net/wireless/realtek/rtw89/mac.c      | 94 +++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/mac.h      |  3 +
+ drivers/net/wireless/realtek/rtw89/mac80211.c |  3 +
+ drivers/net/wireless/realtek/rtw89/reg.h      | 27 ++++++
+ 5 files changed, 169 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index c9db5f9..1a4c039 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -96,6 +96,7 @@ struct rtw89_debugfs {
+ 	struct rtw89_debugfs_priv diag_bb;
+ 	struct rtw89_debugfs_priv monitor_opts;
+ 	struct rtw89_debugfs_priv bfer_info;
++	struct rtw89_debugfs_priv sr_info;
+ };
+ 
+ struct rtw89_debugfs_iter_data {
+@@ -5552,6 +5553,45 @@ rtw89_debug_priv_bfer_info_set(struct rtw89_dev *rtwdev,
+ 	return -EINVAL;
+ }
+ 
++static int rtw89_debug_priv_sr_reg_to_dbm(u8 val)
++{
++	return (val >> 2) - 110;
++}
++
++static ssize_t
++rtw89_debug_priv_sr_info_get(struct rtw89_dev *rtwdev,
++			     struct rtw89_debugfs_priv *debugfs_priv,
++			     char *buf, size_t bufsz)
++{
++	u32 obss, color_l, color_h, pbssid_l, pbssid_h;
++	u8 ctrl;
++
++	if (rtwdev->chip->chip_gen != RTW89_CHIP_AX)
++		return scnprintf(buf, bufsz, "unsupported\n");
++
++	ctrl = rtw89_read8(rtwdev, R_AX_RX_SR_CTRL);
++	obss = rtw89_read32(rtwdev, R_AX_SR_OBSS_PD);
++	color_l = rtw89_read32(rtwdev, R_AX_SR_BSSCOLOR_BITMAP);
++	color_h = rtw89_read32(rtwdev, R_AX_SR_BSSCOLOR_BITMAP_H);
++	pbssid_l = rtw89_read32(rtwdev, R_AX_SR_PARTIAL_BSSCOLOR_BITMAP);
++	pbssid_h = rtw89_read32(rtwdev, R_AX_SR_PARTIAL_BSSCOLOR_BITMAP_H);
++
++	return scnprintf(buf, bufsz,
++			 "sr_en: %u plcp_en: %u srg_chk_en: %u\n"
++			 "non_srg_obss_pd: %d .. %d dBm\n"
++			 "srg_obss_pd: %d .. %d dBm\n"
++			 "bss_color_bitmap: 0x%08x%08x\n"
++			 "partial_bssid_bitmap: 0x%08x%08x\n",
++			 !!(ctrl & B_AX_SR_EN),
++			 !!(ctrl & B_AX_SR_CTRL_PLCP_EN),
++			 !!(ctrl & B_AX_SRG_CHK_EN),
++			 rtw89_debug_priv_sr_reg_to_dbm(u32_get_bits(obss, B_AX_NONSRG_OBSS_PD_MIN_MASK)),
++			 rtw89_debug_priv_sr_reg_to_dbm(u32_get_bits(obss, B_AX_NONSRG_OBSS_PD_MAX_MASK)),
++			 rtw89_debug_priv_sr_reg_to_dbm(u32_get_bits(obss, B_AX_SRG_OBSS_PD_MIN_MASK)),
++			 rtw89_debug_priv_sr_reg_to_dbm(u32_get_bits(obss, B_AX_SRG_OBSS_PD_MAX_MASK)),
++			 color_h, color_l, pbssid_h, pbssid_l);
++}
++
+ #define rtw89_debug_priv_get(name, opts...)			\
+ {								\
+ 	.cb_read = rtw89_debug_priv_ ##name## _get,		\
+@@ -5619,6 +5659,7 @@ static const struct rtw89_debugfs rtw89_debugfs_templ = {
+ 	.diag_bb = rtw89_debug_priv_get(diag_bb, RSIZE_8K, RLOCK),
+ 	.monitor_opts = rtw89_debug_priv_set_and_get(monitor_opts, RWLOCK),
+ 	.bfer_info = rtw89_debug_priv_set_and_get(bfer_info, RWLOCK),
++	.sr_info = rtw89_debug_priv_get(sr_info, RLOCK),
+ };
+ 
+ #define rtw89_debugfs_add(name, mode, fopname, parent)				\
+@@ -5678,6 +5719,7 @@ void rtw89_debugfs_add_sec2(struct rtw89_dev *rtwdev, struct dentry *debugfs_top
+ 	rtw89_debugfs_add_r(diag_bb);
+ 	rtw89_debugfs_add_rw(monitor_opts);
+ 	rtw89_debugfs_add_rw(bfer_info);
++	rtw89_debugfs_add_r(sr_info);
+ }
+ 
+ void rtw89_debugfs_init(struct rtw89_dev *rtwdev)
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 34f3e4a..fe455d1 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -7538,6 +7538,100 @@ void rtw89_mac_bf_set_gid_table(struct rtw89_dev *rtwdev, struct ieee80211_vif *
+ 		      le32_to_cpu(p[3]));
+ }
+ 
++static u8 rtw89_mac_obss_pd_to_reg(int dbm)
++{
++	return clamp_t(int, (dbm + 110) << 2, 0, U8_MAX);
++}
++
++void rtw89_mac_set_he_obss_pd(struct rtw89_dev *rtwdev,
++			      struct rtw89_vif_link *rtwvif_link,
++			      const struct ieee80211_he_obss_pd *he_obss_pd)
++{
++	u8 mac_idx = rtwvif_link->mac_idx;
++	enum rtw89_phy_idx phy_idx = rtwvif_link->phy_idx;
++	int non_srg_max_dbm = -62;
++	int srg_min_dbm = -82;
++	int srg_max_dbm = -62;
++	bool en = he_obss_pd->enable;
++	bool srg_en = false;
++	const __le32 *p;
++	u32 reg, val;
++
++	if (rtwdev->chip->chip_gen != RTW89_CHIP_AX)
++		return;
++
++	if (rtw89_mac_check_mac_en(rtwdev, mac_idx, RTW89_CMAC_SEL))
++		return;
++
++	if (en && (he_obss_pd->sr_ctrl & IEEE80211_HE_SPR_NON_SRG_OFFSET_PRESENT))
++		non_srg_max_dbm = clamp_t(int, -82 + he_obss_pd->non_srg_max_offset,
++					  -82, -62);
++
++	if (en && (he_obss_pd->sr_ctrl & IEEE80211_HE_SPR_SRG_INFORMATION_PRESENT)) {
++		srg_en = true;
++		srg_min_dbm = clamp_t(int, -82 + he_obss_pd->min_offset, -82, -62);
++		srg_max_dbm = clamp_t(int, -82 + he_obss_pd->max_offset,
++				      srg_min_dbm, -62);
++	}
++
++	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_PREBKF_CFG_1, mac_idx);
++	rtw89_write8_mask(rtwdev, reg, B_AX_SIFS_MACTXEN_T1_MASK,
++			  en ? SIFS_MACTXEN_T1_SR : SIFS_MACTXEN_T1_NOR);
++
++	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_TCR0, mac_idx);
++	if (en && (he_obss_pd->sr_ctrl & IEEE80211_HE_SPR_HESIGA_SR_VAL15_ALLOWED))
++		rtw89_write8_set(rtwdev, reg, B_AX_TCR_SR_VAL15_ALLOW);
++	else
++		rtw89_write8_clr(rtwdev, reg, B_AX_TCR_SR_VAL15_ALLOW);
++
++	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_SR_OBSS_PD, mac_idx);
++	val = u32_encode_bits(rtw89_mac_obss_pd_to_reg(-82),
++			      B_AX_NONSRG_OBSS_PD_MIN_MASK) |
++	      u32_encode_bits(rtw89_mac_obss_pd_to_reg(non_srg_max_dbm),
++			      B_AX_NONSRG_OBSS_PD_MAX_MASK) |
++	      u32_encode_bits(rtw89_mac_obss_pd_to_reg(srg_min_dbm),
++			      B_AX_SRG_OBSS_PD_MIN_MASK) |
++	      u32_encode_bits(rtw89_mac_obss_pd_to_reg(srg_max_dbm),
++			      B_AX_SRG_OBSS_PD_MAX_MASK);
++	rtw89_write32(rtwdev, reg, val);
++
++	p = (const __le32 *)he_obss_pd->bss_color_bitmap;
++	rtw89_write32(rtwdev,
++		      rtw89_mac_reg_by_idx(rtwdev, R_AX_SR_BSSCOLOR_BITMAP, mac_idx),
++		      en ? le32_to_cpu(p[0]) : 0);
++	rtw89_write32(rtwdev,
++		      rtw89_mac_reg_by_idx(rtwdev, R_AX_SR_BSSCOLOR_BITMAP_H, mac_idx),
++		      en ? le32_to_cpu(p[1]) : 0);
++
++	p = (const __le32 *)he_obss_pd->partial_bssid_bitmap;
++	rtw89_write32(rtwdev,
++		      rtw89_mac_reg_by_idx(rtwdev, R_AX_SR_PARTIAL_BSSCOLOR_BITMAP, mac_idx),
++		      en ? le32_to_cpu(p[0]) : 0);
++	rtw89_write32(rtwdev,
++		      rtw89_mac_reg_by_idx(rtwdev, R_AX_SR_PARTIAL_BSSCOLOR_BITMAP_H, mac_idx),
++		      en ? le32_to_cpu(p[1]) : 0);
++
++	/* Reference TX power 32 dBm (21 + 11) and per-PHY MCS thresholds */
++	rtw89_mac_txpwr_write32_mask(rtwdev, phy_idx, R_AX_PWR_SR_CTRL,
++				     B_AX_PWR_SR_TXPWR_REF_MASK, 32);
++	rtw89_mac_txpwr_write32_mask(rtwdev, phy_idx, R_AX_PWR_SR_CTRL,
++				     B_AX_PWR_SR_MCS_TH_MASK, 0x7b773);
++
++	if (en)
++		rtw89_phy_write32_idx(rtwdev, R_SR_CTRL_AX, B_SR_CTRL_AX_MASK,
++				      0x1c, phy_idx);
++
++	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_RX_SR_CTRL, mac_idx);
++	val = rtw89_read8(rtwdev, reg);
++	val &= ~(B_AX_SR_EN | B_AX_SR_CTRL_PLCP_EN | B_AX_SRG_CHK_EN);
++	if (en) {
++		val |= B_AX_SR_EN | B_AX_SR_CTRL_PLCP_EN;
++		if (srg_en)
++			val |= B_AX_SRG_CHK_EN;
++	}
++	rtw89_write8(rtwdev, reg, val);
++}
++
+ struct rtw89_mac_bf_monitor_iter_data {
+ 	struct rtw89_dev *rtwdev;
+ 	struct rtw89_sta_link *down_rtwsta_link;
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.h b/drivers/net/wireless/realtek/rtw89/mac.h
+index 7eb303d..807536a 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.h
++++ b/drivers/net/wireless/realtek/rtw89/mac.h
+@@ -1540,6 +1540,9 @@ void rtw89_mac_bfer_set_fw_timer(struct rtw89_dev *rtwdev, bool en);
+ void rtw89_mac_bfer_set_period(struct rtw89_dev *rtwdev, u16 period_ms);
+ void rtw89_mac_bf_set_gid_table(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
+ 				struct ieee80211_bss_conf *conf);
++void rtw89_mac_set_he_obss_pd(struct rtw89_dev *rtwdev,
++			      struct rtw89_vif_link *rtwvif_link,
++			      const struct ieee80211_he_obss_pd *he_obss_pd);
+ void rtw89_mac_bf_monitor_calc(struct rtw89_dev *rtwdev,
+ 			       struct rtw89_sta_link *rtwsta_link,
+ 			       bool disconnect);
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 80e61b1..79d44f0 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -793,6 +793,9 @@ static void rtw89_ops_link_info_changed(struct ieee80211_hw *hw,
+ 	if (changed & BSS_CHANGED_HE_BSS_COLOR)
+ 		rtw89_phy_set_bss_color(rtwdev, rtwvif_link);
+ 
++	if (changed & BSS_CHANGED_HE_OBSS_PD)
++		rtw89_mac_set_he_obss_pd(rtwdev, rtwvif_link, &conf->he_obss_pd);
++
+ 	if (changed & BSS_CHANGED_MU_GROUPS)
+ 		rtw89_mac_bf_set_gid_table(rtwdev, vif, conf);
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 82f10ab..128781a 100644
+--- a/drivers/net/wireless/realtek/rtw89/reg.h
++++ b/drivers/net/wireless/realtek/rtw89/reg.h
+@@ -2311,6 +2311,8 @@
+ #define SIFS_MACTXEN_T1 0x47
+ #define SIFS_MACTXEN_T1_V1 0x41
+ #define SIFS_MACTXEN_T1_V2 0x40
++#define SIFS_MACTXEN_T1_SR 0x3C
++#define SIFS_MACTXEN_T1_NOR 0x3E
+ 
+ #define R_AX_CCA_CFG_0 0xC340
+ #define R_AX_CCA_CFG_0_C1 0xE340
+@@ -3436,6 +3438,8 @@
+ 
+ #define R_AX_RX_SR_CTRL 0xCE4A
+ #define R_AX_RX_SR_CTRL_C1 0xEE4A
++#define B_AX_SRG_CHK_EN BIT(2)
++#define B_AX_SR_CTRL_PLCP_EN BIT(1)
+ #define B_AX_SR_EN BIT(0)
+ 
+ #define R_AX_BSSID_SRC_CTRL 0xCE4B
+@@ -3445,6 +3449,22 @@
+ #define B_AX_BSSCOLOR_MATCH BIT(1)
+ #define B_AX_PLCP_SRC_EN BIT(0)
+ 
++#define R_AX_SR_OBSS_PD 0xCE4C
++#define R_AX_SR_OBSS_PD_C1 0xEE4C
++#define B_AX_SRG_OBSS_PD_MAX_MASK GENMASK(31, 24)
++#define B_AX_SRG_OBSS_PD_MIN_MASK GENMASK(23, 16)
++#define B_AX_NONSRG_OBSS_PD_MAX_MASK GENMASK(15, 8)
++#define B_AX_NONSRG_OBSS_PD_MIN_MASK GENMASK(7, 0)
++
++#define R_AX_SR_BSSCOLOR_BITMAP 0xCE50
++#define R_AX_SR_BSSCOLOR_BITMAP_C1 0xEE50
++#define R_AX_SR_BSSCOLOR_BITMAP_H 0xCE54
++#define R_AX_SR_BSSCOLOR_BITMAP_H_C1 0xEE54
++#define R_AX_SR_PARTIAL_BSSCOLOR_BITMAP 0xCE58
++#define R_AX_SR_PARTIAL_BSSCOLOR_BITMAP_C1 0xEE58
++#define R_AX_SR_PARTIAL_BSSCOLOR_BITMAP_H 0xCE5C
++#define R_AX_SR_PARTIAL_BSSCOLOR_BITMAP_H_C1 0xEE5C
++
+ #define R_AX_CSIRPT_OPTION 0xCE64
+ #define R_AX_CSIRPT_OPTION_C1 0xEE64
+ #define B_AX_CSIPRT_HESU_AID_EN BIT(25)
+@@ -3552,6 +3572,13 @@
+ #define R_AX_PWR_SWING_OTHER_CTRL0_C1 0xF230
+ #define B_AX_CFIR_BY_RATE_OFF_MASK GENMASK(17, 0)
+ 
++#define R_AX_PWR_SR_CTRL 0xD23C
++#define B_AX_PWR_SR_MCS_TH_MASK GENMASK(27, 8)
++#define B_AX_PWR_SR_TXPWR_REF_MASK GENMASK(6, 0)
++
++#define R_SR_CTRL_AX 0x0620
++#define B_SR_CTRL_AX_MASK GENMASK(13, 8)
++
+ #define R_AX_PWR_UL_CTRL0 0xD240
+ #define R_AX_PWR_UL_CTRL2 0xD248
+ #define B_AX_PWR_UL_CFO_MASK GENMASK(2, 0)
+-- 
+2.43.0
+

@@ -1,4 +1,6 @@
+From 280d2a0f191afe90526116711730bc295d903d7b Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8852c: drive the eFEM control pins
 
 For RFE types above 50 the RTL8852C talks to an external front-end
@@ -9,9 +11,35 @@ FEM. With the internal FEM values the eFEM's PA and LNA are not enabled
 and the link is about 20 dB weaker in both directions.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.h     |  8 +++++++
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 23 ++++++++++++++-----
+ 2 files changed, 25 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 5547888..fbf0dc2 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -8051,6 +8051,14 @@ static inline bool rtw89_is_rtl885xb(struct rtw89_dev *rtwdev)
+ 	return false;
+ }
+ 
++/* RFE types above 50 drive an external front-end module; 0xff is blank efuse */
++static inline bool rtw89_rfe_has_efem(struct rtw89_dev *rtwdev)
++{
++	u8 rfe_type = rtwdev->efuse.rfe_type;
++
++	return rfe_type > 50 && rfe_type != 0xff;
++}
++
+ static inline u32 rtw89_bytes_to_mbps(u64 bytes, enum rtw89_tfc_interval interval)
+ {
+ 	switch (interval) {
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 8082188..7788e6a 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
-@@ -1758,6 +1758,15 @@ void rtw8852c_bb_gpio_rfm(struct rtw89_d
+@@ -1758,6 +1758,15 @@ void rtw8852c_bb_gpio_rfm(struct rtw89_dev *rtwdev, enum rtw89_rf_path path,
  static void rtw8852c_bb_gpio_init(struct rtw89_dev *rtwdev)
  {
  	static const u32 cr_bases[] = {0x5800, 0x7800};
@@ -27,7 +55,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	u32 addr;
  	u8 i;
  
-@@ -1768,6 +1777,8 @@ static void rtw8852c_bb_gpio_init(struct
+@@ -1768,6 +1777,8 @@ static void rtw8852c_bb_gpio_init(struct rtw89_dev *rtwdev)
  		rtw89_phy_write32_clr(rtwdev, (addr | 0x68), B_P0_TRSW_SO_A2);
  		rtw89_phy_write32(rtwdev, (addr | 0x80), 0x77777777);
  		rtw89_phy_write32(rtwdev, (addr | 0x84), 0x77777777);
@@ -36,41 +64,26 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	}
  
  	rtw89_phy_write32(rtwdev, R_RFE_E_A2, 0xffffffff);
-@@ -1793,13 +1804,13 @@ static void rtw8852c_bb_gpio_init(struct
+@@ -1793,13 +1804,13 @@ static void rtw8852c_bb_gpio_init(struct rtw89_dev *rtwdev)
  	rtw8852c_bb_gpio_trsw(rtwdev, RF_PATH_B, 1, 1, 0, 1, 0);
  	rtw8852c_bb_gpio_trsw(rtwdev, RF_PATH_B, 1, 1, 1, 1, 0);
  
 -	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_A, PAPE_RFM, 0, 0, 0, 0x0);
 -	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_A, TRSW_RFM, 0, 0, 0, 0x4);
 -	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_A, LNAON_RFM, 0, 0, 0, 0x8);
--
--	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, PAPE_RFM, 0, 0, 0, 0x0);
--	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, TRSW_RFM, 0, 0, 0, 0x4);
--	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, LNAON_RFM, 0, 0, 0, 0x8);
 +	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_A, PAPE_RFM, 0, 0, 0, pape_val);
 +	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_A, TRSW_RFM, 0, 0, 0, trsw_val);
 +	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_A, LNAON_RFM, 0, 0, 0, lnaon_val);
-+
+ 
+-	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, PAPE_RFM, 0, 0, 0, 0x0);
+-	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, TRSW_RFM, 0, 0, 0, 0x4);
+-	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, LNAON_RFM, 0, 0, 0, 0x8);
 +	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, PAPE_RFM, 0, 0, 0, pape_val);
 +	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, TRSW_RFM, 0, 0, 0, trsw_val);
 +	rtw8852c_bb_gpio_rfm(rtwdev, RF_PATH_B, LNAON_RFM, 0, 0, 0, lnaon_val);
  }
  
  static void rtw8852c_bb_macid_ctrl_init(struct rtw89_dev *rtwdev,
---- a/drivers/net/wireless/realtek/rtw89/core.h
-+++ b/drivers/net/wireless/realtek/rtw89/core.h
-@@ -8051,6 +8051,14 @@ static inline bool rtw89_is_rtl885xb(str
- 	return false;
- }
- 
-+/* RFE types above 50 drive an external front-end module; 0xff is blank efuse */
-+static inline bool rtw89_rfe_has_efem(struct rtw89_dev *rtwdev)
-+{
-+	u8 rfe_type = rtwdev->efuse.rfe_type;
-+
-+	return rfe_type > 50 && rfe_type != 0xff;
-+}
-+
- static inline u32 rtw89_bytes_to_mbps(u64 bytes, enum rtw89_tfc_interval interval)
- {
- 	switch (interval) {
+-- 
+2.43.0
+

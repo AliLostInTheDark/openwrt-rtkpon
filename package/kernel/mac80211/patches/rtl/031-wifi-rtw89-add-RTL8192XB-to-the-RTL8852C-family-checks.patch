@@ -1,4 +1,6 @@
+From a6818649e9ef20a754641e0688e007391876c62d Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: add RTL8192XB to the RTL8852C family checks
 
 The RTL8192XB is a single-band 2.4 GHz member of the RTL8852C family.
@@ -7,17 +9,31 @@ Realtek's driver programs its MAC, PCIe and security engine with the
 core checks for the RTL8852C.
 
 The differences follow Realtek's driver and its per-cut patch table:
-- it has no band 1, so the band-1 DMA index clear stays 8852C only;
-- SIFS_MACTXEN_T1 is 0x40;
-- the scheduler prebackoff time is not tied to the TX partial mode;
-- the L1.2 vmain and Gen2 forced-IB patches apply to all cuts;
-- the PCIe EQ, 160 MHz GI/LTF and ER SU rules stay 8852C only.
+* it has no band 1, so the band-1 DMA index clear stays 8852C only;
+* SIFS_MACTXEN_T1 is 0x40;
+* the scheduler prebackoff time is not tied to the TX partial mode;
+* the L1.2 vmain and Gen2 forced-IB patches apply to all cuts;
+* the PCIe EQ, 160 MHz GI/LTF and ER SU rules stay 8852C only.
 
 The firmware is built from the 8852C 0.27 code line, so it takes the same
 feature and coex version thresholds.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/coex.c  | 32 ++++++++++--
+ drivers/net/wireless/realtek/rtw89/core.c  |  4 +-
+ drivers/net/wireless/realtek/rtw89/core.h  |  8 +++
+ drivers/net/wireless/realtek/rtw89/debug.c | 26 +++++-----
+ drivers/net/wireless/realtek/rtw89/fw.c    | 13 +++++
+ drivers/net/wireless/realtek/rtw89/mac.c   | 59 ++++++++++------------
+ drivers/net/wireless/realtek/rtw89/pci.c   | 46 +++++++++--------
+ drivers/net/wireless/realtek/rtw89/phy.c   |  6 +--
+ drivers/net/wireless/realtek/rtw89/reg.h   |  1 +
+ drivers/net/wireless/realtek/rtw89/wow.c   |  3 +-
+ 10 files changed, 121 insertions(+), 77 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/coex.c b/drivers/net/wireless/realtek/rtw89/coex.c
+index 0f7ae57..67289fc 100644
 --- a/drivers/net/wireless/realtek/rtw89/coex.c
 +++ b/drivers/net/wireless/realtek/rtw89/coex.c
 @@ -205,6 +205,30 @@ static const struct rtw89_btc_ver rtw89_btc_ver_defs[] = {
@@ -87,6 +103,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		       btc->dm.pta_owner == BTC_CTRL_BY_WL ? "WL" : "BT",
  		       gnt.gnt_wl_sw_en ? "SW" : "HW", gnt.gnt_wl,
  		       gnt.gnt_bt_sw_en ? "SW" : "HW", gnt.gnt_bt,
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 2438bc0..f8970be 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -1172,6 +1172,7 @@ rtw89_core_tx_wake(struct rtw89_dev *rtwdev,
@@ -114,6 +132,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		desc_info->bw = le32_get_bits(rxd_s->dword1, AX_RXD_BW_v1_MASK);
  	else
  		desc_info->bw = le32_get_bits(rxd_s->dword1, AX_RXD_BW_MASK);
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 7a287cd..1e251f4 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -172,6 +172,7 @@ enum rtw89_core_chip_id {
@@ -138,6 +158,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  /* RFE types above 50 drive an external front-end module; 0xff is blank efuse */
  static inline bool rtw89_rfe_has_efem(struct rtw89_dev *rtwdev)
  {
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index ca9712e..78c3bbc 100644
 --- a/drivers/net/wireless/realtek/rtw89/debug.c
 +++ b/drivers/net/wireless/realtek/rtw89/debug.c
 @@ -1076,7 +1076,7 @@ rtw89_debug_priv_mac_reg_dump_select(struct rtw89_dev *rtwdev,
@@ -264,6 +286,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  			p += scnprintf(p, end - p,
  				       "R_AX_TRXPTCL_ERROR_INDICA [%d]=0x%08x\n",
  				       band,
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index d6a594b..ff52bdc 100644
 --- a/drivers/net/wireless/realtek/rtw89/fw.c
 +++ b/drivers/net/wireless/realtek/rtw89/fw.c
 @@ -905,6 +905,19 @@ static const struct __fw_feat_cfg fw_feat_tbl[] = {
@@ -286,6 +310,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	__CFG_FW_FEAT(RTL8922A, ge, 0, 0, 0, 0, RFK_PRE_NOTIFY_V0),
  	__CFG_FW_FEAT(RTL8922A, ge, 0, 34, 11, 0, MACID_PAUSE_SLEEP),
  	__CFG_FW_FEAT(RTL8922A, ge, 0, 34, 30, 0, CRASH_TRIGGER_TYPE_0),
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 8c39551..489221f 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac.c
 @@ -342,7 +342,7 @@ void rtw89_mac_dump_dmac_err_status(struct rtw89_dev *rtwdev)
@@ -560,6 +586,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		return false;
  	else if (chip->chip_id == RTL8852A || rtw89_is_rtl885xb(rtwdev))
  		val = rtw89_read8_mask(rtwdev, R_AX_SYS_SDIO_CTRL + 3,
+diff --git a/drivers/net/wireless/realtek/rtw89/pci.c b/drivers/net/wireless/realtek/rtw89/pci.c
+index 102bae4..ba87e63 100644
 --- a/drivers/net/wireless/realtek/rtw89/pci.c
 +++ b/drivers/net/wireless/realtek/rtw89/pci.c
 @@ -2562,7 +2562,7 @@ static int rtw89_pci_deglitch_setting(struct rtw89_dev *rtwdev)
@@ -762,9 +790,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		return;
  
  	/* Hardware need write the reg twice to ensure the setting work */
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index fce90ef..efddd30 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
-@@ -6074,7 +6074,7 @@ static void rtw89_phy_pmac_stat_ofdm(struct rtw89_dev *rtwdev,
+@@ -6048,7 +6048,7 @@ static void rtw89_phy_pmac_stat_ofdm(struct rtw89_dev *rtwdev,
  	pmac->cnt_ampdu_crc_error = field_get(regs->ampdu_crc_err_mask, val);
  
  	val = rtw89_phy_read32_idx(rtwdev, regs->brk.addr, regs->brk.mask, bb->phy_idx);
@@ -773,7 +803,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	    rtw89_phy_read32_idx(rtwdev, regs->brk_option.addr,
  				 regs->brk_option.mask, bb->phy_idx) == 1) {
  		u32 tmp = pmac->ofdm_phy_txon + pmac->cck_phy_txon;
-@@ -6644,7 +6644,7 @@ static u8 rtw89_nhm_weighted_avg(struct rtw89_dev *rtwdev, struct rtw89_bb_ctx *
+@@ -6618,7 +6618,7 @@ static u8 rtw89_nhm_weighted_avg(struct rtw89_dev *rtwdev, struct rtw89_bb_ctx *
  	}
  
  	if (rtwdev->chip->chip_id == RTL8852A || rtwdev->chip->chip_id == RTL8852B ||
@@ -782,7 +812,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		if (env->nhm_th[RTW89_NHM_TH_NUM - 1] == RTW89_NHM_WA_TH) {
  			nhm_weight[RTW89_NHM_RPT_NUM - 1] =
  				env->nhm_th[RTW89_NHM_TH_NUM - 2] +
-@@ -6879,7 +6879,7 @@ static void rtw89_phy_nhm_th_update(struct rtw89_dev *rtwdev,
+@@ -6853,7 +6853,7 @@ static void rtw89_phy_nhm_th_update(struct rtw89_dev *rtwdev,
  		env->nhm_th[i] = nhm_th_11k[i] << RTW89_NHM_TH_FACTOR;
  
  	if (chip->chip_id == RTL8852A || chip->chip_id == RTL8852B ||
@@ -791,6 +821,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		env->nhm_th[RTW89_NHM_TH_NUM - 1] = RTW89_NHM_WA_TH;
  
  	for (i = 0; i < RTW89_NHM_TH_NUM; i++) {
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 086ef77..5d97609 100644
 --- a/drivers/net/wireless/realtek/rtw89/reg.h
 +++ b/drivers/net/wireless/realtek/rtw89/reg.h
 @@ -2273,6 +2273,7 @@
@@ -801,6 +833,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  #define R_AX_CCA_CFG_0 0xC340
  #define R_AX_CCA_CFG_0_C1 0xE340
+diff --git a/drivers/net/wireless/realtek/rtw89/wow.c b/drivers/net/wireless/realtek/rtw89/wow.c
+index 8dadd8d..42f92f5 100644
 --- a/drivers/net/wireless/realtek/rtw89/wow.c
 +++ b/drivers/net/wireless/realtek/rtw89/wow.c
 @@ -1264,7 +1264,6 @@ static int rtw89_wow_swap_fw(struct rtw89_dev *rtwdev, bool wow)
@@ -820,3 +854,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  		disable_intr_for_dlfw = false;
  
  	wow_sta = ieee80211_find_sta(wow_vif, wow_vif->cfg.ap_addr);
+-- 
+2.43.0
+

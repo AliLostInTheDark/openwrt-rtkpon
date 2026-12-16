@@ -1,0 +1,70 @@
+From c9125e20e1336072d74c13f8edcebf4f0343d01a Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 13 Dec 2026 22:20:00 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: give single-band PCIe HCI flow control
+ all pages
+
+rtw89 runs the 8852C in single-band (SCC) mode, but its PCIe HCI flow
+control table splits the 3228 public pages into two groups of 1614, one
+for band 1 queues that never carry traffic. So each band 0 AC can hold
+at most half the TX buffer.
+
+Use the single-band split instead: ACH 0-3 and the band 0 management
+and high queues take min 26 / max 3098 pages from group 0, which owns
+all 3228 public pages; the band 1 queues get none. These are the values
+the vendor driver programs on the same board (R_AX_ACH0_PAGE_CTRL_V1 to
+R_AX_ACH3_PAGE_CTRL_V1 = 0x0c1a001a, R_AX_PUB_PAGE_CTRL1_V1 = 0xc9c).
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852c.c | 29 ++++++++++---------
+ 1 file changed, 15 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c.c b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+index 078562d..5d5f717 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c.c
+@@ -21,25 +21,26 @@
+ #define RTW8852C_MODULE_FIRMWARE \
+ 	RTW89_GEN_MODULE_FWNAME(RTW8852C_FW_BASENAME, RTW8852C_FW_FORMAT_MAX)
+ 
++/* Single band: all public pages in group 0, band 1 queues unused */
+ static const struct rtw89_hfc_ch_cfg rtw8852c_hfc_chcfg_pcie[] = {
+-	{13, 1614, grp_0}, /* ACH 0 */
+-	{13, 1614, grp_0}, /* ACH 1 */
+-	{13, 1614, grp_0}, /* ACH 2 */
+-	{13, 1614, grp_0}, /* ACH 3 */
+-	{13, 1614, grp_1}, /* ACH 4 */
+-	{13, 1614, grp_1}, /* ACH 5 */
+-	{13, 1614, grp_1}, /* ACH 6 */
+-	{13, 1614, grp_1}, /* ACH 7 */
+-	{13, 1614, grp_0}, /* B0MGQ */
+-	{13, 1614, grp_0}, /* B0HIQ */
+-	{13, 1614, grp_1}, /* B1MGQ */
+-	{13, 1614, grp_1}, /* B1HIQ */
++	{26, 3098, grp_0}, /* ACH 0 */
++	{26, 3098, grp_0}, /* ACH 1 */
++	{26, 3098, grp_0}, /* ACH 2 */
++	{26, 3098, grp_0}, /* ACH 3 */
++	{0, 0, grp_0}, /* ACH 4 */
++	{0, 0, grp_0}, /* ACH 5 */
++	{0, 0, grp_0}, /* ACH 6 */
++	{0, 0, grp_0}, /* ACH 7 */
++	{26, 3098, grp_0}, /* B0MGQ */
++	{26, 3098, grp_0}, /* B0HIQ */
++	{0, 0, grp_0}, /* B1MGQ */
++	{0, 0, grp_0}, /* B1HIQ */
+ 	{40, 0, 0} /* FWCMDQ */
+ };
+ 
+ static const struct rtw89_hfc_pub_cfg rtw8852c_hfc_pubcfg_pcie = {
+-	1614, /* Group 0 */
+-	1614, /* Group 1 */
++	3228, /* Group 0 */
++	0, /* Group 1 */
+ 	3228, /* Public Max */
+ 	0 /* WP threshold */
+ };
+-- 
+2.43.0
+

@@ -1,0 +1,86 @@
+From 164c7d80713b87121221349a03fc086130d8921d Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 03:48:06 +0530
+Subject: [PATCH] wifi: rtw89: wire ap_isolate and TX shortcut stats to WFO
+
+Pass the mac80211 ap_isolate flag in cortina_wfo_vif_info and refresh WFO
+VIF state on BSS_CHANGED_AP_ISOLATE, and implement the tx_shortcut_account
+callback so offloaded TX traffic is reflected in nl80211 station stats.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac80211.c |  3 +++
+ drivers/net/wireless/realtek/rtw89/wfo.c      | 20 +++++++++++++++++++
+ 2 files changed, 23 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 7673679..2e4ec82 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -773,6 +773,9 @@ static void rtw89_ops_vif_cfg_changed(struct ieee80211_hw *hw,
+ 
+ 		rtw89_fw_h2c_tx_history(rtwdev, mac_id);
+ 	}
++
++	if (changed & BSS_CHANGED_AP_ISOLATE)
++		rtw89_wfo_vif_up(rtwdev, vif);
+ }
+ 
+ static void rtw89_ops_link_info_changed(struct ieee80211_hw *hw,
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index d07930c..ec2e611 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -914,8 +914,10 @@ static void rtw89_wfo_host_replay_state(void *host_ctx)
+ 
+ 		if (iftype == CORTINA_WFO_IFTYPE_UNSPEC)
+ 			continue;
++		memset(&info, 0, sizeof(info));
+ 		info.iftype = iftype;
+ 		info.mac_id = rtw89_vif_get_main_macid(rtwvif);
++		info.ap_isolate = ieee80211_vif_ap_isolate(vif);
+ 		ether_addr_copy(info.addr, vif->addr);
+ 		info.netdev = rtw89_wfo_vif_netdev(vif);
+ 		if (info.netdev)
+@@ -923,6 +925,22 @@ static void rtw89_wfo_host_replay_state(void *host_ctx)
+ 	}
+ }
+ 
++static void rtw89_wfo_host_tx_shortcut_account(void *host_ctx,
++					       const u8 *sta_addr,
++					       const u8 *bssid,
++					       u32 packets, u32 bytes)
++{
++	struct rtw89_wfo *wfo = host_ctx;
++	struct ieee80211_sta *sta;
++
++	rcu_read_lock();
++	sta = ieee80211_find_sta_by_ifaddr(wfo->rtwdev->hw, sta_addr,
++					   rtw89_wfo_bssid_arg(bssid));
++	if (sta)
++		ieee80211_tx_shortcut_account(sta, IEEE80211_AC_BE, packets, bytes);
++	rcu_read_unlock();
++}
++
+ static const struct cortina_wfo_host_ops rtw89_wfo_host_ops = {
+ 	.read16 = rtw89_wfo_host_read16,
+ 	.read32 = rtw89_wfo_host_read32,
+@@ -953,6 +971,7 @@ static const struct cortina_wfo_host_ops rtw89_wfo_host_ops = {
+ 	.replay_state = rtw89_wfo_host_replay_state,
+ 	.rx_shortcut_rate = rtw89_wfo_host_rx_shortcut_rate,
+ 	.sta_eosp = rtw89_wfo_host_sta_eosp,
++	.tx_shortcut_account = rtw89_wfo_host_tx_shortcut_account,
+ };
+ 
+ static void rtw89_wfo_apply_hw_caps(struct rtw89_dev *rtwdev,
+@@ -1918,6 +1937,7 @@ static void rtw89_wfo_fill_vif_info(struct ieee80211_vif *vif,
+ 	memset(info, 0, sizeof(*info));
+ 	info->iftype = rtw89_wfo_map_iftype(vif);
+ 	info->mac_id = rtw89_vif_get_main_macid(rtwvif);
++	info->ap_isolate = ieee80211_vif_ap_isolate(vif);
+ 	ether_addr_copy(info->addr, vif->addr);
+ 	info->netdev = rtw89_wfo_vif_netdev(vif);
+ }
+-- 
+2.43.0
+

@@ -1,4 +1,6 @@
+From 3ae5589ce008ac9ec5a01b00b57ffa5b976967bc Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8852c: lower the TX power reference with an eFEM
 
 With an external front-end module the PA adds gain, so Realtek's
@@ -9,6 +11,11 @@ the vendor driver does.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/net/wireless/realtek/rtw89/rtw8852c_common.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+index 6bd67a4..8aec2ec 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
 @@ -521,7 +521,8 @@ static u32 rtw8852cx_bb_cal_txpwr_ref(struct rtw89_dev *rtwdev,
@@ -21,3 +28,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	u16 tssi_16dbm_cw = 0x12c;
  	s16 pwr_s10_3 = 0;
  	s16 rf_pwr_cw = 0;
+-- 
+2.43.0
+

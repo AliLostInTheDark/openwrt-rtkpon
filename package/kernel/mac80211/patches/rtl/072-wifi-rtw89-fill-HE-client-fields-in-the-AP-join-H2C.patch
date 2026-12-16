@@ -1,0 +1,85 @@
+From 9a0c32129c5dc92783e794a10ca74486ca97a7ce Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 13 Dec 2026 23:45:00 +0530
+Subject: [PATCH] wifi: rtw89: fill HE client fields in the AP join H2C
+
+The join info H2C carries, per station, whether it is an HE station,
+whether it answers triggers, its DL bandwidth, its trigger frame MAC
+padding and its DL packet extension. rtw89 always sends zeros, and the
+trigger bit only follows the vif, which is never set in AP mode. So the
+AP firmware treats every client as a non-HE 20 MHz station and never
+schedules triggers or MU/RU PPDUs for it.
+
+For an HE client of our AP, set the trigger and HE bits, the client's
+bandwidth, its TF MAC padding from the HE MAC capabilities and the DL
+packet extension from its 80 MHz PPE padding, as the vendor driver does.
+For a 2SS HE160 client this gives the vendor value 0x8b0af003 instead of
+0x8b000003.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/fw.c | 34 +++++++++++++++++++++----
+ 1 file changed, 29 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index bbadd9d..caa299f 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -5120,6 +5120,9 @@ int rtw89_fw_h2c_join_info(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwv
+ 	u32 len = sizeof(*h2c);
+ 	bool format_v1 = false;
+ 	struct sk_buff *skb;
++	u8 tgr = rtwvif_link->trigger;
++	u8 dl_bw = 0, tf_pad = 0, dl_t_pe = 0;
++	bool is_he = false;
+ 	u8 main_mac_id;
+ 	bool init_ps;
+ 	int ret;
+@@ -5134,6 +5137,27 @@ int rtw89_fw_h2c_join_info(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwv
+ 		net_type = dis_conn ? RTW89_NET_TYPE_NO_LINK : net_type;
+ 	}
+ 
++	/* The AP firmware only schedules triggers and MU/RU PPDUs for
++	 * clients it knows as HE, with their DL bandwidth and paddings.
++	 */
++	if (rtwvif_link->net_type == RTW89_NET_TYPE_AP_MODE && rtwsta_link) {
++		struct ieee80211_link_sta *link_sta;
++		u8 pads[RTW89_PPE_BW_NUM];
++
++		rcu_read_lock();
++		link_sta = rtw89_sta_rcu_dereference_link(rtwsta_link, true);
++		if (link_sta->he_cap.has_he) {
++			__get_sta_he_pkt_padding(rtwdev, link_sta, pads);
++			is_he = true;
++			tgr = 1;
++			dl_bw = link_sta->bandwidth;
++			tf_pad = u8_get_bits(link_sta->he_cap.he_cap_elem.mac_cap_info[1],
++					     IEEE80211_HE_MAC_CAP1_TF_MAC_PAD_DUR_MASK);
++			dl_t_pe = pads[RTW89_CHANNEL_WIDTH_80];
++		}
++		rcu_read_unlock();
++	}
++
+ 	skb = rtw89_fw_h2c_alloc_skb_with_hdr(rtwdev, len);
+ 	if (!skb) {
+ 		rtw89_err(rtwdev, "failed to alloc skb for h2c join\n");
+@@ -5146,11 +5170,11 @@ int rtw89_fw_h2c_join_info(struct rtw89_dev *rtwdev, struct rtw89_vif_link *rtwv
+ 		  le32_encode_bits(dis_conn, RTW89_H2C_JOININFO_W0_OP) |
+ 		  le32_encode_bits(rtwvif_link->mac_idx, RTW89_H2C_JOININFO_W0_BAND) |
+ 		  le32_encode_bits(rtwvif_link->wmm, RTW89_H2C_JOININFO_W0_WMM) |
+-		  le32_encode_bits(rtwvif_link->trigger, RTW89_H2C_JOININFO_W0_TGR) |
+-		  le32_encode_bits(0, RTW89_H2C_JOININFO_W0_ISHESTA) |
+-		  le32_encode_bits(0, RTW89_H2C_JOININFO_W0_DLBW) |
+-		  le32_encode_bits(0, RTW89_H2C_JOININFO_W0_TF_MAC_PAD) |
+-		  le32_encode_bits(0, RTW89_H2C_JOININFO_W0_DL_T_PE) |
++		  le32_encode_bits(tgr, RTW89_H2C_JOININFO_W0_TGR) |
++		  le32_encode_bits(is_he, RTW89_H2C_JOININFO_W0_ISHESTA) |
++		  le32_encode_bits(dl_bw, RTW89_H2C_JOININFO_W0_DLBW) |
++		  le32_encode_bits(tf_pad, RTW89_H2C_JOININFO_W0_TF_MAC_PAD) |
++		  le32_encode_bits(dl_t_pe, RTW89_H2C_JOININFO_W0_DL_T_PE) |
+ 		  le32_encode_bits(rtwvif_link->port, RTW89_H2C_JOININFO_W0_PORT_ID) |
+ 		  le32_encode_bits(net_type, RTW89_H2C_JOININFO_W0_NET_TYPE) |
+ 		  le32_encode_bits(rtwvif_link->wifi_role,
+-- 
+2.43.0
+

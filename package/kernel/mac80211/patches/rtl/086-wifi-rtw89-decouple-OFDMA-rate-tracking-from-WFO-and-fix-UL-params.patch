@@ -1,0 +1,232 @@
+From 34a865a7bb08d1314a617c9a8e65dae2f428444c Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:54 +0530
+Subject: [PATCH] wifi: rtw89: decouple OFDMA rate tracking from WFO and fix UL
+ params
+
+Count the bytes the host sends and receives for each station link, so
+the OFDMA grouping can rate a client without an offload, and add the
+offload's count to it when there is one.
+
+The UL group took MCS 11 and a 2x HE 0.8 us GI-LTF for every client.
+Take both from the rate of each client.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c | 72 +++++++++++++++++++----
+ drivers/net/wireless/realtek/rtw89/core.h |  6 ++
+ drivers/net/wireless/realtek/rtw89/fw.c   |  9 ++-
+ 3 files changed, 72 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 2aeb7f2..d6e99d6 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -1437,6 +1437,8 @@ static int rtw89_core_tx_write_link(struct rtw89_dev *rtwdev,
+ 	tx_req.with_wait = !!wait;
+ 
+ 	rtw89_traffic_stats_accu(rtwdev, rtwvif, skb, true, true);
++	if (rtwsta_link)
++		atomic64_add(skb->len, &rtwsta_link->tx_bytes);
+ 	rtw89_wow_parse_akm(rtwdev, skb);
+ 	ret = rtw89_core_tx_update_desc_info(rtwdev, &tx_req);
+ 	if (ret)
+@@ -4028,6 +4030,18 @@ static void rtw89_core_rx_to_mac80211(struct rtw89_dev *rtwdev,
+ 
+ 	rtw89_core_hw_to_sband_rate(rx_status);
+ 	rtw89_core_rx_stats(rtwdev, phy_ppdu, desc_info, skb_ppdu);
++	if (desc_info->addr1_match &&
++	    desc_info->frame_type == RTW89_RX_TYPE_DATA &&
++	    desc_info->mac_id < RTW89_MAX_MAC_ID_NUM) {
++		struct rtw89_sta_link *rtwsta_link;
++
++		rcu_read_lock();
++		rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev,
++							       desc_info->mac_id);
++		if (rtwsta_link)
++			atomic64_add(skb_ppdu->len, &rtwsta_link->rx_bytes);
++		rcu_read_unlock();
++	}
+ 	rtw89_core_update_rx_status_by_ppdu(rtwdev, rx_status, phy_ppdu);
+ 	rtw89_core_update_radiotap(rtwdev, desc_info, skb_ppdu, rx_status, phy_ppdu);
+ 	rtw89_core_validate_rx_signal(rx_status);
+@@ -5497,6 +5511,8 @@ struct rtw89_ofdma_cand {
+ 	u8 nss;
+ 	u8 cls;
+ 	u8 rssi;
++	u8 mcs;
++	u8 gi_ltf;
+ 	u32 kbits;
+ };
+ 
+@@ -5578,8 +5594,22 @@ static u8 rtw89_ofdma_sta_class(struct rtw89_sta_link *rtwsta_link,
+ 	return cls;
+ }
+ 
++static u8 rtw89_ofdma_nl_he_gi_to_ltf(u8 he_gi)
++{
++	switch (he_gi) {
++	case NL80211_RATE_INFO_HE_GI_1_6:
++		return RTW89_GILTF_2XHE16;
++	case NL80211_RATE_INFO_HE_GI_3_2:
++		return RTW89_GILTF_LGI_4XHE32;
++	case NL80211_RATE_INFO_HE_GI_0_8:
++	default:
++		return RTW89_GILTF_SGI_4XHE08;
++	}
++}
++
+ static void rtw89_ofdma_cand_add(struct rtw89_ofdma_cands *c, u8 macid,
+-				 u8 nss, u8 cls, u8 rssi, u32 kbits)
++				 u8 nss, u8 cls, u8 rssi, u8 mcs, u8 gi_ltf,
++				 u32 kbits)
+ {
+ 	struct rtw89_ofdma_cand *cand = &c->cand[c->num++];
+ 
+@@ -5587,6 +5617,8 @@ static void rtw89_ofdma_cand_add(struct rtw89_ofdma_cands *c, u8 macid,
+ 	cand->nss = nss;
+ 	cand->cls = cls;
+ 	cand->rssi = rssi;
++	cand->mcs = mcs;
++	cand->gi_ltf = gi_ltf;
+ 	cand->kbits = kbits;
+ 	c->cls_cnt[cls]++;
+ }
+@@ -5626,6 +5658,8 @@ static int rtw89_ofdma_pick(struct rtw89_ofdma_cands *c,
+ 			grp[n].macid[k] = sel[k].macid;
+ 			grp[n].nss[k] = sel[k].nss;
+ 			grp[n].rssi[k] = sel[k].rssi;
++			grp[n].mcs[k] = sel[k].mcs;
++			grp[n].gi_ltf[k] = sel[k].gi_ltf;
+ 			set_bit(sel[k].macid, grouped);
+ 		}
+ 		c->cls_cnt[cls] -= num;
+@@ -5739,33 +5773,51 @@ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ 		    (u8)link_sta->bandwidth != chan->band_width)
+ 			continue;
+ 
++		u64 tx_bytes = atomic64_read(&rtwsta_link->tx_bytes);
++		u64 rx_bytes = atomic64_read(&rtwsta_link->rx_bytes);
++		u32 host_tx_kbits, host_rx_kbits;
++		u8 rx_mcs, rx_gi_ltf, tx_mcs;
++
+ 		bw = chan->band_width;
+ 		nss = min(link_sta->rx_nss, rtwdev->hal.tx_nss);
+ 		rssi = ewma_rssi_read(&rtwsta_link->avg_rssi) >> RSSI_FACTOR;
+ 
+-		rx_kbits = rtw89_wfo_peer_rx_kbits(rtwdev, macid);
++		host_tx_kbits = div_u64((tx_bytes - rtwsta_link->prev_tx_bytes) * 8,
++					2000);
++		host_rx_kbits = div_u64((rx_bytes - rtwsta_link->prev_rx_bytes) * 8,
++					2000);
++		rtwsta_link->prev_tx_bytes = tx_bytes;
++		rtwsta_link->prev_rx_bytes = rx_bytes;
++
++		rx_mcs = min_t(u8, rtwsta_link->rx_status.rate_idx, 11);
++		rx_gi_ltf = rtw89_ofdma_nl_he_gi_to_ltf(rtwsta_link->rx_status.he_gi);
++		tx_mcs = rtwsta_link->ra_report.txrate.mcs;
++
++		rx_kbits = rtw89_wfo_peer_rx_kbits(rtwdev, macid) + host_rx_kbits;
+ 		if (!dl_off && rtwsta_link->rx_status.encoding == RX_ENC_HE &&
+ 		    (rx_kbits >> 10) >= RTW89_OFDMA_RX_TP_THRD &&
+ 		    ul.num < RTW89_OFDMA_MAX_CAND) {
+ 			u8 cls = rtw89_ofdma_sta_class(rtwsta_link, link_sta,
+-						       rtwsta_link->rx_status.rate_idx);
++						       rx_mcs);
+ 
+-			rtw89_ofdma_cand_add(&ul, macid, nss, cls, rssi, rx_kbits);
++			rtw89_ofdma_cand_add(&ul, macid, nss, cls, rssi,
++					     rx_mcs, rx_gi_ltf, rx_kbits);
+ 			if (ul_en && ul_tick && ul_tb.num < RTW89_OFDMA_MAX_CAND)
+ 				rtw89_ofdma_cand_add(&ul_tb, macid, nss, cls,
+-						     rssi, rx_kbits);
++						     rssi, rx_mcs, rx_gi_ltf,
++						     rx_kbits);
+ 		} else if (ul_en && ul_tick &&
+ 			   rtwsta_link->rx_status.encoding == RX_ENC_HE &&
+ 			   (rx_kbits >> 10) >= RTW89_OFDMA_RX_TP_THRD &&
+ 			   ul_tb.num < RTW89_OFDMA_MAX_CAND) {
+ 			u8 cls = rtw89_ofdma_sta_class(rtwsta_link, link_sta,
+-						       rtwsta_link->rx_status.rate_idx);
++						       rx_mcs);
+ 
+ 			rtw89_ofdma_cand_add(&ul_tb, macid, nss, cls, rssi,
+-					     rx_kbits);
++					     rx_mcs, rx_gi_ltf, rx_kbits);
+ 		}
+ 
+-		tx_kbits = rtw89_wfo_peer_tx_kbits(rtwdev, macid);
++		tx_kbits = rtw89_wfo_peer_tx_kbits(rtwdev, macid) + host_tx_kbits;
+ 		if (!dl_off &&
+ 		    (rtwsta_link->ra_report.txrate.flags & RATE_INFO_FLAGS_HE_MCS) &&
+ 		    (tx_kbits >> 10) >= RTW89_OFDMA_TX_TP_THRD &&
+@@ -5773,8 +5825,8 @@ static void rtw89_core_ofdma_track(struct rtw89_dev *rtwdev)
+ 			rtw89_ofdma_cand_add(&dl, macid, nss,
+ 					     rtw89_ofdma_sta_class(rtwsta_link,
+ 								   link_sta,
+-								   rtwsta_link->ra_report.txrate.mcs),
+-					     rssi, tx_kbits);
++								   tx_mcs),
++					     rssi, tx_mcs, 0, tx_kbits);
+ 	}
+ 	rcu_read_unlock();
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index 43603ee..df3c78e 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -3645,6 +3645,10 @@ struct rtw89_sta_link {
+ 	u32 ampdu_max_time:4;
+ 	u8 ofdma_rate_lv;
+ 	u8 ofdma_rssi_lv;
++	atomic64_t tx_bytes;
++	atomic64_t rx_bytes;
++	u64 prev_tx_bytes;
++	u64 prev_rx_bytes;
+ 	bool cctl_tx_retry_limit;
+ 	u32 data_tx_cnt_lmt:6;
+ 
+@@ -6508,6 +6512,8 @@ struct rtw89_ofdma_grp {
+ 	u8 macid[RTW89_OFDMA_GRP_MAX_STA];
+ 	u8 nss[RTW89_OFDMA_GRP_MAX_STA];
+ 	u8 rssi[RTW89_OFDMA_GRP_MAX_STA];
++	u8 mcs[RTW89_OFDMA_GRP_MAX_STA];
++	u8 gi_ltf[RTW89_OFDMA_GRP_MAX_STA];
+ };
+ 
+ struct rtw89_ofdma {
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index b8c303e..bb7cb31 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -5650,13 +5650,12 @@ static int rtw89_fw_h2c_rua_ul_fix(struct rtw89_dev *rtwdev,
+ 		memset(sta->tgt_rssi, RTW89_OFDMA_UL_TGT_RSSI,
+ 		       sizeof(sta->tgt_rssi));
+ 		sta->flags = RTW89_H2C_UL_RU_FIX_STA_F_FIX_TGT_RSSI |
+-			     RTW89_H2C_UL_RU_FIX_STA_F_FIX_RATE |
+ 			     RTW89_H2C_UL_RU_FIX_STA_F_FIX_CODING |
+ 			     RTW89_H2C_UL_RU_FIX_STA_F_CODING;
+-		/* shortcut: MCS 11, the vendor takes 11/9/7 from the HE MCS map */
+ 		sta->rate = u8_encode_bits(grp->nss[i] - 1,
+ 					   RTW89_H2C_UL_RU_FIX_STA_R_SS) |
+-			    u8_encode_bits(11, RTW89_H2C_UL_RU_FIX_STA_R_MCS);
++			    u8_encode_bits(grp->mcs[i],
++					   RTW89_H2C_UL_RU_FIX_STA_R_MCS);
+ 	}
+ 
+ 	return rtw89_fw_h2c_rua_tbl(rtwdev, &h2c, sizeof(h2c),
+@@ -5677,9 +5676,9 @@ static int rtw89_fw_h2c_rua_ul_macid(struct rtw89_dev *rtwdev,
+ 		h2c.sta[i].w1 =
+ 			le32_encode_bits(1, RTW89_H2C_RUA_UL_MACID_W1_SU_INFO_EN) |
+ 			le32_encode_bits(grp->bw, RTW89_H2C_RUA_UL_MACID_W1_SU_BW) |
+-			le32_encode_bits(RTW89_GILTF_2XHE08, RTW89_H2C_RUA_UL_MACID_W1_SU_GI_LTF) |
++			le32_encode_bits(grp->gi_ltf[i], RTW89_H2C_RUA_UL_MACID_W1_SU_GI_LTF) |
+ 			le32_encode_bits(grp->nss[i] - 1, RTW89_H2C_RUA_UL_MACID_W1_SU_SS) |
+-			le32_encode_bits(11, RTW89_H2C_RUA_UL_MACID_W1_SU_MCS) |
++			le32_encode_bits(grp->mcs[i], RTW89_H2C_RUA_UL_MACID_W1_SU_MCS) |
+ 			le32_encode_bits(1, RTW89_H2C_RUA_UL_MACID_W1_SU_CODING) |
+ 			le32_encode_bits(grp->rssi[i] << 1, RTW89_H2C_RUA_UL_MACID_W1_SU_RSSI_M);
+ 	}
+-- 
+2.43.0
+

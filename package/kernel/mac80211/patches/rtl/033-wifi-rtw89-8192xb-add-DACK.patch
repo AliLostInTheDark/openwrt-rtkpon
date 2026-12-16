@@ -1,16 +1,25 @@
+From f993ab0122daf6cda4848d6874de4d39cd8145aa Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8192xb: add DACK
 
 Calibrate the DAC and the ADC DC offset at init, following the flow of
 Realtek's rtk_wifi6_ap driver for this chip. It is close to the RTL8852C
 one, with these differences:
-- the D-die RCK holds the result idle while it runs;
-- ADDCK runs with the RX clock forced to 480 MHz on CAV parts (960 MHz
+* the D-die RCK holds the result idle while it runs;
+* ADDCK runs with the RX clock forced to 480 MHz on CAV parts (960 MHz
   otherwise), with ADC settings picked by the ADC timing efuse code;
-- the DAC offset seed writes of the RTL8852C are not done.
+* the DAC offset seed writes of the RTL8852C are not done.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ .../net/wireless/realtek/rtw89/rtw8192xb.c    |   1 +
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.c    | 462 ++++++++++++++++++
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.h    |   1 +
+ 3 files changed, 464 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+index b7abed5..67bf61c 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 @@ -1045,6 +1045,7 @@ static void rtw8192xb_rfk_init(struct rtw89_dev *rtwdev)
@@ -21,6 +30,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  }
  
  static void rtw8192xb_rfk_channel(struct rtw89_dev *rtwdev,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
+index 527c779..f8c5f3b 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
 @@ -3,12 +3,54 @@
@@ -505,6 +516,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  /* The vendor driver skips DPK with an external PA and keeps the DPD off. */
  void rtw8192xb_dpk(struct rtw89_dev *rtwdev)
  {
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
+index cc9cdce..ab8d1da 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 @@ -9,6 +9,7 @@
@@ -515,3 +528,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  void rtw8192xb_dpk(struct rtw89_dev *rtwdev);
  void rtw8192xb_set_channel_rf(struct rtw89_dev *rtwdev,
  			      const struct rtw89_chan *chan,
+-- 
+2.43.0
+

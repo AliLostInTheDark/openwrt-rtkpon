@@ -1,0 +1,47 @@
+From 13a497ecb21b44fb3b81e246192dcf75462814b9 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Mon, 14 Dec 2026 13:32:25 +0530
+Subject: [PATCH] wifi: rtw89: enable BSR and OM updates in CCTL v1 for HE
+ stations
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/fw.c | 3 +++
+ drivers/net/wireless/realtek/rtw89/fw.h | 7 +++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.c b/drivers/net/wireless/realtek/rtw89/fw.c
+index fe5ba8c..b8c303e 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.c
++++ b/drivers/net/wireless/realtek/rtw89/fw.c
+@@ -3922,6 +3922,9 @@ int rtw89_fw_h2c_assoc_cmac_tbl(struct rtw89_dev *rtwdev,
+ 		SET_CMC_TBL_NOMINAL_PKT_PADDING40_V1(skb->data, pads[RTW89_CHANNEL_WIDTH_40]);
+ 		SET_CMC_TBL_NOMINAL_PKT_PADDING80_V1(skb->data, pads[RTW89_CHANNEL_WIDTH_80]);
+ 		SET_CMC_TBL_NOMINAL_PKT_PADDING160_V1(skb->data, pads[RTW89_CHANNEL_WIDTH_160]);
++		if (rtwsta_link)
++			SET_CMC_TBL_BSR_OM_UPD_EN_V1(skb->data,
++						     link_sta->he_cap.has_he);
+ 	} else if (chip->h2c_cctl_func_id == H2C_FUNC_MAC_CCTLINFO_UD) {
+ 		SET_CMC_TBL_NOMINAL_PKT_PADDING(skb->data, pads[RTW89_CHANNEL_WIDTH_20]);
+ 		SET_CMC_TBL_NOMINAL_PKT_PADDING40(skb->data, pads[RTW89_CHANNEL_WIDTH_40]);
+diff --git a/drivers/net/wireless/realtek/rtw89/fw.h b/drivers/net/wireless/realtek/rtw89/fw.h
+index ac8462e..a39dd09 100644
+--- a/drivers/net/wireless/realtek/rtw89/fw.h
++++ b/drivers/net/wireless/realtek/rtw89/fw.h
+@@ -1160,6 +1160,13 @@ static inline void SET_CMC_TBL_BSR_QUEUE_SIZE_FORMAT(void *table, u32 val)
+ 	le32p_replace_bits((__le32 *)(table) + 14, SET_CMC_TBL_MASK_BSR_QUEUE_SIZE_FORMAT,
+ 			   BIT(13));
+ }
++#define SET_CMC_TBL_MASK_BSR_OM_UPD_EN BIT(0)
++static inline void SET_CMC_TBL_BSR_OM_UPD_EN_V1(void *table, u32 val)
++{
++	le32p_replace_bits((__le32 *)(table) + 6, val, BIT(14));
++	le32p_replace_bits((__le32 *)(table) + 14, SET_CMC_TBL_MASK_BSR_OM_UPD_EN,
++			   BIT(14));
++}
+ #define SET_CMC_TBL_MASK_NTX_PATH_EN GENMASK(3, 0)
+ static inline void SET_CMC_TBL_NTX_PATH_EN(void *table, u32 val)
+ {
+-- 
+2.43.0
+

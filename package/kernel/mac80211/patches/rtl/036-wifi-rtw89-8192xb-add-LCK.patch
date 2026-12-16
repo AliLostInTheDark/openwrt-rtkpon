@@ -1,4 +1,6 @@
+From 9173226285f8b0f1df819fab0c1c293e8ea1c787 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 5 Dec 2026 20:02:21 +0530
 Subject: [PATCH] wifi: rtw89: 8192xb: add LCK
 
 Keep the thermal value at init and redo the LO calibration from the RF
@@ -8,6 +10,17 @@ in RX mode, retriggers path A and waits for the LPF to go idle.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ .../net/wireless/realtek/rtw89/rtw8192xb.c    |   8 +-
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.c    |  73 ++++
+ .../wireless/realtek/rtw89/rtw8192xb_rfk.h    |   2 +
+ .../realtek/rtw89/rtw8192xb_rfk_table.c       | 379 ++++++++++++++++++
+ .../realtek/rtw89/rtw8192xb_rfk_table.h       |  38 ++
+ 5 files changed, 499 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.c
+ create mode 100644 drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.h
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
+index 8b82e72..cf1fcd5 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb.c
 @@ -1043,6 +1043,7 @@ static void rtw8192xb_rfk_init(struct rtw89_dev *rtwdev)
@@ -39,9 +52,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	.power_trim		= rtw8852cx_power_trim,
  	.set_txpwr		= rtw8852cx_set_txpwr,
  	.set_txpwr_ctrl		= rtw8852cx_set_txpwr_ctrl,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
+index 0603319..80d44fe 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.c
-@@ -1175,6 +1175,79 @@ void rtw8192xb_iqk(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx,
+@@ -1176,6 +1176,79 @@ void rtw8192xb_iqk(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy_idx,
  	rtw89_btc_ntfy_wl_rfk(rtwdev, phy_map, BTC_WRFKT_IQK, BTC_WRFK_STOP);
  }
  
@@ -121,6 +136,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  /* The vendor driver skips DPK with an external PA and keeps the DPD off. */
  void rtw8192xb_dpk(struct rtw89_dev *rtwdev)
  {
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
+index 1770966..a15d7b1 100644
 --- a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk.h
 @@ -13,6 +13,8 @@ void rtw8192xb_dack(struct rtw89_dev *rtwdev, enum rtw89_chanctx_idx chanctx_idx
@@ -132,6 +149,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  void rtw8192xb_dpk(struct rtw89_dev *rtwdev);
  void rtw8192xb_set_channel_rf(struct rtw89_dev *rtwdev,
  			      const struct rtw89_chan *chan,
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.c b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.c
+new file mode 100644
+index 0000000..13b44e3
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.c
 @@ -0,0 +1,379 @@
@@ -514,6 +534,9 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +};
 +
 +RTW89_DECLARE_RFK_TBL(rtw8192xb_tssi_disable_defs_b);
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.h b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.h
+new file mode 100644
+index 0000000..91ee3e0
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/rtw8192xb_rfk_table.h
 @@ -0,0 +1,38 @@
@@ -555,3 +578,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +extern const struct rtw89_rfk_tbl rtw8192xb_tssi_disable_defs_b_tbl;
 +
 +#endif
+-- 
+2.43.0
+

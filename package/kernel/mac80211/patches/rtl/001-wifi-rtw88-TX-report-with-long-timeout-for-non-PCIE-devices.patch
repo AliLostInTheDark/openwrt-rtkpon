@@ -1,4 +1,4 @@
-From bbd4f8e9217162a79cd0b016b646b3afcbbf7629 Mon Sep 17 00:00:00 2001
+From 1818b9452f97a3cbb60c6f1cf9b8308a12a445ce Mon Sep 17 00:00:00 2001
 From: Ping-Ke Shih <pkshih@realtek.com>
 Date: Thu, 24 Sep 2026 08:46:37 +0800
 Subject: [PATCH] wifi: rtw88: TX report with long timeout for non-PCIE devices
@@ -17,9 +17,11 @@ Link: https://lore.kernel.org/linux-wireless/20260924004637.9958-1-pkshih@realte
  drivers/net/wireless/realtek/rtw88/tx.h | 3 ++-
  2 files changed, 7 insertions(+), 5 deletions(-)
 
+diff --git a/drivers/net/wireless/realtek/rtw88/tx.c b/drivers/net/wireless/realtek/rtw88/tx.c
+index 9d747a0..b69d2e4 100644
 --- a/drivers/net/wireless/realtek/rtw88/tx.c
 +++ b/drivers/net/wireless/realtek/rtw88/tx.c
-@@ -196,7 +196,7 @@ void rtw_tx_report_purge_timer(struct ti
+@@ -196,7 +196,7 @@ void rtw_tx_report_purge_timer(struct timer_list *t)
  void rtw_tx_report_enqueue(struct rtw_dev *rtwdev, struct sk_buff *skb, u8 sn)
  {
  	struct rtw_tx_report *tx_report = &rtwdev->tx_report;
@@ -28,7 +30,7 @@ Link: https://lore.kernel.org/linux-wireless/20260924004637.9958-1-pkshih@realte
  	unsigned long flags;
  	u8 *drv_data;
  
-@@ -208,9 +208,10 @@ void rtw_tx_report_enqueue(struct rtw_de
+@@ -208,9 +208,10 @@ void rtw_tx_report_enqueue(struct rtw_dev *rtwdev, struct sk_buff *skb, u8 sn)
  	__skb_queue_tail(&tx_report->queue, skb);
  	spin_unlock_irqrestore(&tx_report->q_lock, flags);
  
@@ -42,6 +44,8 @@ Link: https://lore.kernel.org/linux-wireless/20260924004637.9958-1-pkshih@realte
  
  	mod_timer(&tx_report->purge_timer, jiffies + timeout);
  }
+diff --git a/drivers/net/wireless/realtek/rtw88/tx.h b/drivers/net/wireless/realtek/rtw88/tx.h
+index d34cdec..168f48e 100644
 --- a/drivers/net/wireless/realtek/rtw88/tx.h
 +++ b/drivers/net/wireless/realtek/rtw88/tx.h
 @@ -7,7 +7,8 @@
@@ -54,3 +58,6 @@ Link: https://lore.kernel.org/linux-wireless/20260924004637.9958-1-pkshih@realte
  
  struct rtw_tx_desc {
  	__le32 w0;
+-- 
+2.43.0
+

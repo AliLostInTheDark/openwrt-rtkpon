@@ -1,4 +1,4 @@
-From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From e6cbd8d0ca9d5ed82b2f69bb20f8fa68170efbd0 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Fri, 11 Dec 2026 18:32:06 +0530
 Subject: [PATCH] wifi: rtw89: 8852c: zero TSSI offsets when efuse is blank

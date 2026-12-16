@@ -1,4 +1,4 @@
-From 83de3a16c7b37064a59305040ba9b0f93b832794 Mon Sep 17 00:00:00 2001
+From b8223ae76dce350070c180c4bedf94db51d5b4ff Mon Sep 17 00:00:00 2001
 From: Devin Wittmayer <lucid_duck@justthetip.ca>
 Date: Wed, 7 Oct 2026 14:09:58 -0700
 Subject: [PATCH] wifi: rtw89: usb: shorten the RX aggregation hold on
@@ -36,9 +36,14 @@ Acked-by: Ping-Ke Shih <pkshih@realtek.com>
 Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
 Link: https://patch.msgid.link/20261007210958.56528-1-lucid_duck@justthetip.ca
 ---
+ drivers/net/wireless/realtek/rtw89/usb.c | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/usb.c b/drivers/net/wireless/realtek/rtw89/usb.c
+index dbad42c..8dc2c93 100644
 --- a/drivers/net/wireless/realtek/rtw89/usb.c
 +++ b/drivers/net/wireless/realtek/rtw89/usb.c
-@@ -819,10 +819,15 @@ static void rtw89_usb_rx_agg_cfg_v2(stru
+@@ -819,10 +819,15 @@ static void rtw89_usb_rx_agg_cfg_v2(struct rtw89_dev *rtwdev)
  
  static void rtw89_usb_rx_agg_cfg_v3(struct rtw89_dev *rtwdev)
  {
@@ -58,3 +63,6 @@ Link: https://patch.msgid.link/20261007210958.56528-1-lucid_duck@justthetip.ca
  
  	rtw89_write32(rtwdev, R_BE_RXAGG_0_V1, rxagg_0);
  	rtw89_write32(rtwdev, R_BE_RXAGG_1_V1, 0x1F);
+-- 
+2.43.0
+
