@@ -169,12 +169,16 @@ enum cortina_ni_win {
  * byte[0] = CA_NI_DSA_TAG_MAGIC | (dp->index & PORT_MASK): the magic high
  * nibble lets the conduit tell a tagged frame from one the conduit itself
  * originates, which is dropped instead of mis-stripped.
+ * byte[1] = skb->priority & TC_PRIO_MAX, mapped to the egress VOQ (cos) by
+ * the ETS priomap of the port.
  * Must stay identical to the copy in net/dsa/tag_cortina.c, which cannot
  * include this header.
  */
 #define CA_NI_DSA_TAG_LEN		2
 #define CA_NI_DSA_TAG_PORT_OFF		0	/* byte[0] = MAGIC | dp->index  */
 #define CA_NI_DSA_TAG_PORT_MASK		0x0f
+#define CA_NI_DSA_TAG_PRIO_OFF		1	/* byte[1] = skb->priority (TX) / flags (RX) */
+#define  CA_NI_DSA_TAG_RX_OFFLOAD_FWD	BIT(0)	/* RX: HW already replicated MDB group */
 #define CA_NI_DSA_TAG_MAGIC		0xd0	/* high nibble marks a tagged frame */
 #define CA_NI_DSA_TAG_MAGIC_MASK	0xf0
 
@@ -452,7 +456,6 @@ enum cortina_ni_win {
  * eqp0.buffer_size < eqp1.buffer_size, so pool 0 is small and pool 1 large;
  * real CPU frames (> ~56 bytes with the 0x40 header) land in pool 1.
  * buffer_size[2:0]: 128B = 1, 256 = 2, 512 = 3, 1024 = 4, 2048 = 5, 4096 = 6
- * (vendor aal_l3qm_get_buffer_size_index).
  * 0x0000ff05 = cpu_eq=0, refill_en=0, refill_ths=0xff, 2048 bytes.
  */
 /* pool 0: 2048B (idx5) */
@@ -648,8 +651,8 @@ enum cortina_ni_win {
 /*
  * per-port CPU-tag trap (NI_HV_PT_PORT_STATIC_CFG.cpu_tag_*): with rx_en set
  * on a port, NI-RX adds a CPU tag (source port id) and traps the frame to
- * the CPU.  The vendor driver only enables this on NI port 4 (external
- * switch uplink).
+ * the CPU.  Only NI port 4 (external
+ * switch uplink) uses this.
  */
 #define  CA_NI_PORT_STATIC_CPU_TAG_RX_EN	BIT(16)
 #define  CA_NI_PORT_STATIC_CPU_TAG_TX_EN	BIT(17)
@@ -721,12 +724,21 @@ enum cortina_ni_win {
 /*
  * per-port VOQ-enable regs: port 0..13 -> 0x2304 + port * 12; there is no
  * port 14, and port 15 maps to 0x23ac = instance 14, so i = 0..14 covers
- * every port.  The vendor init also sets field [23:16] to 6 on instances
- * 8/10/13; not done here.
+ * every port.  Field [23:16] is left at its reset value on all
+ * instances.
  */
 #define CA_NI_L2TM_ES_SCH_CFG(i)	(0x2304 + (i) * 12)  /* i = 0..14 */
 #define  CA_NI_L2TM_ES_VOQ_EN_ALL	GENMASK(7, 0)	/* voq0..7 enable */
 #define CA_NI_L2TM_ES_SCH_INSTANCES	15
+/*
+ * DWRR weight of VOQ v of port i, 8 bits each, four VOQs per register.
+ * Weight 0 = strict priority, higher VOQ first. Strict VOQs must
+ * sit above all weighted ones.
+ */
+#define CA_NI_L2TM_ES_WEIGHT(i, v)	(0x2308 + (i) * 12 + ((v) / 4) * 4)
+#define  CA_NI_L2TM_ES_WEIGHT_SHIFT(v)	(((v) % 4) * 8)
+#define  CA_NI_L2TM_ES_WEIGHT_MAX	0xff
+#define CA_NI_L2TM_VOQS			8
 /*
  * ES egress-port indices: port 8 = L3QM, the deep-queue -> QM/CPU drain that
  * CPU RX needs.
@@ -882,10 +894,74 @@ enum cortina_ni_win {
 #define  CA_NI_TE_GLB_DEEPQ_VOQ_RDY		GENMASK(15, 8)	/* glb_deepq_voq_rdy_en  */
 #define  CA_NI_TE_GLB_DEEPQ_PORT_RDY		GENMASK(23, 16)	/* glb_deepq_port_rdy_en */
 #define  CA_NI_TE_GLB_SHP_EN			BIT(1)		/* shp_en, off at reset */
+#define  CA_NI_TE_GLB_WRED_EN			BIT(3)		/* wred_en, off at reset */
 
 /*
- * Port token-bucket shapers (TBC memories, vendor
- * aal_l{2,3}_te_shaper_port_tbc_set()). Indirect: DATA0, DATA1, then ACCESS
+ * L2 TE port policers.
+ * Byte-mode srTCM (type 1) or trTCM (type 2), color-blind, 20-byte IPG.
+ */
+#define CA_NI_L2TE_POL_PORT_CTRL(p)		(0x255c + (p) * 4)
+#define  CA_NI_POL_CTRL_TYPE			GENMASK(2, 0)
+#define   CA_NI_POL_TYPE_OFF			0
+#define   CA_NI_POL_TYPE_SRTCM			1
+#define   CA_NI_POL_TYPE_TRTCM			2
+#define  CA_NI_POL_CTRL_COLOR_BLIND		BIT(3)
+#define  CA_NI_POL_CTRL_IPG			GENMASK(10, 6)
+#define   CA_NI_POL_CTRL_IPG_DFT		20
+#define CA_NI_L2TE_POL_PORT_PROF_ACCESS		0x259c	/* 16 ports */
+#define CA_NI_L2TE_POL_PORT_PROF_DATA2		0x25a0
+#define CA_NI_L2TE_POL_PORT_PROF_DATA1		0x25a4
+#define CA_NI_L2TE_POL_PORT_PROF_DATA0		0x25a8
+#define  CA_NI_POL_D0_CIR_K			GENMASK(9, 0)
+#define  CA_NI_POL_D0_CIR_M			GENMASK(25, 10)
+#define  CA_NI_POL_D0_CBS_LO			GENMASK(31, 26)
+#define  CA_NI_POL_D1_CBS_HI			GENMASK(5, 0)
+#define  CA_NI_POL_D1_PIR_K			GENMASK(15, 6)
+#define  CA_NI_POL_D1_PIR_M			GENMASK(31, 16)
+#define  CA_NI_POL_D2_PBS			GENMASK(11, 0)
+
+/*
+ * L2 TE and L3 TE WRED.
+ * 32 profiles (0 = no-drop default), each holding 16 x 6-bit drop
+ * probabilities (0..63) for unmarked (DATA0..2) and marked (DATA3..5) traffic
+ * plus a 4-bit buffer-scale index in DATA6. Profile select assigns 8 x 5-bit
+ * profile IDs (one per VOQ) to each port.
+ */
+#define CA_NI_L2TE_WRED_CTRL			0x2800
+#define CA_NI_L2TE_WRED_PROF_ACCESS		0x280c
+#define CA_NI_L2TE_WRED_PROF_DATA7		0x2810
+#define CA_NI_L2TE_WRED_PROF_DATA6		0x2814
+#define CA_NI_L2TE_WRED_PROF_DATA5		0x2818
+#define CA_NI_L2TE_WRED_PROF_DATA4		0x281c
+#define CA_NI_L2TE_WRED_PROF_DATA3		0x2820
+#define CA_NI_L2TE_WRED_PROF_DATA2		0x2824
+#define CA_NI_L2TE_WRED_PROF_DATA1		0x2828
+#define CA_NI_L2TE_WRED_PROF_DATA0		0x282c
+#define CA_NI_L2TE_WRED_SEL_ACCESS		0x2830
+#define CA_NI_L2TE_WRED_SEL_DATA1		0x2834
+#define CA_NI_L2TE_WRED_SEL_DATA0		0x2838
+#define CA_NI_TE_WRED_CTRL			0x9380
+#define CA_NI_TE_WRED_PROF_ACCESS		0x938c
+#define CA_NI_TE_WRED_PROF_DATA7		0x9390
+#define CA_NI_TE_WRED_PROF_DATA6		0x9394
+#define CA_NI_TE_WRED_PROF_DATA5		0x9398
+#define CA_NI_TE_WRED_PROF_DATA4		0x939c
+#define CA_NI_TE_WRED_PROF_DATA3		0x93a0
+#define CA_NI_TE_WRED_PROF_DATA2		0x93a4
+#define CA_NI_TE_WRED_PROF_DATA1		0x93a8
+#define CA_NI_TE_WRED_PROF_DATA0		0x93ac
+#define CA_NI_TE_WRED_SEL_ACCESS		0x93b0
+#define CA_NI_TE_WRED_SEL_DATA1			0x93b4
+#define CA_NI_TE_WRED_SEL_DATA0			0x93b8
+#define  CA_NI_WRED_CTRL_AFGS_WEIGHT		GENMASK(7, 4)
+#define  CA_NI_WRED_D6_UNMARK_IDX		GENMASK(3, 0)
+#define  CA_NI_WRED_D6_MARK_IDX			GENMASK(7, 4)
+#define  CA_NI_WRED_PROFILES			32
+#define  CA_NI_WRED_POINTS			16
+#define  CA_NI_WRED_DP_MAX			63
+
+/*
+ * Port token-bucket shapers (TBC memories). Indirect: DATA0, DATA1, then ACCESS
  * = access | rbw | port; a read sets access only and waits for it to clear.
  * Board-mapped: L2 TE port n shapes everything leaving NI port n (switched,
  * PPE-routed and CPU TX); L3 TE port 16 + T-CONT shapes the GPON upstream.
@@ -939,6 +1015,12 @@ enum cortina_ni_win {
 						 */
 #define  CA_DMA_LSO_CTRL_LSPID_KEEP	BIT(4)
 #define  CA_DMA_LSO_CTRL_PAD_EN		BIT(5)
+#define  CA_DMA_LSO_CTRL_TX_EN		BIT(0)
+#define  CA_DMA_LSO_CTRL_RESET		BIT(8)
+/* engine state, dumped when a TX timeout resets the engine */
+#define CA_DMA_LSO_DEBUG0		0x050
+#define CA_DMA_LSO_DEBUG1		0x054
+#define CA_DMA_LSO_DEBUG2		0x058
 /*
  * 0x2d is written first (with readback), then lspid_keep is set and
  * lso_padding_en cleared, for a final value of 0x1d.  Without lspid_keep
@@ -1036,7 +1118,7 @@ enum cortina_ni_win {
 #define  CA_DMA_AFT_MAP_LSPID		GENMASK(10, 7)	/* lspid - CPU0 */
 #define  CA_DMA_AFT_MAP_VLD		BIT(11)
 #define CA_DMA_AFT_MAP_COUNT		64
-#define CA_DMA_AFT_MAP_DYN_FIRST	2	/* 0-1 are vendor-reserved */
+#define CA_DMA_AFT_MAP_DYN_FIRST	2	/* 0-1 are reserved */
 
 /*
  * the 4 TPID slots the edit selects between, 2 per register, low half
@@ -1056,17 +1138,17 @@ enum cortina_ni_win {
 #define  CA_DMA_AFT_ACCESS_WRITE	BIT(30)
 #define  CA_DMA_AFT_ACCESS_GO		BIT(31)	/* poll until it self-clears */
 /*
- * L2FIB entry fields.  The names describe what the field does; the vendor
- * name is given alongside each one.
+ * L2FIB entry fields.  The names describe what the field does; the
+ * hardware field name is given alongside each one.
  */
 /* DATA2 */
 /*
- * vendor: vlan_vld.  Selects the mode, not validity: 0 = VLAN stacking
+ * hw name: vlan_vld.  Selects the mode, not validity: 0 = VLAN stacking
  * operation mode, 1 = VLAN set mode.
  */
 #define  CA_DMA_AFT_D2_VLAN_SET_MODE	BIT(8)
 /*
- * vendor: vlan_cnt.  Meaning depends on CA_DMA_AFT_D2_VLAN_SET_MODE:
+ * hw name: vlan_cnt.  Meaning depends on CA_DMA_AFT_D2_VLAN_SET_MODE:
  *   set mode (1)      -> the number of tags the frame carries after the
  *                        edit, so 1 = push one tag, 0 = strip to untagged
  *   stacking mode (0) -> TOP_VLAN_CMD[1:0], an opcode
@@ -1076,7 +1158,7 @@ enum cortina_ni_win {
 #define  CA_DMA_AFT_D2_TOP_VLAN_CMD	GENMASK(7, 6)	/* same bits, stacking */
 #define  CA_DMA_AFT_D2_UNK_18_17	GENMASK(5, 4)	/* not yet identified */
 /*
- * vendor: top_tpid_enc.  A 1-based index into the 4-entry TPID slot table:
+ * hw name: top_tpid_enc.  A 1-based index into the 4-entry TPID slot table:
  * 0 means "no tag / any other value" and n selects slot n - 1, so 0x8100 in
  * slot 0 is encoded as 1.  3 bits, slots 0..3 use 1..4.
  */
@@ -1097,7 +1179,7 @@ enum cortina_ni_win {
 #define  CA_DMA_AFT_D0_PPPOE_CMD	GENMASK(17, 16)
 #define  CA_DMA_AFT_D0_INNER_VID_LO	GENMASK(31, 26)	/* inner_vid[5:0] */
 /*
- * vendor: top_tpid_sel.  Where the pushed tag's TPID comes from:
+ * hw name: top_tpid_sel.  Where the pushed tag's TPID comes from:
  *   0 = no-op, 1 = top_tpid_enc, 2 = inner_tpid_enc, 3 = fib.top_tpid_enc
  * Split field: bit 0 in DATA1[31], bit 1 in DATA2[0].  inner_vid is split
  * too, the other way round (high half in DATA1[5:0], low half in
@@ -1139,8 +1221,8 @@ enum cortina_ni_win {
 
 #define CA_DMA_AFT_FIB_COUNT		64
 /*
- * The vendor allocator uses [0x10, 0x40) for runtime entries and
- * [0x00, 0x10) for the init-time pool.
+ * Entries [0x10, 0x40) are used at runtime and
+ * [0x00, 0x10) form the init-time pool.
  */
 #define CA_DMA_AFT_FIB_DYN_FIRST	0x10
 
@@ -1252,6 +1334,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define  CA_DMA_AFT_PAD_EN		BIT(0)
 #define  CA_DMA_AFT_PAD_SIZE		GENMASK(17, 4)
 #define  CA_DMA_AFT_PAD_SIZE_VAL	0x40
+#define  CA_DMA_AFT_CTRL_RESET		BIT(31)
 
 /*
  * --- AXI-reorder window (idx 10): the TX DMA init writes 0xf to five
@@ -1306,7 +1389,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 
 #define CA_NI_TX_RING_SIZE		1024	/* descriptors per queue */
 #define CA_NI_TX_RING_DEPTH		10	/* log2(1024), HW encoding */
-#define CA_NI_TX_NUM_VPS		4	/* rings on VP 2..5 (vendor: one per CPU) */
+#define CA_NI_TX_NUM_VPS		4	/* rings on VP 2..5 (one per CPU) */
 #define CA_NI_TX_VP_BASE		2
 /*
  * Each netdev owns exactly one fixed ring: txq[0] (VP2) = PON upstream (OMCI
@@ -1338,6 +1421,17 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_TX_DESC1_HDR_LEN		GENMASK(23, 8)	/* buf_len, header mode */
 #define CA_NI_TX_DESC1_SOF		BIT(30)		/* sop_eop = 10 */
 #define CA_NI_TX_DESC1_EOF		BIT(29)		/* sop_eop = 01 */
+
+/* DMA-LSO lso_para0 fields for checksum and TSO segmentation */
+#define CA_NI_LSO_PARA0_SEG_SIZE	GENMASK(13, 0)
+#define CA_NI_LSO_PARA0_UNKNOWN_TAG_EN	BIT(24)
+#define CA_NI_LSO_PARA0_SEGMENT_EN	BIT(25)
+#define CA_NI_LSO_PARA0_IPV4_EN		BIT(26)
+#define CA_NI_LSO_PARA0_IPV6_EN		BIT(27)
+#define CA_NI_LSO_PARA0_TCP_EN		BIT(28)
+#define CA_NI_LSO_PARA0_UDP_EN		BIT(29)
+#define CA_NI_LSO_PARA0_BYPASS_EN	BIT(30)
+#define CA_NI_LSO_PARA0_LENFIX_EN	BIT(31)
 
 /*
  * --- upstream PON control-frame (OMCI) injection ---
@@ -1445,8 +1539,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define  CA_NI_QM_EPP_PROFILE_SEL	GENMASK(2, 0)
 #define CA_NI_RX_PROFILE_ID		4	/* CPU EPP profile */
 /*
- * Profile SIZE field: in 64-bit EPP mode the vendor uses 256 4-byte units
- * per VoQ (1024 bytes) and size = 256 / 4 = 0x40.  The driver counts the same
+ * Profile SIZE field: in 64-bit EPP mode a VoQ is 256 4-byte units
+ * (1024 bytes) and size = 256 / 4 = 0x40.  The driver counts the same
  * ring as 128 x 8-byte descriptors, so the field is derived from bytes:
  *     size = bytes_per_voq / 16
  */
@@ -1477,8 +1571,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 
 /*
  * QM interrupt sources (W1C) and their enables.  They drive network-engine
- * interrupt line 4, which shares GIC SPI 1 with the PON MAC.  Stock writes the
- * enable as 0 or 0x100 only; the reset value enables many sources, and one
+ * interrupt line 4, which shares GIC SPI 1 with the PON MAC.  Only 0 or 0x100 is written to the
+ * enable; the reset value enables many sources, and one
  * that latches holds the shared line up with no handler to clear it.
  */
 #define CA_NI_QM_INT_SRC		0x611c
@@ -1729,7 +1823,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  * allocation.  Dest ports 8/9 (the deep-queue CPU egress) select EQ
  * profile 0, whose pool is EQ0; without it a deep-queued CPU-bound frame
  * (such as the GPON downstream punt) has no buffer and is not admitted.
- * eqp1 is left empty (0xF): the vendor's second pool is a large DDR region at
+ * eqp1 is left empty (0xF): the second pool would be a large DDR region at
  * 0x09000000 that would overlap the CPU pools and the CPU-EPP ring.
  */
 #define CA_NI_RX_EQ0_ID			0
@@ -1835,7 +1929,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_QM_CFG4_EQ(e)	(0x61f8 + (e) * 0x14)	/* QM_QM_CFG4_EQ0 */
 #define CA_NI_QM_EQ_COUNT		16
 /*
- * buffer-size index (vendor aal_l3qm_get_buffer_size_index):
+ * buffer-size index:
  * 0x80=1 0x100=2 0x200=3 0x400=4 0x800=5 0x1000=6
  */
 /*
@@ -1939,7 +2033,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  * (0x2000); the mapping and poison fill cover both ports.  A hash-engine
  * punt can land on CPU port 1, so it has its own rings at +0x4000.
  */
-#define CA_NI_RX_PORTS			2	/* CPU ports 0 and 1 are drained */
+#define CA_NI_RX_PORTS			4	/* CPU ports 0..3 are drained */
 #define CA_NI_RX_RING_COUNT		(CA_NI_RX_PORTS * CA_NI_RX_VOQ_COUNT)
 #define CA_NI_RX_PORT_STRIDE		0x4000u	/* low + high rings of one port */
 #define CA_NI_RX_RING_TOTAL_BYTES	(CA_NI_RX_PORTS * CA_NI_RX_PORT_STRIDE)
@@ -2294,6 +2388,10 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_L2FE_PE_DROP_STTS_COUNT	32
 #define CA_NI_L2FE_ILPB_D0_INIT		0xc1000000u
 #define  CA_NI_L2FE_ILPB_STP_MODE	GENMASK(1, 0)	/* in DATA2; 0=DROP 3=fwd+learn */
+#define  CA_NI_L2FE_ILPB_D3_DFLT_VID	GENMASK(14, 3)	/* default_vlanid */
+#define  CA_NI_L2FE_ILPB_D2_DROP_UNTAG	BIT(20)		/* drop_untagged_packet */
+#define  CA_NI_L2FE_ILPB_D2_DFLT_UNTAG	BIT(29)		/* 0=NOP, 1=PUSH PVID */
+#define  CA_NI_L2FE_ILPB_D0_ING_FLTR	BIT(3)		/* ing_fltr_ena */
 
 /*
  * ELPB DATA0: bit0 egr_vlan_aware, bit1 egr_port_stp forward (0 = blocked),
@@ -2301,6 +2399,7 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  */
 #define CA_NI_L2FE_ELPB_D0_LAN		0x00000003u
 #define CA_NI_L2FE_ELPB_D0_WAN		0x0000000bu
+#define  CA_NI_L2FE_ELPB_D0_EGR_VE_EN	BIT(2)		/* egr_ve_srch_en */
 
 /* L2FE direct config registers (reset values in the comments) */
 #define CA_NI_L2FE_GLB_CTRL		0x1004	/* dft 0x14 */
@@ -2323,6 +2422,25 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_L2FE_PLE_UNKWN_VLAN_DFT1	0x150c	/* dft 0x0 */
 #define  CA_NI_L2FE_UNKWN_VLAN_DFT1_STOCK 0x00000001u
 /*
+ * L2FE VLAN Engine (VE): 128 FIB entries (0..126 used; 127 reserved as
+ * the default) and a 4096-entry LAN VID -> FIB index table.  Both use
+ * the standard indirect protocol (DATA, then ACCESS = GO | WR | addr).
+ * Membership and untag bitmaps are indexed by ca_ni_vlan_chkid_map:
+ * LAN ports 0..4 -> bits 0..4, CPU_0 -> bit 8, CPU_1 -> bit 9,
+ * L3_WAN/L3_LAN -> bit 15.
+ */
+#define CA_NI_L2FE_VE_VL_FIB_ACCESS	0x1a0c		/* addr[6:0] */
+#define CA_NI_L2FE_VE_VL_FIB_DATA1	0x1a10		/* vl_group_id[9:0] */
+#define CA_NI_L2FE_VE_VL_FIB_DATA0	0x1a14
+#define  CA_NI_L2FE_VE_VL_FIB_UNTAG_BM	GENMASK(15, 0)
+#define  CA_NI_L2FE_VE_VL_FIB_MEM_BM	GENMASK(31, 16)
+#define CA_NI_L2FE_VE_LAN_VL_IDX_ACCESS	0x1a20		/* addr[11:0] = vid */
+#define CA_NI_L2FE_VE_LAN_VL_IDX_DATA	0x1a24
+#define  CA_NI_L2FE_VE_LAN_VL_IDX_VLD	BIT(0)
+#define  CA_NI_L2FE_VE_LAN_VL_IDX_FIB	GENMASK(7, 1)
+#define CA_NI_L2FE_VLAN_FIB_MAX		127		/* 0..126; 127 = default */
+#define CA_NI_L2FE_VLAN_CPU_MEM_BM	(BIT(8) | BIT(9) | BIT(15))
+/*
  * L2 FDB (MAC table): a hash table, the HW computes the bucket on APPEND.
  * A static entry {our MAC -> DeepQ_0} makes an own-MAC frame a known unicast
  * forwarded to DeepQ_0 -> PDPID = QM -> RMU -> CPU, bypassing the DLF flood
@@ -2344,8 +2462,10 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_L2FE_FDB_DATA2		0x1ca8
 #define CA_NI_L2FE_FDB_DATA1		0x1cac
 #define CA_NI_L2FE_FDB_DATA0		0x1cb0
+#define  CA_NI_L2FE_FDB_MCGID		GENMASK(9, 0)	/* when MC_FLAG = 1 */
 #define  CA_NI_L2FE_FDB_LPID		GENMASK(5, 0)	/* action: forward-to ldpid */
 #define  CA_NI_L2FE_FDB_VALID		BIT(9)
+#define  CA_NI_L2FE_FDB_MC_FLAG		BIT(10)		/* 1 = multicast (uses MCGID) */
 #define  CA_NI_L2FE_FDB_STATIC		BIT(19)		/* no-age */
 #define  CA_NI_L2FE_FDB_DA_PERMIT	BIT(20)		/* mandatory or DA-hit won't fwd */
 #define  CA_NI_L2FE_FDB_SA_PERMIT	BIT(21)
@@ -2419,9 +2539,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
  */
 #define CA_NI_RX_REDIR_LDPID		0x00	/* DeepQ_0: {dbuf=1,ldpid}->PDPID=QM->ES port 7 */
 /*
- * PLE default-forward (lookup-miss) entry, per lspid and traffic type
- * (vendor aal_ple_dft_fwd_set): redirect the miss to a logical destination
- * port.  Stock's miss actions are 0 (flood), 0x1000 (drop), trap to CPU
+ * PLE default-forward (lookup-miss) entry, per lspid and traffic type:
+ * redirect the miss to a logical destination port.  The miss actions are 0 (flood), 0x1000 (drop), trap to CPU
  * (redirect to CPU_0, 0x1820) and forward to L3 (redirect to L3_LAN/L3_WAN).
  */
 #define CA_NI_PLE_DFT_FWD_VALID		BIT(12)
@@ -2550,6 +2669,8 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_L2FE_MC_FIB_DATA1	0x163c	/* L2FE_ARB_MC_FIB_TBL_DATA1 */
 #define CA_NI_L2FE_MC_FIB_DATA0	0x1640	/* L2FE_ARB_MC_FIB_TBL_DATA0 */
 #define  CA_NI_L2FE_MC_FIB_LDPID	GENMASK(29, 24)	/* per-copy dest ldpid */
+#define  CA_NI_L2FE_MC_FIB_COS_CMD	BIT(30)		/* 1 = keep packet CoS */
+#define CA_NI_L2FE_MC_FIB_ENTRIES	64
 /* L2FE ARB non-known policer map and DSCP TE mark tables */
 #define CA_NI_L2FE_NKPOL_MAP_ACCESS	0x1624	/* L2FE_ARB_NON_KNOWN_POL_MAP_TBL_ACCESS */
 #define CA_NI_L2FE_NKPOL_MAP_DATA	0x1628	/* L2FE_ARB_NON_KNOWN_POL_MAP_TBL_DATA */
@@ -2568,6 +2689,31 @@ static inline u32 ca_dma_lso_txq_empty_bit(u8 txq)
 #define CA_NI_NI_MCE_INDX_DATA1	0xaa68	/* NI_HV_MCE_INDX_LKUP_DATA1 */
 #define CA_NI_NI_MCE_INDX_DATA0	0xaa6c	/* NI_HV_MCE_INDX_LKUP_DATA0 */
 #define CA_NI_RX_FLOOD_MCGID		1		/* the mcgid our DFT_FWD floods to */
+#define CA_NI_MC_DSA_BASE		0x40		/* clear of 0, 1, 0x19, 0x20 */
+#define CA_NI_MC_DSA_GROUPS		64
+#define CA_NI_MC_L3_BASE		0x80		/* L3 routed multicast MCE slots */
+#define CA_NI_MC_L3_GROUPS		32
+
+/* L2FE MIRE (hardware port mirroring, 4 sessions) */
+#define CA_NI_MIRE_SESSIONS		4
+#define CA_NI_L2FE_MIRE_CTRL		0x1f00
+#define  CA_NI_L2FE_MIRE_CTRL_DROP_SRC_EN BIT(0)
+#define  CA_NI_L2FE_MIRE_CTRL_KEEP_OLD	BIT(1)
+#define  CA_NI_L2FE_MIRE_CTRL_LSPID_REMAP BIT(2)
+#define CA_NI_L2FE_MIRE_RULE(s)		(0x1f04 + (s) * 4)
+#define  CA_NI_L2FE_MIRE_RULE_FLOWID	GENMASK(8, 0)
+#define  CA_NI_L2FE_MIRE_RULE_LDPID	GENMASK(15, 10)
+#define  CA_NI_L2FE_MIRE_RULE_LSPID	GENMASK(21, 16)
+#define  CA_NI_L2FE_MIRE_RULE_MODE	GENMASK(24, 22)
+#define   CA_NI_MIRE_MODE_DISABLE	0
+#define   CA_NI_MIRE_MODE_INGRESS	1
+#define   CA_NI_MIRE_MODE_EGRESS	2
+#define CA_NI_L2FE_MIRE_ACT0(s)		(0x1f14 + (s) * 4)
+#define  CA_NI_L2FE_MIRE_ACT0_LSPID	GENMASK(5, 0)
+#define  CA_NI_L2FE_MIRE_ACT0_PSPID	GENMASK(9, 6)
+#define  CA_NI_L2FE_MIRE_ACT0_LDPID	GENMASK(15, 10)
+#define CA_NI_L2FE_MIRE_ACT1(s)		(0x1f24 + (s) * 4)
+#define  CA_NI_L2FE_MIRE_ACT1_RX_MIRROR	BIT(25)
 /*
  * The LAN -> CPU chain with the multicast-group decode: the DFT_FWD 0x1832
  * target bits [10:1] = 0x19 are a 10-bit multicast group index.  A

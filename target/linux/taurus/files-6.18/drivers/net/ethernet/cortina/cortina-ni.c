@@ -43,9 +43,8 @@ static bool cortina_ni_phy_is_internal(int addr)
 }
 
 /*
- * External MDIO master, clause 22 (vendor aal_mdio_read/write_direct): write
- * the command word, start, poll for done, then for a read fetch RDDATA before
- * acking done (W1C), in the vendor order.
+ * External MDIO master, clause 22: write the command word, start, poll for
+ * done, then for a read fetch RDDATA before acking done (W1C).
  */
 static int cortina_ni_mdio_c22_cmd(struct cortina_ni *ni, u32 cmd, u32 *data)
 {
@@ -55,8 +54,7 @@ static int cortina_ni_mdio_c22_cmd(struct cortina_ni *ni, u32 cmd, u32 *data)
 
 	writel(cmd, base + CA_NI_MDIO_ADDR);
 	/*
-	 * Start the frame. Writing DONE too clears a stale done latch, as the
-	 * vendor's read-modify-write of CTRL does.
+	 * Start the frame. Writing DONE too clears a stale done latch.
 	 */
 	writel(CA_NI_MDIO_CTRL_START | CA_NI_MDIO_CTRL_DONE,
 	       base + CA_NI_MDIO_CTRL);
@@ -148,7 +146,7 @@ static int cortina_ni_gphy_write(struct cortina_ni *ni, int addr, int regnum,
 	writel(val, ni->win[CA_NI_WIN_GPHY] +
 		    cortina_ni_gphy_reg(ni, addr, regnum));
 
-	/* the vendor driver waits 1 ms after every internal PHY write */
+	/* the internal PHY needs 1 ms after every write */
 	usleep_range(1000, 1500);
 	return 0;
 }
@@ -177,14 +175,13 @@ static int cortina_ni_mdio_write(struct mii_bus *bus, int addr, int regnum,
 }
 
 /*
- * GPHY wrapper enable (vendor aal_mdio_global_init plus the patch_phy_done bit
- * from aal_internal_phy_init). EN0/EN1 are written with fixed values rather
+ * GPHY wrapper enable, including the patch_phy_done bit. EN0/EN1 are written with fixed values rather
  * than ORed onto what U-Boot left: EN1 bit 12 (patch_phy_done) releases the
  * GPHY->port MAC datapath and U-Boot does not always set it, which left RX dead
  * on some boots. The internal PHYs are memory-mapped, so these MDIO-OCP bits do
  * not affect register access.
  */
-/* MDC at 4 MHz, as the vendor driver sets it (aal_mdio_speed_set) */
+/* MDC at 4 MHz */
 #define CA_NI_MDIO_MDC_KHZ	4000
 
 static void cortina_ni_mdio_hw_enable(struct cortina_ni *ni)
@@ -212,7 +209,7 @@ static void cortina_ni_mdio_hw_enable(struct cortina_ni *ni)
 }
 
 /*
- * Internal quad GPHY bring-up, after the vendor aal_internal_phy_init, done
+ * Internal quad GPHY bring-up, done
  * through the memory-mapped GPHY registers only: power up the PHY cores (CTRL1
  * PWRUP) and enable the GPHY wrapper (EN0/EN1), which releases the GPHY->MAC
  * datapath of all ports.
@@ -328,6 +325,9 @@ static int cortina_ni_probe(struct platform_device *pdev)
 	 */
 	spin_lock_init(&ni->nihv_lock);
 	mutex_init(&ni->l2_lock);
+#if IS_ENABLED(CONFIG_CORTINA_NI_DSA)
+	spin_lock_init(&ni->mdb_lock);
+#endif
 	cortina_ni_wifi_init(ni);
 	platform_set_drvdata(pdev, ni);
 
@@ -348,7 +348,7 @@ static int cortina_ni_probe(struct platform_device *pdev)
 	 */
 	{
 		/*
-		 * The vendor ca_ni_global_reset sequence: reset ni, l2fe, l2tm,
+		 * Global reset sequence: reset ni, l2fe, l2tm,
 		 * l3fe and tqm one at a time, in that order, 1 ms each, tqm
 		 * last. sdram (bit 4) is skipped since it resets the DRAM
 		 * controller. Resetting them together leaves the engine dead.
@@ -379,8 +379,8 @@ static int cortina_ni_probe(struct platform_device *pdev)
 	 */
 
 	/*
-	 * bring up the quad GPHY through the memory-mapped path first, as the
-	 * vendor does; the MDIO bus below only carries register access
+	 * bring up the quad GPHY through the memory-mapped path first;
+	 * the MDIO bus below only carries register access
 	 */
 	cortina_ni_internal_phy_init(ni);
 

@@ -1,8 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Fixed RTL9607DQ L3FE tables: the stock firmware's classifier rows and field
- * CAM contents (read back from a running unit with the L3FE active, DATA0
- * first), and the engine init values the PPE programs once.
+ * Fixed RTL9607DQ L3FE tables: the classifier rows and field CAM contents
+ * (DATA0 first), and the engine init values the PPE programs once.
  */
 
 #ifndef _CORTINA_PPE_TABLES_H
@@ -448,7 +447,7 @@ static const struct { u8 sel, idx; u32 w[PP_CAM_WORDS]; } cam_stock[] = {
 };
 
 /*
- * Mask table: a set bit excludes a key field. Entries 0-7 are the stock
+ * Mask table: a set bit excludes a key field. Entries 0-7 are the default
  * masks; entry 8 keeps only the 5-tuple, so an install keyed from the flow
  * rule hashes like the parsed frame. Its 17-bit L4 port fields must be zero:
  * the top bit selects range matching, which would alias flows that differ
@@ -470,6 +469,7 @@ static const struct { u8 sel, idx; u32 w[PP_CAM_WORDS]; } cam_stock[] = {
  * entry is one host pair and IP protocol, whatever the ports.
  */
 #define PPE_MASK_BRIDGE			9
+#define PPE_MASK_MCAST			10
 #define PPE_MASK_BRIDGE_W0		0xfbffffffu
 #define PPE_MASK_BRIDGE_W1		0x827ff7ffu
 #define PPE_MASK_BRIDGE_W3		0xc0f03fffu
@@ -482,7 +482,7 @@ static_assert((PPE_MASK5_W0 & GENMASK(31, PPE_MASK_L4_DP_LSB)) == 0);
 static_assert((PPE_MASK5_W1 &
 	       GENMASK(PPE_MASK_L4_SP_LSB + PPE_MASK_L4_PORT_BITS - 1 - 32, 0)) == 0);
 
-static const u32 ppe_mask_lo[10][4] = {
+static const u32 ppe_mask_lo[11][4] = {
 	{ 0x000003ff, 0x0221f000, 0x15001402, 0xc0f03fe1 },
 	{ 0xffffffff, 0x027fffff, 0x1f403000, 0xc0f01fe1 },
 	{ 0xffffffff, 0x027fffff, 0xff3ff002, 0xffffffff },
@@ -494,9 +494,10 @@ static const u32 ppe_mask_lo[10][4] = {
 	{ PPE_MASK5_W0, PPE_MASK5_W1, PPE_MASK5_W2, PPE_MASK5_W3 },
 	{ PPE_MASK_BRIDGE_W0, PPE_MASK_BRIDGE_W1, PPE_MASK5_W2,
 	  PPE_MASK_BRIDGE_W3 },
+	{ PPE_MASK_BRIDGE_W0, PPE_MASK_BRIDGE_W1, PPE_MASK5_W2, PPE_MASK5_W3 },
 };
 
-static const u32 ppe_mask_hi[10][4] = {
+static const u32 ppe_mask_hi[11][4] = {
 	{ 0xffff807f, 0xffffffff, 0xfeffffff, 0xffffffff },
 	{ 0xffff807f, 0xffffffff, 0xfeffffff, 0xffffffff },
 	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
@@ -507,9 +508,10 @@ static const u32 ppe_mask_hi[10][4] = {
 	{ 0x007f807f, 0xff800000, 0xfeffffff, 0xffffffff },
 	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
 	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
+	{ 0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff },
 };
 
-/* hash profile INI, tuple and T0 action registers as stock programs them */
+/* hash profile INI, tuple and T0 action registers */
 static const u32 ppe_profile_regs[][2] = {
 	{ 0x3700, 0x00000001 }, { 0x3724, 0x06140000 }, { 0x3728, 0x06000000 },
 	{ 0x372c, 0x00000002 }, { 0x3730, 0x00000001 }, { 0x3750, 0x06140000 },

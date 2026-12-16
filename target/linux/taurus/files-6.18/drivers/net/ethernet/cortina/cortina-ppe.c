@@ -31,6 +31,12 @@
 #include <linux/io.h>
 #include <linux/ip.h>
 #include <linux/jiffies.h>
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+#include <linux/mroute.h>
+#include <linux/rtnetlink.h>
+#include <net/dsa.h>
+#include <net/fib_notifier.h>
+#endif
 #include <linux/ppp_defs.h>
 #include <linux/rhashtable.h>
 #include <linux/skbuff.h>
@@ -61,7 +67,7 @@
 #define PPE_AGE_START			2
 #define PPE_AGE_STATIC			3
 
-/* engine setup values, as the stock firmware programs them */
+/* engine setup values */
 #define PPE_HASH_INI			0x0003007Du	/* 64K, 8-way, 32 B, def_reg */
 #define PPE_DEFAULT_ACTION		0x0E4D0000u
 #define PPE_CACHE_INI			0x00050304u
@@ -199,7 +205,7 @@ static int cortina_ppe_engine_init(struct cortina_ppe *ppe)
 	writel(PPE_CACHE_INI, base + REG_HS_CACHE_INI);
 	writel(PPE_CACHE_MISC, base + REG_HS_CACHE_MISC);
 
-	/* vendor patch bits: the engine can stall under DDR load without them */
+	/* patch bits: the engine can stall under DDR load without them */
 	writel(readl(base + REG_HS_RSV0) | PPE_RSV0_PATCH, base + REG_HS_RSV0);
 	writel(readl(base + REG_HS_RSV1) | PPE_RSV1_PATCH, base + REG_HS_RSV1);
 	writel(PPE_AXIM2_CONFIG, base + REG_AXIM2_CONFIG);
@@ -285,7 +291,7 @@ static int pp_cam_write(void __iomem *base, u8 sel, u8 idx,
 }
 
 /*
- * Classifier rows and field CAMs of the stock firmware. Runs from the RX
+ * Load the fixed classifier rows and field CAMs. Runs from the RX
  * classifier init, before the PPE probe, so it takes the register window.
  */
 int cortina_ppe_cls_stock_load(void __iomem *base)
@@ -433,6 +439,11 @@ static int cortina_ppe_l3_forward_enable(struct cortina_ppe *ppe)
 	/* a LAN-profile frame with no 5-tuple entry tries its host pair */
 	writel(PPE_MASK_BRIDGE | FIELD_PREP(HS_TUPLE_PRI, 1),
 	       base + REG_HS_PROFILE_TUPLE1(PPE_PROFILE_LAN));
+	/* WAN/routed frames with no 5-tuple try routed multicast (SA, DA) */
+	writel(PPE_MASK_MCAST | FIELD_PREP(HS_TUPLE_PRI, 1),
+	       base + REG_HS_PROFILE_TUPLE1(PPE_PROFILE_WAN));
+	writel(PPE_MASK_MCAST | FIELD_PREP(HS_TUPLE_PRI, 1),
+	       base + REG_HS_PROFILE_TUPLE1(PPE_PROFILE_ROUTED));
 
 	/* PON egress LDPIDs start at 0x20 + T-CONT, GEM id from the action */
 	v = readl(base + REG_PE_CFG);
@@ -511,7 +522,7 @@ static int cortina_ppe_key_hash(struct cortina_ppe *ppe,
 	if (t->bridge) {
 		ppe_hdri_set(hdri, MAC_DA, ether_addr_to_u64(t->dmac));
 		ppe_hdri_set(hdri, MAC_SA, ether_addr_to_u64(t->smac));
-	} else {
+	} else if (!t->mcast) {
 		ppe_hdri_set(hdri, L4_DP, t->dport);
 		ppe_hdri_set(hdri, L4_SP, t->sport);
 	}
@@ -536,7 +547,8 @@ static int cortina_ppe_key_hash(struct cortina_ppe *ppe,
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		writel(words[i], ppe->base + REG_HS_SWO_DAT);
 	writel(HS_SWO_IDX_MASK_ID, ppe->base + REG_HS_SWO_IDX);
-	writel(t->bridge ? PPE_MASK_BRIDGE : PPE_MASK_5TUPLE,
+	writel(t->mcast ? PPE_MASK_MCAST :
+	       t->bridge ? PPE_MASK_BRIDGE : PPE_MASK_5TUPLE,
 	       ppe->base + REG_HS_SWO_DAT);
 
 	ret = cortina_ppe_poll(ppe, REG_HS_SWO_CTRL, HS_SWO_CTRL_GO);
@@ -745,7 +757,9 @@ static void cortina_ppe_flow_free(struct cortina_ppe *ppe,
 	ppe->flow_by_idx[e->hash_idx] = NULL;
 	ppe->row_occ[e->hash_idx / PPE_AGE_SLOTS]--;
 	cortina_ppe_entry_del(ppe, e->hash_idx, e->crc16);
-	if (e->tuple.bridge) {
+	if (e->tuple.mcast) {
+		/* ownership stays with struct cortina_ppe_mcast */
+	} else if (e->tuple.bridge) {
 		list_del(&e->bridge_node);
 		ppe->bridge_count--;
 	} else {
@@ -766,7 +780,7 @@ static void cortina_ppe_flush(struct cortina_ppe *ppe, struct flow_block *block)
 	for (idx = 0; idx < PPE_ENTRIES; idx++) {
 		struct cortina_ppe_flow *e = ppe->flow_by_idx[idx];
 
-		if (e && (!block || e->block == block))
+		if (e && !e->tuple.mcast && (!block || e->block == block))
 			cortina_ppe_flow_free(ppe, e);
 	}
 }
@@ -988,9 +1002,14 @@ static int cortina_ppe_bridge_add(struct cortina_ppe *ppe,
 	ppe->row_occ[flow->hash_idx / PPE_AGE_SLOTS]++;
 	atomic_inc(&ppe->stats.installed);
 
-	dev_dbg(ppe->dev, "BR INSTALLED idx=%u %pM>%pM %pI4h->%pI4h proto %u port=%u\n",
-		flow->hash_idx, t->smac, t->dmac, &t->sip, &t->dip, t->proto,
-		lan_ldpid);
+	if (t->ipv6)
+		dev_dbg(ppe->dev, "BR INSTALLED idx=%u %pM>%pM %pI6c->%pI6c proto %u port=%u\n",
+			flow->hash_idx, t->smac, t->dmac, &t->sip6, &t->dip6,
+			t->proto, lan_ldpid);
+	else
+		dev_dbg(ppe->dev, "BR INSTALLED idx=%u %pM>%pM %pI4h->%pI4h proto %u port=%u\n",
+			flow->hash_idx, t->smac, t->dmac, &t->sip, &t->dip,
+			t->proto, lan_ldpid);
 	return 0;
 }
 
@@ -1042,17 +1061,32 @@ void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb
 		return;
 
 	eth = skb_header_pointer(skb, 0, sizeof(_eth), &_eth);
-	if (!eth || eth->h_proto != htons(ETH_P_IP) ||
-	    !is_valid_ether_addr(eth->h_dest) ||
+	if (!eth || !is_valid_ether_addr(eth->h_dest) ||
 	    ether_addr_equal(eth->h_dest, ppe->router_mac))
 		return;
-	iph = skb_header_pointer(skb, ETH_HLEN, sizeof(_iph), &_iph);
-	if (!iph || iph->version != 4)
-		return;
+	if (eth->h_proto == htons(ETH_P_IP)) {
+		iph = skb_header_pointer(skb, ETH_HLEN, sizeof(_iph), &_iph);
+		if (!iph || iph->version != 4)
+			return;
+		t.sip = ntohl(iph->saddr);
+		t.dip = ntohl(iph->daddr);
+		t.proto = iph->protocol;
+	} else if (eth->h_proto == htons(ETH_P_IPV6)) {
+		struct ipv6hdr _ip6h;
+		const struct ipv6hdr *ip6h;
 
-	t.sip = ntohl(iph->saddr);
-	t.dip = ntohl(iph->daddr);
-	t.proto = iph->protocol;
+		ip6h = skb_header_pointer(skb, ETH_HLEN, sizeof(_ip6h), &_ip6h);
+		if (!ip6h || ip6h->version != 6 ||
+		    ipv6_addr_is_multicast(&ip6h->saddr) ||
+		    ipv6_addr_is_multicast(&ip6h->daddr))
+			return;
+		t.ipv6 = true;
+		t.sip6 = ip6h->saddr;
+		t.dip6 = ip6h->daddr;
+		t.proto = ip6h->nexthdr;
+	} else {
+		return;
+	}
 	ether_addr_copy(t.dmac, eth->h_dest);
 	ether_addr_copy(t.smac, eth->h_source);
 
@@ -1911,6 +1945,56 @@ static int cortina_ppe_wan_tbf(struct cortina_ppe *ppe, struct net_device *dev,
 	return ret;
 }
 
+static int cortina_ppe_wan_wred_apply(struct cortina_ppe *ppe)
+{
+	u32 tcont = READ_ONCE(ppe->data_tcont);
+	u32 port = tcont ? CA_NI_TE_SHP_WAN_PORT0 + tcont : 0;
+	int ret = 0;
+
+	lockdep_assert_held(&ppe->flow_lock);
+	if (port >= CA_NI_TE_SHP_PORTS)
+		port = 0;
+	if (ppe->wan_wred_port && ppe->wan_wred_port != port)
+		cortina_ni_wred_set(ppe->base, true, ppe->wan_wred_port, 0,
+				    0, 0, 0);
+	if (port)
+		ret = cortina_ni_wred_set(ppe->base, true, port,
+					  ppe->wan_wred_en ? 1 : 0,
+					  ppe->wan_wred_min, ppe->wan_wred_max,
+					  ppe->wan_wred_prob);
+	ppe->wan_wred_port = (ret || !ppe->wan_wred_en) ? 0 : port;
+	return ret;
+}
+
+static int cortina_ppe_wan_red(struct cortina_ppe *ppe, struct net_device *dev,
+			       struct tc_red_qopt_offload *qopt)
+{
+	const struct tc_red_qopt_offload_params *p = &qopt->set;
+	int ret;
+
+	if (dev == ppe->ni_dev || qopt->parent != TC_H_ROOT)
+		return -EOPNOTSUPP;
+	if (qopt->command != TC_RED_REPLACE && qopt->command != TC_RED_DESTROY)
+		return -EOPNOTSUPP;
+	if (qopt->command == TC_RED_REPLACE && (p->is_ecn || p->is_nodrop))
+		return -EOPNOTSUPP;
+
+	mutex_lock(&ppe->flow_lock);
+	if (qopt->command == TC_RED_REPLACE) {
+		ppe->wan_wred_en = true;
+		ppe->wan_wred_min = p->min;
+		ppe->wan_wred_max = p->max;
+		ppe->wan_wred_prob = p->probability;
+	} else {
+		ppe->wan_wred_en = false;
+	}
+	ret = cortina_ppe_wan_wred_apply(ppe);
+	if (ret)
+		ppe->wan_wred_en = false;
+	mutex_unlock(&ppe->flow_lock);
+	return ret;
+}
+
 /*
  * ndo_setup_tc of the NI netdev (which the DSA LAN ports forward to) and of
  * the GPON WAN netdev: both feed the one engine.
@@ -1929,6 +2013,8 @@ int cortina_ppe_setup_tc(struct net_device *dev, enum tc_setup_type type,
 		return cortina_ppe_setup_block(ppe, dev, type_data);
 	case TC_SETUP_QDISC_TBF:
 		return cortina_ppe_wan_tbf(ppe, dev, type_data);
+	case TC_SETUP_QDISC_RED:
+		return cortina_ppe_wan_red(ppe, dev, type_data);
 	default:
 		return -EOPNOTSUPP;
 	}
@@ -1956,9 +2042,12 @@ void cortina_ppe_wan_path_set(u16 gem_id, u8 tcont_idx)
 		cortina_ppe_set_session(ppe, 0);
 		mutex_unlock(&ppe->flow_lock);
 	}
-	if (READ_ONCE(ppe->wan_rate)) {
+	if (READ_ONCE(ppe->wan_rate) || READ_ONCE(ppe->wan_wred_en)) {
 		mutex_lock(&ppe->flow_lock);
-		cortina_ppe_wan_shaper_apply(ppe);
+		if (ppe->wan_rate)
+			cortina_ppe_wan_shaper_apply(ppe);
+		if (ppe->wan_wred_en)
+			cortina_ppe_wan_wred_apply(ppe);
 		mutex_unlock(&ppe->flow_lock);
 	}
 }
@@ -2030,15 +2119,404 @@ static void cortina_ppe_hw_setup(struct cortina_ppe *ppe)
 	ppe->install_ok = true;
 }
 
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+static void cortina_ppe_mcast_uninstall(struct cortina_ppe *ppe,
+					struct cortina_ppe_mcast *r)
+{
+	if (r->flow) {
+		cortina_ppe_flow_free(ppe, r->flow);
+		r->flow = NULL;
+	}
+	if (r->mce_slot >= 0) {
+		mutex_lock(ppe->l2_lock);
+		cortina_ni_mce_set(ppe->ni, CA_NI_MC_L3_BASE + r->mce_slot, 0);
+		mutex_unlock(ppe->l2_lock);
+		clear_bit(r->mce_slot, ppe->mcast_mce_used);
+		r->mce_slot = -1;
+	}
+	r->wan_vid = 0;
+}
+
+static u8 cortina_ppe_mdb_port_mask(struct cortina_ni *ni, const u8 *mac)
+{
+	unsigned long flags;
+	u8 mask = 0;
+	int i;
+
+	spin_lock_irqsave(&ni->mdb_lock, flags);
+	for (i = 0; i < CA_NI_MC_DSA_GROUPS; i++) {
+		if (ni->mdb[i].active &&
+		    ether_addr_equal(ni->mdb[i].mac, mac)) {
+			mask = ni->mdb[i].port_mask;
+			break;
+		}
+	}
+	spin_unlock_irqrestore(&ni->mdb_lock, flags);
+	return mask;
+}
+
+static bool cortina_ppe_mcast_wan_iif(struct cortina_ppe *ppe, u16 parent,
+				      u16 *wan_vid)
+{
+	struct net_device *iif_dev;
+	bool ok;
+
+	if (parent >= MAXVIFS || !ppe->mcast_vifs[parent])
+		return false;
+
+	iif_dev = dev_get_by_index(&init_net, ppe->mcast_vifs[parent]);
+	if (!iif_dev)
+		return false;
+
+	ok = iif_dev != ppe->ni_dev && !netif_is_bridge_master(iif_dev) &&
+	     !dsa_user_dev_check(iif_dev) && !iif_dev->ieee80211_ptr;
+	*wan_vid = ok ? cortina_ppe_wan_vid(iif_dev) : 0;
+	dev_put(iif_dev);
+	return ok;
+}
+
+static u8 cortina_ppe_mcast_lan_mask(struct cortina_ppe *ppe,
+				     const struct cortina_ppe_mcast *r,
+				     bool *cpu_needed)
+{
+	struct cortina_ni *ni = ppe->ni;
+	u8 lan_mask = 0;
+	int vif;
+
+	*cpu_needed = false;
+	for (vif = 0; vif < MAXVIFS; vif++) {
+		struct net_device *odev;
+
+		if (r->ttls[vif] == 0 || r->ttls[vif] == 255 ||
+		    !ppe->mcast_vifs[vif])
+			continue;
+
+		odev = dev_get_by_index(&init_net, ppe->mcast_vifs[vif]);
+		if (!odev)
+			continue;
+
+		if (dsa_user_dev_check(odev)) {
+			struct dsa_port *dp = dsa_port_from_netdev(odev);
+
+			if (!IS_ERR(dp) && ni->ds && dp->ds == ni->ds &&
+			    dp->index < CA_NI_DSA_USER_PORTS)
+				lan_mask |= BIT(dp->index);
+			else
+				*cpu_needed = true;
+		} else if (netif_is_bridge_master(odev)) {
+			u8 mask = cortina_ppe_mdb_port_mask(ni, r->grp_mac);
+
+			if (mask & BIT(CA_NI_DSA_CPU_PORT))
+				*cpu_needed = true;
+			lan_mask |= mask & GENMASK(CA_NI_DSA_USER_PORTS - 1, 0);
+		} else {
+			*cpu_needed = true;
+		}
+		dev_put(odev);
+	}
+	return lan_mask;
+}
+
+static void cortina_ppe_mcast_sync_route(struct cortina_ppe *ppe,
+					 struct cortina_ppe_mcast *r)
+{
+	struct cortina_ppe_tuple tuple = {};
+	struct cortina_ppe_act act = {};
+	struct cortina_ppe_flow *flow;
+	bool cpu_needed = false;
+	u16 wan_vid = 0;
+	u8 lan_mask;
+	int slot, err;
+
+	if (!ppe->install_ok || !ppe->ds_armed || !r->origin ||
+	    !ipv4_is_multicast(htonl(r->group)) ||
+	    !cortina_ppe_mcast_wan_iif(ppe, r->parent, &wan_vid)) {
+		cortina_ppe_mcast_uninstall(ppe, r);
+		return;
+	}
+
+	lan_mask = cortina_ppe_mcast_lan_mask(ppe, r, &cpu_needed);
+	if (cpu_needed || !lan_mask) {
+		cortina_ppe_mcast_uninstall(ppe, r);
+		return;
+	}
+
+	if (r->mce_slot < 0) {
+		slot = find_first_zero_bit(ppe->mcast_mce_used,
+					   CA_NI_MC_L3_GROUPS);
+		if (slot >= CA_NI_MC_L3_GROUPS)
+			return;
+		set_bit(slot, ppe->mcast_mce_used);
+		r->mce_slot = slot;
+	}
+
+	mutex_lock(ppe->l2_lock);
+	cortina_ni_mce_set(ppe->ni, CA_NI_MC_L3_BASE + r->mce_slot, lan_mask);
+	mutex_unlock(ppe->l2_lock);
+
+	if (r->flow) {
+		if (r->wan_vid == wan_vid)
+			return;
+		cortina_ppe_flow_free(ppe, r->flow);
+		r->flow = NULL;
+	}
+
+	tuple.sip = r->origin;
+	tuple.dip = r->group;
+	tuple.proto = IPPROTO_UDP;
+	tuple.mcast = true;
+
+	ppe_act_set(&act, MRR_VLD, 1);
+	ppe_act_set(&act, MCGID, CA_NI_MC_L3_BASE + r->mce_slot);
+	ppe_act_set(&act, MC, 1);
+	ppe_act_set(&act, DPID_VLD, 1);
+	ppe_act_set(&act, PERMIT, 1);
+	ppe_act_set(&act, DPID_PRI, 1);
+	ppe_act_set(&act, DEEPQ, 1);
+	ppe_act_set(&act, L3_IF_VLD, 1);
+	ppe_act_set(&act, EGR_L3_IF, PPE_LAN_L3IF_IDX);
+	ppe_act_set(&act, IGR_L3_IF, PPE_IPOE_L3IF_IDX);
+	ppe_act_set(&act, L3_IF_CNT_EN, 1);
+	ppe_act_set(&act, TTL_DEC, 1);
+	ppe_act_set(&act, TTL_ZERO_DROP, 1);
+	if (wan_vid)
+		ppe_act_set(&act, VLAN_VLD, 1);
+	ppe_act_set(&act, CHK_MSK_PTR, PPE_MASK_MCAST);
+	ppe_act_set(&act, CACHE_CTRL, 1);
+
+	flow = kzalloc(sizeof(*flow), GFP_KERNEL);
+	if (!flow)
+		return;
+	flow->tuple = tuple;
+	flow->last_hit = jiffies;
+	flow->ds = true;
+
+	err = cortina_ppe_entry_add(ppe, &tuple, &act, &flow->hash_idx,
+				    &flow->crc16);
+	if (err) {
+		kfree(flow);
+		return;
+	}
+	err = cortina_ppe_age_set(ppe, flow->hash_idx, PPE_AGE_STATIC);
+	if (err) {
+		cortina_ppe_entry_del(ppe, flow->hash_idx, flow->crc16);
+		kfree(flow);
+		return;
+	}
+
+	ppe->flow_by_idx[flow->hash_idx] = flow;
+	ppe->row_occ[flow->hash_idx / PPE_AGE_SLOTS]++;
+	atomic_inc(&ppe->stats.installed);
+	atomic_inc(&ppe->stats.ds_installed);
+	r->flow = flow;
+	r->wan_vid = wan_vid;
+	dev_dbg(ppe->dev, "MC INSTALLED idx=%u %pI4h->%pI4h mask=%#x\n",
+		flow->hash_idx, &r->origin, &r->group, lan_mask);
+}
+
+static struct cortina_ppe_mcast *
+cortina_ppe_mcast_find(struct cortina_ppe *ppe, u32 origin, u32 group)
+{
+	struct cortina_ppe_mcast *r;
+
+	list_for_each_entry(r, &ppe->mcast_routes, list)
+		if (r->origin == origin && r->group == group)
+			return r;
+	return NULL;
+}
+
+static void cortina_ppe_mcast_handle_evt(struct cortina_ppe *ppe,
+					 const struct cortina_ppe_mcast_evt *ev)
+{
+	struct cortina_ppe_mcast *r, *tmp;
+
+	switch (ev->type) {
+	case FIB_EVENT_VIF_ADD:
+		if (ev->vif < MAXVIFS) {
+			ppe->mcast_vifs[ev->vif] = ev->ifindex;
+			list_for_each_entry(r, &ppe->mcast_routes, list)
+				cortina_ppe_mcast_sync_route(ppe, r);
+		}
+		break;
+	case FIB_EVENT_VIF_DEL:
+		if (ev->vif < MAXVIFS) {
+			ppe->mcast_vifs[ev->vif] = 0;
+			list_for_each_entry_safe(r, tmp, &ppe->mcast_routes,
+						 list) {
+				if (r->parent == ev->vif) {
+					cortina_ppe_mcast_uninstall(ppe, r);
+					list_del(&r->list);
+					kfree(r);
+				} else {
+					cortina_ppe_mcast_sync_route(ppe, r);
+				}
+			}
+		}
+		break;
+	case FIB_EVENT_ENTRY_ADD:
+	case FIB_EVENT_ENTRY_REPLACE:
+		r = cortina_ppe_mcast_find(ppe, ev->origin, ev->group);
+		if (!r) {
+			r = kzalloc(sizeof(*r), GFP_KERNEL);
+			if (!r)
+				break;
+			r->origin = ev->origin;
+			r->group = ev->group;
+			ip_eth_mc_map(htonl(ev->group), r->grp_mac);
+			r->mce_slot = -1;
+			list_add_tail(&r->list, &ppe->mcast_routes);
+		}
+		r->parent = ev->vif;
+		memcpy(r->ttls, ev->ttls, sizeof(r->ttls));
+		cortina_ppe_mcast_sync_route(ppe, r);
+		break;
+	case FIB_EVENT_ENTRY_DEL:
+		r = cortina_ppe_mcast_find(ppe, ev->origin, ev->group);
+		if (r) {
+			cortina_ppe_mcast_uninstall(ppe, r);
+			list_del(&r->list);
+			kfree(r);
+		}
+		break;
+	}
+}
+
+static void cortina_ppe_mcast_work(struct work_struct *work)
+{
+	struct cortina_ppe *ppe = container_of(work, struct cortina_ppe,
+					       mcast_work);
+
+	mutex_lock(&ppe->flow_lock);
+	for (;;) {
+		struct cortina_ppe_mcast_evt ev;
+		unsigned long flags;
+		bool empty;
+
+		spin_lock_irqsave(&ppe->mcast_evt_lock, flags);
+		empty = ppe->mcast_evt_head == ppe->mcast_evt_tail;
+		if (!empty) {
+			ev = ppe->mcast_evts[ppe->mcast_evt_tail];
+			ppe->mcast_evt_tail = (ppe->mcast_evt_tail + 1) %
+					      PPE_MCAST_EVT_QUEUE;
+		}
+		spin_unlock_irqrestore(&ppe->mcast_evt_lock, flags);
+		if (empty)
+			break;
+		cortina_ppe_mcast_handle_evt(ppe, &ev);
+	}
+	mutex_unlock(&ppe->flow_lock);
+}
+
+static void cortina_ppe_mcast_flush(struct cortina_ppe *ppe)
+{
+	struct cortina_ppe_mcast *r, *tmp;
+
+	list_for_each_entry_safe(r, tmp, &ppe->mcast_routes, list) {
+		cortina_ppe_mcast_uninstall(ppe, r);
+		list_del(&r->list);
+		kfree(r);
+	}
+}
+
+static void cortina_ppe_mcast_fib_abort(struct notifier_block *nb)
+{
+	struct cortina_ppe *ppe = container_of(nb, struct cortina_ppe, fib_nb);
+	unsigned long flags;
+
+	spin_lock_irqsave(&ppe->mcast_evt_lock, flags);
+	ppe->mcast_evt_head = 0;
+	ppe->mcast_evt_tail = 0;
+	spin_unlock_irqrestore(&ppe->mcast_evt_lock, flags);
+}
+
+static int cortina_ppe_fib_event(struct notifier_block *nb,
+				 unsigned long event, void *ptr)
+{
+	struct cortina_ppe *ppe = container_of(nb, struct cortina_ppe, fib_nb);
+	struct fib_notifier_info *info = ptr;
+	struct cortina_ppe_mcast_evt ev = { .type = event };
+	unsigned long flags;
+	unsigned int next;
+
+	if (info->family != RTNL_FAMILY_IPMR)
+		return NOTIFY_DONE;
+
+	switch (event) {
+	case FIB_EVENT_VIF_ADD:
+	case FIB_EVENT_VIF_DEL: {
+		struct vif_entry_notifier_info *vinfo = ptr;
+
+		if (vinfo->vif_index >= MAXVIFS)
+			return NOTIFY_DONE;
+		ev.vif = vinfo->vif_index;
+		ev.ifindex = vinfo->dev ? vinfo->dev->ifindex : 0;
+		break;
+	}
+	case FIB_EVENT_ENTRY_ADD:
+	case FIB_EVENT_ENTRY_REPLACE:
+	case FIB_EVENT_ENTRY_DEL: {
+		struct mfc_entry_notifier_info *minfo = ptr;
+		struct mfc_cache *c = container_of(minfo->mfc,
+						   struct mfc_cache, _c);
+
+		ev.origin = ntohl(c->mfc_origin);
+		ev.group = ntohl(c->mfc_mcastgrp);
+		ev.vif = minfo->mfc->mfc_parent;
+		memcpy(ev.ttls, minfo->mfc->mfc_un.res.ttls, sizeof(ev.ttls));
+		break;
+	}
+	default:
+		return NOTIFY_DONE;
+	}
+
+	spin_lock_irqsave(&ppe->mcast_evt_lock, flags);
+	next = (ppe->mcast_evt_head + 1) % PPE_MCAST_EVT_QUEUE;
+	if (next != ppe->mcast_evt_tail) {
+		ppe->mcast_evts[ppe->mcast_evt_head] = ev;
+		ppe->mcast_evt_head = next;
+	}
+	spin_unlock_irqrestore(&ppe->mcast_evt_lock, flags);
+
+	schedule_work(&ppe->mcast_work);
+	return NOTIFY_DONE;
+}
+
+void cortina_ppe_mcast_mdb_update(struct cortina_ppe *ppe, const u8 *mac,
+				  u8 port_mask)
+{
+	struct cortina_ppe_mcast *r;
+
+	if (!ppe || !mac)
+		return;
+	mutex_lock(&ppe->flow_lock);
+	list_for_each_entry(r, &ppe->mcast_routes, list)
+		if (ether_addr_equal(r->grp_mac, mac))
+			cortina_ppe_mcast_sync_route(ppe, r);
+	mutex_unlock(&ppe->flow_lock);
+}
+#else
+void cortina_ppe_mcast_mdb_update(struct cortina_ppe *ppe, const u8 *mac,
+				  u8 port_mask)
+{
+}
+#endif
+
 static void cortina_ppe_remove(void *data)
 {
 	struct cortina_ppe *ppe = data;
 
 	WRITE_ONCE(cortina_ppe_inst, NULL);
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+	unregister_fib_notifier(&init_net, &ppe->fib_nb);
+	cancel_work_sync(&ppe->mcast_work);
+#endif
 	unregister_netdevice_notifier(&ppe->ppp_nb);
 	cancel_delayed_work_sync(&ppe->sweep_work);
 	cancel_work_sync(&ppe->bridge_work);
 	mutex_lock(&ppe->flow_lock);
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+	cortina_ppe_mcast_flush(ppe);
+#endif
 	cortina_ppe_flush(ppe, NULL);
 	mutex_unlock(&ppe->flow_lock);
 	rhashtable_destroy(&ppe->flow_table);
@@ -2057,6 +2535,7 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 	if (!ppe)
 		return -ENOMEM;
 	ppe->dev = dev;
+	ppe->ni = ni;
 	ppe->base = ni->win[CA_NI_WIN_NI];
 	ppe->l2_lock = &ni->l2_lock;
 	spin_lock_init(&ppe->reg_lock);
@@ -2069,6 +2548,12 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 	ppe->bridge_hold = jiffies;
 	INIT_DELAYED_WORK(&ppe->sweep_work, cortina_ppe_sweep_work);
 	ppe->ppp_nb.notifier_call = cortina_ppe_netdev_event;
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+	INIT_LIST_HEAD(&ppe->mcast_routes);
+	spin_lock_init(&ppe->mcast_evt_lock);
+	INIT_WORK(&ppe->mcast_work, cortina_ppe_mcast_work);
+	ppe->fib_nb.notifier_call = cortina_ppe_fib_event;
+#endif
 	if (ni->tx && ni->tx->netdev) {
 		ppe->ni_dev = ni->tx->netdev;
 		cortina_ppe_router_mac_set(ppe, ni->tx->netdev->dev_addr);
@@ -2107,6 +2592,14 @@ int cortina_ppe_probe(struct cortina_ni *ni)
 	ret = register_netdevice_notifier(&ppe->ppp_nb);
 	if (ret)
 		goto err_ht;
+#if IS_ENABLED(CONFIG_IP_MROUTE)
+	ret = register_fib_notifier(&init_net, &ppe->fib_nb,
+				    cortina_ppe_mcast_fib_abort, NULL);
+	if (ret) {
+		unregister_netdevice_notifier(&ppe->ppp_nb);
+		goto err_ht;
+	}
+#endif
 	schedule_delayed_work(&ppe->sweep_work, msecs_to_jiffies(PPE_SWEEP_MS));
 
 	ni->ppe = ppe;

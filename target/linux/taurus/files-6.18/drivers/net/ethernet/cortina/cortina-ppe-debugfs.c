@@ -32,7 +32,10 @@ static int cortina_ppe_entries_show(struct seq_file *m, void *private)
 			continue;
 
 		act = ppe->act_tbl + (size_t)idx * PPE_ACT_BYTES;
-		if (e->tuple.bridge)
+		if (e->tuple.mcast)
+			seq_printf(m, "%05u MC %pI4h->%pI4h",
+				   idx, &e->tuple.sip, &e->tuple.dip);
+		else if (e->tuple.bridge)
 			seq_printf(m, "%05u BR %pM>%pM %pI4h->%pI4h proto %u port %u",
 				   idx, e->tuple.smac, e->tuple.dmac,
 				   &e->tuple.sip, &e->tuple.dip, e->tuple.proto,

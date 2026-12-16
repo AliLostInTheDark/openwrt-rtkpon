@@ -158,6 +158,7 @@ static const struct ca_ni_stat_grp cortina_ni_stat_grps[] = {
 	{ "tx_drop_oversize",		1, CA_ST_TX_U64, S_TX(drop_oversize) },
 	{ "tx_ring_busy",		1, CA_ST_TX_U64, S_TX(tx_busy) },
 	{ "tx_paced",			1, CA_ST_TX_U64, S_TX(tx_paced) },
+	{ "tx_dma_resets",		1, CA_ST_TX_U64, S_TX(dma_resets) },
 	{ "tx_lan_flood_copies",	1, CA_ST_TX_U64, S_TX(lan_dup) },
 	{ "tx_pon_omci_frames",		1, CA_ST_TX_U64, S_TX(pon_enq) },
 	{ "tx_pon_omci_fail",		1, CA_ST_TX_U64, S_TX(pon_fail) },

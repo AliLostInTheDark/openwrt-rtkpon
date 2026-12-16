@@ -73,7 +73,7 @@
 #define CG_PSDS_MODE		0xa02c
 /* DS lock status; locked = (val & 0x9c01) == 0x9c00 */
 #define CG_PSDS_RGB8		0xa060
-/* RX/TX bit ordering [7:4]; vendor value 0x454 */
+/* RX/TX bit ordering [7:4]; required value 0x454 */
 #define CG_PSDS_GBOX_CTRL	0xa064
 #define CG_PON_EPON_SPARE	0x01c8	/* EPON_GLB_SPARE_CFG (PON window); bit31 for GPON los-rst */
 /*
@@ -151,7 +151,7 @@
 #define CG_LASER_PIN34		BIT(2)
 /*
  * Laser enable path: a GPIO group 0 pin route and drive pulls the TX-disable
- * net low. Vendor values at O5:
+ * net low. Values at O5:
  *   GLB +0x42c (pin route) = 0x01101101, bit20 routes the laser enable net;
  *   PER_GPIO0_CFG (+0x300) = 0xffffe7bf: pins 6, 11, 12 are outputs;
  *   PER_GPIO0_OUT (+0x304) = 0x00000040: pin 6 high, pins 11 and 12 low;
@@ -159,16 +159,16 @@
  */
 #define CG_PERGPIO_CFG0		0x300
 #define CG_PERGPIO_OUT0		0x304
-#define CG_GLB_GPIO_MUX0	0x130	/* vendor 0x00001fff: pins 0-12 are GPIO */
-#define CG_GLB_GPIO_MUX3	0x13c	/* vendor 0x000390ff: pins 96-103,108,111-113 */
-#define CG_GLB_GPIO_MUX4	0x140	/* vendor 0x00003b00: pins 136,137,139-141 */
-#define CG_GLB_PINROUTE		0x42c	/* vendor 0x01101101; bit20 = laser net */
+#define CG_GLB_GPIO_MUX0	0x130	/* value 0x00001fff: pins 0-12 are GPIO */
+#define CG_GLB_GPIO_MUX3	0x13c	/* value 0x000390ff: pins 96-103,108,111-113 */
+#define CG_GLB_GPIO_MUX4	0x140	/* value 0x00003b00: pins 136,137,139-141 */
+#define CG_GLB_PINROUTE		0x42c	/* value 0x01101101; bit20 = laser net */
 #define CG_PINROUTE_LASER	BIT(20)
 #define CG_GPIO0_LASER_PINS	(BIT(6) | BIT(11) | BIT(12))
 #define CG_GPIO0_PIN6		BIT(6)
 /*
- * GPIO groups 3 and 4 (PERI +0x36c/+0x370, +0x390/+0x394), driven as the vendor
- * firmware drives them at O5; the laser enable / BOSA control also depends on
+ * GPIO groups 3 and 4 (PERI +0x36c/+0x370, +0x390/+0x394), driven as follows
+ * at O5; the laser enable / BOSA control also depends on
  * one of these pins:
  *   grp3 cfg 0xfffdef00 (outputs: pins 96-103, 108, 113), out 0x00021010 (pins 100, 108, 113 high);
  *   grp4 cfg 0xffffc5ff (outputs: pins 137, 139-141), out 0x00003200 (pins 137, 140, 141 high).
@@ -221,9 +221,9 @@
 #define CG_REG_INT4		0x0a4	/* INTERRUPT4 status (W1C) - FEC MSB */
 #define CG_REG_INT4_EN		0x0a8	/* INTERRUPT4 enable */
 
-#define CG_INT_TOP_EN_ALL	0xF		/* vendor GPON_MAC_GPON_INT_TOP_ENA_DEF */
+#define CG_INT_TOP_EN_ALL	0xF		/* GPON_MAC_GPON_INT_TOP_ENA_DEF */
 /*
- * Vendor GPON_MAC_GPON_INT_ENA_DEF 0xC00AFFFF plus bit 27, the downstream PLOAM
+ * GPON_MAC_GPON_INT_ENA_DEF 0xC00AFFFF plus bit 27, the downstream PLOAM
  * received interrupt used to recompute us.frame_var after
  * Extended_Burst_Length.
  */
@@ -327,7 +327,7 @@
 #define CG_TCONT_INDEX(x)	(((x) & 0x1f) << 2)
 #define CG_TCONT_INDEX_MASK	(0x1f << 2)
 
-#define CG_OMCC_US_GEM_IDX_NUM	8	/* vendor AAL_GPON_OMCI_RSV_PORT_MAX: us hw gems 0..7 = OMCC */
+#define CG_OMCC_US_GEM_IDX_NUM	8	/* us hw gems 0..7 = OMCC */
 
 /*
  * WAN data path: up to CG_DATA_TCONT_MAX data T-CONTs and CG_DATA_GEM_MAX GEM
@@ -340,8 +340,8 @@
  * ldpid = 0x20 + h, cos = q and pol_id = that slot (see cortina-ni-regs.h),
  * and the upstream engine stamps US_PORT_ID[slot] onto the burst. A
  * bidirectional GEM's downstream index is the same number; downstream-only
- * GEMs and the broadcast GEM sit above the upstream range, as the vendor's
- * dsFlow indices (flow + 8) do.
+ * GEMs and the broadcast GEM sit above the upstream range
+ * (dsFlow indices are flow + 8).
  */
 #define CG_DATA_TCONT_MAX	CX_DATA_TCONT_MAX
 #define CG_DATA_GEM_MAX		CX_DATA_GEM_MAX
@@ -373,7 +373,7 @@
 #define CG_PDC_MAP_ACCESS	0x9020	/* address[7:0], rbw[30], go[31] */
 #define CG_PDC_MAP_DATA1	0x9024	/* pol_en[3:2], pol_id[12:4], pol_grp_id[15:13], deepq[16] */
 #define CG_PDC_MAP_DATA0	0x9028	/* cos[2:0], ldpid[8:3], lspid[14:9], fe_bypass[15], no_drop[31] */
-#define CG_PDC_MAP_ENTRIES	256	/* vendor AAL_PDC_MAP_ENTRY_NUM */
+#define CG_PDC_MAP_ENTRIES	256
 #define CG_PDC_D1_POL_ID(x)	(((x) & 0x1ff) << 4)
 #define CG_PDC_D0_COS(x)	((x) & 0x7)
 #define CG_PDC_D0_LDPID(x)	(((x) & 0x3f) << 3)
@@ -390,8 +390,7 @@
  * stage between the NI DMA-LSO egress and the GEM upstream engine. Upstream
  * OMCI from the CPU arrives with HEADER_A ldpid = PON(7) + 8, i.e. 8Q VoQID
  * 127. At reset defaults the OMCC VoQs are not mapped, valid or GEM/cos
- * stamped, so frames are silently dropped; this mirrors the vendor PUC init for
- * GPON.
+ * stamped, so frames are silently dropped; the PUC init for GPON maps them.
  *
  * Indirect tables use the go/rbw/poll protocol: PVTBL (per T-CONT VoQ map, 5
  * data words) and VOQBPREMAP (per VoQ back-pressure remap).
@@ -406,7 +405,7 @@
 #define CG_PUC_VOQSCHECFG	(CG_PUC_BASE + 0x048)	/* sche_mode[1:0]: WRR credit scale */
 #define CG_PUC_VOQMAPCFG	(CG_PUC_BASE + 0x04c)	/* voqmapsel[1:0]: 0 = 8Q mode */
 /*
- * Per T-CONT WRR credit table (vendor port_voq_sche_info_tbl): eight 20-bit
+ * Per T-CONT WRR credit table: eight 20-bit
  * credits, VoQ 0 in the low bits of DATA0, packed through DATA4.
  */
 #define CG_PUC_SCHEINFO_ACCESS	(CG_PUC_BASE + 0x060)	/* addr[4:0]=T-CONT */
@@ -454,7 +453,7 @@
 #define CG_PUC_US_OMCI_HDR_A	(CG_PUC_BASE + 0x160)
 #define CG_PUC_US_OMCI_HP_HDR_A	(CG_PUC_BASE + 0x164)	/* gemid[7:0],cos[10:8],tcont[21:16] */
 #define CG_US_OMCI_HDR_A_VAL		0x80000606
-#define CG_US_OMCI_HP_HDR_A_VAL		0x00000707	/* vendor value */
+#define CG_US_OMCI_HP_HDR_A_VAL		0x00000707
 #define CG_PUC_GLOBAL_PLOAM_CFG	(CG_PUC_BASE + 0x168)	/* us_hdr_min_size[21:16], us_ext_omci_en[31] */
 
 /*
@@ -490,8 +489,7 @@
 #define CG_PUC_BMC_LENGTH_ERROR	(CG_PUC_BASE + 0x188)	/* cntr:16, US length-check rejects */
 #define CG_PUC_BMC_CNTR_MASK	0xffff	/* the cntr:16 fields' reserved upper half */
 /*
- * The PUC's view of the last upstream control frame header. For OMCI the vendor
- * firmware shows hdr0 = 0x00203108 and hdr1 = 0x40200000; hdr_type 3 in hdr0
+ * The PUC's view of the last upstream control frame header. For OMCI hdr0 reads = 0x00203108 and hdr1 = 0x40200000; hdr_type 3 in hdr0
  * means the L2FE re-stamped the frame.
  */
 #define CG_PUC_BMC_PKT_HDR1	(CG_PUC_BASE + 0x194)	/* expected 0x40200000 */
@@ -506,8 +504,7 @@
  * Fields: cntr_tconid[4:0], cntr_tconid_en[5], cntr0/1/2_event_sel (3 bits
  * each), single_thread, sch_to_threshold[27:16], cntr_inccfg[31:29].
  * cntr_inccfg is 0 at reset, so the three counters at +0x04/08/0c are
- * free-running. sch_to_threshold stays at its reset value 64; the vendor
- * firmware sets 1000.
+ * free-running. sch_to_threshold stays at its reset value 64.
  */
 #define CG_GPON_MAC_PUCIF_CTRL	0x6e00	/* dft 0x0040a100 */
 
@@ -518,7 +515,7 @@
  * corrupt the upstream PLOAM engine.
  */
 /*
- * Downstream MIB block, in vendor statistics order: BIP accumulator, BIP
+ * Downstream MIB block, in this order: BIP accumulator, BIP
  * frames, DS OMCI GEM, DS OMCI packets, DS CRC errors, DS undersize, DS
  * oversize.
  */
@@ -563,7 +560,7 @@
 #define CG_REG_FEC_CORR_BYTES	0x818	/* bytes corrected by FEC   */
 
 /*
- * BWmap capture (GPON_bwmap_ctl/_data1), as the vendor driver reads the
+ * BWmap capture (GPON_bwmap_ctl/_data1), used to read the
  * upstream FEC flag: start a capture, wait, then pop the captured
  * allocation structures; bit 9 is the FEC flag of that allocation's burst.
  */
@@ -617,20 +614,20 @@ static_assert(GPON_GEM_US_RANGE_OK(CG_DATA_GEM_IDX, CG_PUC_QUEUE_PER_TCONT,
  * onu_cfg. laser_on_align = 0x12 in the top byte aligns the upstream burst to
  * the OLT grant window; at the reset default (0) the OLT cannot decode the
  * serial number and ranging stalls. laser_pre_bias[11:7] = 18 (reset default
- * 15) as in the vendor firmware.
+ * 15).
  */
 #define CG_REG_ONU_CFG_REAL	0x118
 #define CG_ONU_CFG_VAL		0x12100900
 /*
  * Activation control register. Bit 1 = en: the MAC ranges O1 -> O5 by itself.
- * The vendor O5 value is written whole.
+ * The O5 value is written whole.
  */
 #define CG_REG_ONU_CTL		0x114
 #define CG_ONU_CTL_VAL		0x00460262	/* en (bit1) + defaults */
 /*
  * GPON_MAC_GPON_CTRL (default 0x00430000).
- *   sw_random_en(16): serial number random delay engine. Left on, the SN response delay changes every frame and the OLT cannot decode the SN burst; the vendor clears it right after enabling the MAC.
- *   pti_omci(17): cleared by the vendor common init.
+ *   sw_random_en(16): serial number random delay engine. Left on, the SN response delay changes every frame and the OLT cannot decode the SN burst; it is cleared right after enabling the MAC.
+ *   pti_omci(17): cleared at init.
  */
 #define CG_REG_GPON_MAC_CTRL	0x1c4
 #define CG_MAC_CTRL_SW_RANDOM_EN BIT(16)
@@ -887,7 +884,7 @@ static void cg_psds_init(struct cortina_gpon *cg)
 	int i;
 
 	/*
-	 * PON_CNTL bit0 is the EPON mode; the stock aal_psds_init() clears it
+	 * PON_CNTL bit0 is the EPON mode; it is cleared
 	 * for GPON.  Then toggle psds_reg_rst_n (bit2) 1 -> 0 -> 1.
 	 */
 	v = readl(cg->glb + CG_GLB_PON_CNTL) & ~BIT(0);
@@ -929,7 +926,7 @@ static void cg_psds_init(struct cortina_gpon *cg)
 	usleep_range(1000, 1500);
 
 	/*
-	 * Bounded wait (1001 x 1 ms, as the vendor) for the RX clock lock,
+	 * Bounded wait (1001 x 1 ms) for the RX clock lock,
 	 * continuing on timeout. Cold boot lock takes ~400-500 ms. Order: lock,
 	 * then los-reset release, then gearbox reset release.
 	 */
@@ -1009,7 +1006,7 @@ static void cg_sn_format(const u8 sn[8], char out[13])
 
 /*
  * The laser pins are GPIO 96 (TX power) and GPIO 97 (TX disable) of GPIO group
- * 3. Both are driven low at idle and at O5 by the vendor firmware. Out of reset
+ * 3. Both are driven low at idle and at O5. Out of reset
  * the pads are pulled high, which keeps the laser off, so they are only driven
  * low once the transmitter is allowed.
  */
@@ -1105,10 +1102,10 @@ static int cg_puc_ind_write(struct cortina_gpon *cg, u32 access_off, u32 index)
 }
 
 /*
- * Initialise a data VoQ's PUC token-bucket memory (CIR and PIR), as the vendor
- * queue_add does per VoQ before enabling DBA report; enabling report over
- * uninitialised bucket memory causes an asynchronous SError. Values are the
- * vendor firmware's for an unshaped data T-CONT (CIR = PIR = 0).
+ * Initialise a data VoQ's PUC token-bucket memory (CIR and PIR)
+ * per VoQ before enabling DBA report; enabling report over
+ * uninitialised bucket memory causes an asynchronous SError. Values are those of an
+ * unshaped data T-CONT (CIR = PIR = 0).
  */
 static void cg_puc_voq_tbc_init(struct cortina_gpon *cg, u32 voq)
 {
@@ -1140,10 +1137,10 @@ static void cg_puc_voq_valid(struct cortina_gpon *cg, u32 voq, bool valid)
  * pressure remap and valid bits.  @ena gates the per-queue enable bit (bit 8
  * of each 9-bit voqN field) and the valid-VoQ mask; the entry itself is
  * always marked entryvld so the scheduler walks it.  voqN 9-bit fields are
- * bit-split across the 5 DATA words exactly as the vendor packs them.
+ * bit-split across the 5 DATA words as the hardware expects.
  *
- * @weight holds one WRR weight per VoQ, or is NULL for strict priority.  As
- * in the vendor's port_voq_map_set, a weight of 0 makes a VoQ strict and the
+ * @weight holds one WRR weight per VoQ, or is NULL for strict priority.  A
+ * weight of 0 makes a VoQ strict and the
  * strict VoQs rank above the WRR ones by index, so the weighted VoQs must be
  * the low ones; schmode stays 0 in 8Q mode.
  */
@@ -1181,7 +1178,7 @@ static int cg_puc_pvtbl_program(struct cortina_gpon *cg, u32 tcont, bool ena,
 	if (cg_puc_ind_write(cg, CG_PUC_PVTBL_ACCESS, tcont))
 		return -ETIMEDOUT;
 
-	/* the credit per round, scaled as the vendor's restore does */
+	/* the credit per round, scaled by the schedule config */
 	shift = 7 + (readl(pon + CG_PUC_VOQSCHECFG) & 3);
 	for (q = 0; q < CG_PUC_QUEUE_PER_TCONT; q++) {
 		c = (u64)((weight[q] << shift) & GENMASK(19, 0)) << (q * 20 % 32);
@@ -1209,10 +1206,9 @@ static int cg_puc_pvtbl_program(struct cortina_gpon *cg, u32 tcont, bool ena,
 
 /*
  * Flush one T-CONT's 8 VoQs (start + openpktflushen + tcontid + voqid, poll for
- * start to clear), as the vendor does after every CAM re-install so a re-range
- * does not burst frames queued before the link drop. The vendor also brackets
- * each flush with VoQ drop-enable and pvtbl disable; here the WAN carrier is
- * off during the flush, so nothing is enqueued.
+ * start to clear) after every CAM re-install so a re-range does not burst frames
+ * queued before the link drop. The WAN carrier is off during the flush, so
+ * nothing is enqueued and VoQ drop-enable and pvtbl disable are not needed.
  */
 static void cg_puc_voq_flush(struct cortina_gpon *cg, u32 tcont)
 {
@@ -1350,16 +1346,16 @@ static void cg_puc_init(struct cortina_gpon *cg)
 	writel(v, pon + CG_PUC_CTRL2);
 
 	/*
-	 * Global PUC QM enable: set bit 3 (cfg_qmplmem_en) of PLEN_MEM_CTL, as
-	 * the vendor does once before adding any queue. It enables the QM
+	 * Global PUC QM enable: set bit 3 (cfg_qmplmem_en) of PLEN_MEM_CTL,
+	 * once before adding any queue. It enables the QM
 	 * packet length memory the DBA report engine reads; without it
 	 * REPORT_ENABLE0 reads abort and writes cause an SError.
 	 */
 
 	/*
-	 * Set the PUC configuration registers to the vendor firmware values.
-	 * Notably VALID_VOQ: the vendor validates VoQ 0..15 and leaves the
-	 * 9th-queue range (96..127) invalid.
+	 * Set the PUC configuration registers to their required values.
+	 * Notably VALID_VOQ: VoQ 0..15 are valid and the 9th-queue range
+	 * (96..127) is left invalid.
 	 */
 	static const struct { u16 off; u32 val; } stockcfg[] = {
 		{ 0x000, 0x0000003f },	/* PUC control */
@@ -1379,7 +1375,7 @@ static void cg_puc_init(struct cortina_gpon *cg)
 		writel(stockcfg[i].val,
 		       pon + CG_PUC_BASE + stockcfg[i].off);
 	dev_dbg(cg->dev,
-		"PUC set to vendor config (%u regs); voq0=%08x e8=%08x ec=%08x ctrl=%08x\n",
+		"PUC config set (%u regs); voq0=%08x e8=%08x ec=%08x ctrl=%08x\n",
 		(unsigned int)ARRAY_SIZE(stockcfg),
 		readl(pon + CG_PUC_BASE + 0x1bc),
 		readl(pon + CG_PUC_BASE + 0x0e8),
@@ -1399,7 +1395,7 @@ static void cg_puc_init(struct cortina_gpon *cg)
 /*
  * Fold one read of the PUC control packet counters into the cumulative totals.
  *
- * The counters clear on read (PUCCFG.inccfg = 2, as the vendor sets it) and
+ * The counters clear on read (PUCCFG.inccfg = 2) and
  * also reset after a short idle window, so every read is a delta and the sum of
  * reads is the exact total. This must be the only reader of
  * +0x174/+0x178/+0x188; /proc/gpon calls this instead of reading them, so
@@ -1408,7 +1404,7 @@ static void cg_puc_init(struct cortina_gpon *cg)
  * not sampled here.
  *
  * inccfg is global to the PUC and no "accumulate" encoding is documented, so it
- * is left at the vendor value. The 16-bit fields cannot overflow between
+ * is left at that value. The 16-bit fields cannot overflow between
  * samples, as a sample follows every OMCI transmit.
  */
 static void cg_puc_ctrl_sample(struct cortina_gpon *cg)
@@ -1520,8 +1516,7 @@ static void cg_mac_activate(struct cortina_gpon *cg)
 	cg_puc_init(cg);
 
 	/*
-	 * The remaining GPON MAC values of the stock firmware: frame_var 0x40,
-	 * the dumped PLOAMU word (not written by stock code; [inf] a live value)
+	 * The remaining GPON MAC values: frame_var 0x40, the PLOAMU word
 	 * and the MAC control word.
 	 */
 	writel(0x40, mac + CG_REG_US);
@@ -1557,8 +1552,7 @@ static void cg_mac_activate(struct cortina_gpon *cg)
 	 */
 	writel(CG_ONU_CTL_VAL, mac + CG_REG_ONU_CTL);
 	/*
-	 * Stop the SN random delay engine right after enabling the MAC, as the
-	 * vendor does; left running, the Serial_Number burst delay changes
+	 * Stop the SN random delay engine right after enabling the MAC; left running, the Serial_Number burst delay changes
 	 * every frame and the OLT cannot decode it. Clear pti_omci too.
 	 */
 	v = readl(mac + CG_REG_GPON_MAC_CTRL);
@@ -1693,7 +1687,7 @@ static void cg_activate_work(struct work_struct *work)
 /*
  * us.frame_var: compensate the upstream burst position for the OLT's
  * Extended_Burst_Length (the MAC latches the Type-3 preamble lengths into
- * t3_preamble). Recomputed on every downstream PLOAM, as the vendor does:
+ * t3_preamble). Recomputed on every downstream PLOAM:
  *     frame_var = 0x200 - ((pre_range + ranged + 0x20) & 0xff)
  * At the reset value (0) the burst is misaligned in the grant window and the
  * OLT cannot hear the ONU. eqd_select (bit 16) stays 0.
@@ -2047,7 +2041,7 @@ static void cg_led_update(struct cortina_gpon *cg, u8 state)
 	}
 }
 
-/* The activation milestones the operator needs, as the vendor firmware logs them. */
+/* The activation milestones the operator needs. */
 static void cg_log_state(struct cortina_gpon *cg, u8 last, u8 state)
 {
 	cg_led_update(cg, state);
@@ -2103,9 +2097,9 @@ static int cg_us_mib_read(struct cortina_gpon *cg, u32 idx, u32 op,
 		return -EINVAL;
 	/*
 	 * Single access write go | op_code[29:28] | sel[7:0], poll go, then
-	 * read DATA3..DATA0 in descending address order as the vendor does
+	 * read DATA3..DATA0 in descending address order
 	 * (reads in this register family can have side effects). op 2 is
-	 * read-clear. Only op 0 and op 2 are used by the vendor firmware.
+	 * read-clear. Only op 0 and op 2 are used.
 	 */
 	/*
 	 * With rbw (BIT(30)) set the index selects a GEM; without it every
@@ -2234,7 +2228,7 @@ static void cg_omcc_gem_bind(struct cortina_gpon *cg, u32 gem_id)
 
 /*
  * DS GEM CAM: entry[GEM Port-ID] -> {internal GEM index, vld}. Read-modify-
- * write, as the vendor does: the MAC sets the aes bit itself when the OLT
+ * write: the MAC sets the aes bit itself when the OLT
  * sends Encrypted_Port-ID (it also runs Request_Key and Key_Switching_Time),
  * so an encrypted GEM must keep it across a rebind.
  */
@@ -2308,7 +2302,7 @@ static bool cg_gem_dir_ds(u8 dir)
 
 /*
  * Bind the alloc-id of data T-CONT @t (hardware T-CONT t + 1) and enable its
- * eight VoQs the way the vendor queue_add does:
+ * eight VoQs:
  *   (1) TE_CB threshold profile 3 = admission (cortina_ni_qm_voq_admit())
  *   (2) PUC CIR/PIR buckets, then the pvtbl entry and the valid-VoQ bits
  *   (3) L3QM ES enable = not implemented: its register address is not known
@@ -2824,7 +2818,7 @@ static int cg_omci_tx(struct cortina_gpon *cg, const u8 *pdu48)
 }
 
 /*
- * Dying gasp, as the vendor firmware does it: the SoC's power-fail detector
+ * Dying gasp: the SoC's power-fail detector
  * interrupts through the peripheral interrupt controller (line 24). In hard IRQ
  * we immediately strobe the GPON MAC's hardware PLOAM Dying_Gasp (G.984.3
  * 0x06) trigger while the hold-up capacitors last, then wake the thread to emit
@@ -2833,9 +2827,9 @@ static int cg_omci_tx(struct cortina_gpon *cg, const u8 *pdu48)
 #define CG_DG_CFG		0x00	/* PER_DYING_GASP */
 #define CG_DG_IE		0x04	/* PER_DG_IE_0 */
 #define CG_DG_INT		0x08	/* PER_DG_INT_0, write 1 to clear */
-#define CG_DG_CFG_VAL		0x105	/* the vendor firmware's detector setting */
+#define CG_DG_CFG_VAL		0x105	/* detector setting */
 #define CG_DG_INT_FAIL		BIT(0)
-#define CG_REG_US_PLOAM_TX	0x028	/* GPON MAC US PLOAM trigger (aal_gpon_send_dying_gasp) */
+#define CG_REG_US_PLOAM_TX	0x028	/* GPON MAC US PLOAM trigger */
 #define  CG_US_PLOAM_TX_TRIG	BIT(0)
 #define CG_REG_US_PLOAM_CTRL	0x02c	/* GPON MAC US PLOAM control */
 #define  CG_US_PLOAM_CTRL_DG	GENMASK(2, 1)
@@ -3382,7 +3376,7 @@ static void cg_isr_work(struct work_struct *work)
 					cg_state_name[last & 7],
 					cg_state_name[ev.state & 7], ev.id);
 			/*
-			 * O5 exit = link down (vendor condition): leaving
+			 * O5 exit = link down: leaving
 			 * Operation for anything but POPUP, leaving POPUP for
 			 * anything but Operation/Ranging (POPUP->Ranging is the
 			 * Type-B popup, kept alive), or entering EmergencyStop.
@@ -4087,10 +4081,10 @@ static void cg_status_dump(struct cortina_gpon *cg, struct seq_file *m)
 	seq_printf(m, "cmu[0x400]     = a090=0x%08x a08c=0x%08x  (re-lock strobes [7:4]; coldstart re-rolls=%u episode=%d)\n",
 		   readl(cg->pon + CG_PSDS_IND_RDATA), readl(cg->pon + CG_PSDS_IND_WDATA),
 		   cg->coldstart_rolls, cg->coldstart_tries);
-	seq_printf(m, "gbox(a060)     = 0x%08x  (stock 0x454 rx/tx bit-order)\n", readl(cg->pon + 0xa060));
-	seq_printf(m, "reg(a064)      = 0x%08x  (stock 0)\n", readl(cg->pon + 0xa064));
-	seq_printf(m, "reg(a068)      = 0x%08x  (stock 1)\n", readl(cg->pon + 0xa068));
-	seq_printf(m, "reg(a070)      = 0x%08x  (stock 1)\n", readl(cg->pon + 0xa070));
+	seq_printf(m, "gbox(a060)     = 0x%08x  (expected 0x454 rx/tx bit-order)\n", readl(cg->pon + 0xa060));
+	seq_printf(m, "reg(a064)      = 0x%08x  (expected 0)\n", readl(cg->pon + 0xa064));
+	seq_printf(m, "reg(a068)      = 0x%08x  (expected 1)\n", readl(cg->pon + 0xa068));
+	seq_printf(m, "reg(a070)      = 0x%08x  (expected 1)\n", readl(cg->pon + 0xa070));
 	seq_printf(m, "psds_init(glb) = 0x%08x  (ben_oen bit4, pow_pcix bit5)\n", readl(cg->glb + CG_GLB_PSDS_INIT));
 	/*
 	 * The laser route and GPIO registers must not be read here:

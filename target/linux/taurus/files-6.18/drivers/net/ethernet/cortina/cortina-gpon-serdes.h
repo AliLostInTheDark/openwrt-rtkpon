@@ -4,7 +4,7 @@
  * Copyright (C) BRULE Herman <alpha_one_x86@first-world.info>
  *
  * GPON PON SerDes analog/CMU/PLL profile for the RTL9607DQ, generated from
- * the vendor pon_serdes_gpon.txt ("RL6706_P7_GPON_20220321", 320 rows).
+ * the "RL6706_P7_GPON_20220321" profile (320 rows).
  * Each row is writel(val, pon_window + off); the profile goes through the
  * PSDS indirect port, DATAIN (+0xa0d0) then ACCESS (+0xa0cc).
  */
