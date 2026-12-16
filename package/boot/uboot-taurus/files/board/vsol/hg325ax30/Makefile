@@ -1,3 +1,3 @@
 # SPDX-License-Identifier: GPL-2.0+
 
-obj-y	:= hg325ax30.o
+obj-y	:= hg325ax30.o lowlevel.o
