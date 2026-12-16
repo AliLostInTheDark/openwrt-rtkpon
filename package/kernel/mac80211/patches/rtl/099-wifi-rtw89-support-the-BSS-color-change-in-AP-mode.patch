@@ -1,0 +1,79 @@
+From b5733f62c4aa2097692d06401fe3a3fb49284c10 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 22:46:47 +0530
+Subject: [PATCH] wifi: rtw89: support the BSS color change in AP mode
+
+Advertise NL80211_EXT_FEATURE_BSS_COLOR, so that mac80211 checks the
+beacons of the neighbouring APs for the BSS color of this AP and tells
+hostapd about a collision, and so that hostapd can start a color change.
+
+mac80211 counts the color change down in the beacon template and leaves
+the end of the count to the driver. Let the beacon worker of the channel
+switch run for a color change too: it updates the beacon once per beacon
+interval, and calls ieee80211_color_change_finish() when the count is done.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.c     | 7 ++++++-
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 5 ++++-
+ 2 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 04fc881..61361de 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -6946,6 +6946,7 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
+ 	struct ieee80211_vif *vif = rtwvif_to_vif(rtwvif);
+ 	struct rtw89_dev *rtwdev = rtwvif->rtwdev;
+ 	struct ieee80211_bss_conf *bss_conf;
++	bool color_change;
+ 	unsigned int delay;
+ 
+ 	lockdep_assert_wiphy(wiphy);
+@@ -6956,7 +6957,8 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
+ 	rcu_read_lock();
+ 
+ 	bss_conf = rtw89_vif_rcu_dereference_link(rtwvif_link, true);
+-	if (!bss_conf->csa_active) {
++	color_change = bss_conf->color_change_active;
++	if (!bss_conf->csa_active && !color_change) {
+ 		rcu_read_unlock();
+ 		return;
+ 	}
+@@ -6970,6 +6972,8 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
+ 
+ 		wiphy_delayed_work_queue(wiphy, &rtwvif_link->csa_beacon_work,
+ 					 usecs_to_jiffies(delay));
++	} else if (color_change) {
++		ieee80211_color_change_finish(vif, rtwvif_link->link_id);
+ 	} else {
+ 		ieee80211_csa_finish(vif, rtwvif_link->link_id);
+ 	}
+@@ -8064,6 +8068,7 @@ static int rtw89_core_register_hw(struct rtw89_dev *rtwdev)
+ 	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
+ 	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_SCAN_RANDOM_SN);
+ 	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_SET_SCAN_DWELL);
++	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_BSS_COLOR);
+ 
+ 	ret = rtw89_core_set_supported_band(rtwdev);
+ 	if (ret) {
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 59c1d7e..c13921d 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -791,8 +791,11 @@ static void rtw89_ops_link_info_changed(struct ieee80211_hw *hw,
+ 		WRITE_ONCE(rtwvif_link->sync_bcn_tsf, 0);
+ 	}
+ 
+-	if (changed & BSS_CHANGED_BEACON)
++	if (changed & BSS_CHANGED_BEACON) {
+ 		rtw89_chip_h2c_update_beacon(rtwdev, rtwvif_link);
++		if (conf->color_change_active)
++			wiphy_delayed_work_queue(hw->wiphy, &rtwvif_link->csa_beacon_work, 0);
++	}
+ 
+ 	if (changed & BSS_CHANGED_ERP_SLOT)
+ 		rtw89_conf_tx(rtwdev, rtwvif_link);
+-- 
+2.43.0
+
