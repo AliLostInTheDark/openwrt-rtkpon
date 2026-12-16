@@ -376,6 +376,11 @@
 			"type": "boolean",
 			"default": true
 		},
+		"he_dl_ofdma": {
+			"description": "Whether the driver groups HE clients for DL OFDMA (rtw89).",
+			"type": "boolean",
+			"default": true
+		},
 		"hostapd_options": {
 			"type": "array",
 			"items": {

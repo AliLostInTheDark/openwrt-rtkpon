@@ -115,6 +115,10 @@ function setup_phy(phy, config, data) {
 		system(`iw phy ${phy} set rts ${config.rts}`);
 
 	txq.setup(phy, config);
+
+	let dl_ofdma = `/sys/kernel/debug/ieee80211/${phy}/rtw89/dl_ofdma`;
+	if (fs.access(dl_ofdma, 'w'))
+		fs.writefile(dl_ofdma, config.he_dl_ofdma ? '1' : '0');
 }
 
 function iw_htmode(config) {
