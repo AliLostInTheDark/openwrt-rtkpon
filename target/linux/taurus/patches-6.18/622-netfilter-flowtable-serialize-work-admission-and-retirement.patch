@@ -1,3 +1,4 @@
+From 2c7c757d9568c403eb91f19c389f88a4f5814824 Mon Sep 17 00:00:00 2001
 From: crysister <37686966+crysister@users.noreply.github.com>
 Date: Wed, 25 Nov 2026 00:01:55 +0800
 Subject: [PATCH] netfilter: flowtable: serialize work admission and retirement
@@ -20,10 +21,14 @@ Link: https://github.com/crysister/rtl9617c-immortalwrt/commit/01cc6aa
 [taken from target/linux/rtl9617c/patches-6.18/655]
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/net/netfilter/nf_flow_table_core.c
-===================================================================
---- linux-6.18.60.orig/net/netfilter/nf_flow_table_core.c
-+++ linux-6.18.60/net/netfilter/nf_flow_table_core.c
+ net/netfilter/nf_flow_table_core.c    | 18 ++++++++++++++----
+ net/netfilter/nf_flow_table_offload.c | 15 ++++++++++++---
+ 2 files changed, 26 insertions(+), 7 deletions(-)
+
+diff --git a/net/netfilter/nf_flow_table_core.c b/net/netfilter/nf_flow_table_core.c
+index f1fb0fa..3ccd801 100644
+--- a/net/netfilter/nf_flow_table_core.c
++++ b/net/netfilter/nf_flow_table_core.c
 @@ -373,7 +373,8 @@ void flow_offload_refresh(struct nf_flowtable *flow_table,
  		return;
  
@@ -34,7 +39,7 @@ Index: linux-6.18.60/net/netfilter/nf_flow_table_core.c
  		return;
  
  	nf_flow_offload_add(flow_table, flow);
-@@ -606,7 +607,8 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
+@@ -607,7 +608,8 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
  {
  	bool teardown;
  
@@ -44,7 +49,7 @@ Index: linux-6.18.60/net/netfilter/nf_flow_table_core.c
  		return;
  
  	teardown = test_bit(NF_FLOW_TEARDOWN, &flow->flags);
-@@ -626,8 +628,15 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
+@@ -627,8 +629,15 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
  		if (test_bit(NF_FLOW_HW, &flow->flags)) {
  			if (!test_bit(NF_FLOW_HW_DYING, &flow->flags))
  				nf_flow_offload_del(flow_table, flow);
@@ -61,7 +66,7 @@ Index: linux-6.18.60/net/netfilter/nf_flow_table_core.c
  		} else {
  			flow_offload_del(flow_table, flow);
  		}
-@@ -635,7 +644,8 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
+@@ -636,7 +645,8 @@ static void nf_flow_offload_gc_step(struct nf_flowtable *flow_table,
  		   test_bit(NF_FLOW_HW, &flow->flags) &&
  		   !test_bit(NF_FLOW_HW_DYING, &flow->flags)) {
  		nf_flow_offload_del(flow_table, flow);
@@ -71,10 +76,10 @@ Index: linux-6.18.60/net/netfilter/nf_flow_table_core.c
  		nf_flow_offload_stats(flow_table, flow);
  	}
  }
-Index: linux-6.18.60/net/netfilter/nf_flow_table_offload.c
-===================================================================
---- linux-6.18.60.orig/net/netfilter/nf_flow_table_offload.c
-+++ linux-6.18.60/net/netfilter/nf_flow_table_offload.c
+diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
+index 2efd0fc..c5d5e26 100644
+--- a/net/netfilter/nf_flow_table_offload.c
++++ b/net/netfilter/nf_flow_table_offload.c
 @@ -1090,8 +1090,11 @@ static void flow_offload_work_handler(struct work_struct *work)
  		default:
  			WARN_ON_ONCE(1);
@@ -106,3 +111,6 @@ Index: linux-6.18.60/net/netfilter/nf_flow_table_offload.c
  		return NULL;
  	}
  
+-- 
+2.43.0
+

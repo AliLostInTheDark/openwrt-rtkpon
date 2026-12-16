@@ -1,0 +1,52 @@
+From 57b6ad4eb97e83b31f9ab8eb57d41e5972ce0b96 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:19 +0530
+Subject: [PATCH] netfilter: flowtable: cap hardware offload workqueue
+ concurrency
+
+nf_flow_table_offload_init() allocates the add, del and stats workqueues
+unbound with max_active 0, which allows up to 256 concurrent workers per
+queue. A flow offload driver that programs its tables under one lock
+makes every extra worker sleep on that lock, so a burst of new flows
+(P2P, many short UDP flows) spawns a pile of blocked kworkers without
+programming flows any faster.
+
+Limit add and del to one active work item, which serializes the table
+changes the driver has to serialize anyway, and stats to two. WQ_SYSFS
+stays, so max_active can still be tuned at runtime.
+
+Based on a patch by lyq1996.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ net/netfilter/nf_flow_table_offload.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
+index 5cb41be..9db381f 100644
+--- a/net/netfilter/nf_flow_table_offload.c
++++ b/net/netfilter/nf_flow_table_offload.c
+@@ -1499,17 +1499,17 @@ EXPORT_SYMBOL_GPL(nf_flow_table_offload_setup);
+ int nf_flow_table_offload_init(void)
+ {
+ 	nf_flow_offload_add_wq  = alloc_workqueue("nf_ft_offload_add",
+-						  WQ_UNBOUND | WQ_SYSFS, 0);
++						  WQ_UNBOUND | WQ_SYSFS, 1);
+ 	if (!nf_flow_offload_add_wq)
+ 		return -ENOMEM;
+ 
+ 	nf_flow_offload_del_wq  = alloc_workqueue("nf_ft_offload_del",
+-						  WQ_UNBOUND | WQ_SYSFS, 0);
++						  WQ_UNBOUND | WQ_SYSFS, 1);
+ 	if (!nf_flow_offload_del_wq)
+ 		goto err_del_wq;
+ 
+ 	nf_flow_offload_stats_wq  = alloc_workqueue("nf_ft_offload_stats",
+-						    WQ_UNBOUND | WQ_SYSFS, 0);
++						    WQ_UNBOUND | WQ_SYSFS, 2);
+ 	if (!nf_flow_offload_stats_wq)
+ 		goto err_stats_wq;
+ 
+-- 
+2.43.0
+

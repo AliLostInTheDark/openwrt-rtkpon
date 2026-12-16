@@ -1,5 +1,8 @@
+From 7f255bc0bae3ab775d42dbd0a4b81674846d4ef7 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] netfilter: flowtable: trim L2 padding and orphan skb on fast path
+Date: Wed, 16 Dec 2026 19:45:19 +0530
+Subject: [PATCH] netfilter: flowtable: trim L2 padding and orphan skb on fast
+ path
 
 Short IP packets received over Ethernet (such as 40-byte pure TCP ACKs
 without TCP timestamps or small UDP datagrams) carry trailing L2 padding
@@ -25,12 +28,14 @@ socket ownership from TUN/local ingress does not leak into egress TX.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
- net/netfilter/nf_flow_table_ip.c | 48 ++++++++++++++++++++++++++++++--
- 1 file changed, 46 insertions(+), 2 deletions(-)
+ net/netfilter/nf_flow_table_ip.c | 44 ++++++++++++++++++++++++++++++--
+ 1 file changed, 42 insertions(+), 2 deletions(-)
 
+diff --git a/net/netfilter/nf_flow_table_ip.c b/net/netfilter/nf_flow_table_ip.c
+index 7dd78a1..3d4fc9f 100644
 --- a/net/netfilter/nf_flow_table_ip.c
 +++ b/net/netfilter/nf_flow_table_ip.c
-@@ -346,6 +346,8 @@ static unsigned int nf_flow_queue_xmit(s
+@@ -346,6 +346,8 @@ static unsigned int nf_flow_queue_xmit(struct net *net, struct sk_buff *skb,
  	struct net_device *dev = xmit->outdev;
  	unsigned int hh_len = LL_RESERVED_SPACE(dev);
  
@@ -39,7 +44,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	if (unlikely(skb_headroom(skb) < hh_len && dev->header_ops)) {
  		skb = skb_expand_head(skb, hh_len);
  		if (!skb)
-@@ -376,14 +378,25 @@ nf_flow_offload_lookup(struct nf_flowtab
+@@ -376,14 +378,25 @@ nf_flow_offload_lookup(struct nf_flowtable_ctx *ctx,
  	return flow_offload_lookup(flow_table, &tuple);
  }
  
@@ -66,7 +71,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	struct iphdr *iph;
  
  	dir = tuplehash->tuple.dir;
-@@ -395,6 +408,11 @@ static int nf_flow_offload_forward(struc
+@@ -395,6 +408,11 @@ static int nf_flow_offload_forward(struct nf_flowtable_ctx *ctx,
  
  	iph = (struct iphdr *)(skb_network_header(skb) + ctx->offset);
  	thoff = (iph->ihl * 4) + ctx->offset;
@@ -78,7 +83,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	if (nf_flow_state_check(flow, iph->protocol, skb, thoff))
  		return 0;
  
-@@ -412,6 +430,9 @@ static int nf_flow_offload_forward(struc
+@@ -412,6 +430,9 @@ static int nf_flow_offload_forward(struct nf_flowtable_ctx *ctx,
  	thoff -= ctx->offset;
  	skb_set_transport_header(skb, thoff);
  
@@ -88,7 +93,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	iph = ip_hdr(skb);
  	nf_flow_nat_ip(flow, skb, thoff, dir, iph);
  
-@@ -677,14 +698,25 @@ static int nf_flow_tuple_ipv6(struct nf_
+@@ -677,14 +698,25 @@ static int nf_flow_tuple_ipv6(struct nf_flowtable_ctx *ctx, struct sk_buff *skb,
  	return 0;
  }
  
@@ -115,7 +120,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	struct ipv6hdr *ip6h;
  
  	dir = tuplehash->tuple.dir;
-@@ -696,6 +728,11 @@ static int nf_flow_offload_ipv6_forward(
+@@ -696,6 +728,11 @@ static int nf_flow_offload_ipv6_forward(struct nf_flowtable_ctx *ctx,
  
  	ip6h = (struct ipv6hdr *)(skb_network_header(skb) + ctx->offset);
  	thoff = sizeof(*ip6h) + ctx->offset;
@@ -127,7 +132,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	if (nf_flow_state_check(flow, ip6h->nexthdr, skb, thoff))
  		return 0;
  
-@@ -712,6 +749,9 @@ static int nf_flow_offload_ipv6_forward(
+@@ -712,6 +749,9 @@ static int nf_flow_offload_ipv6_forward(struct nf_flowtable_ctx *ctx,
  	nf_flow_encap_pop(skb, tuplehash);
  	skb_set_transport_header(skb, sizeof(*ip6h));
  
@@ -137,3 +142,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	ip6h = ipv6_hdr(skb);
  	nf_flow_nat_ipv6(flow, skb, dir, ip6h);
  
+-- 
+2.43.0
+

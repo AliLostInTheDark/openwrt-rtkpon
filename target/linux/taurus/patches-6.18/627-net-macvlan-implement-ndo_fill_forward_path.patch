@@ -1,0 +1,100 @@
+From 27bd0482f6824f9a6e44c32d130e873cf2e9f626 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:20 +0530
+Subject: [PATCH] net: macvlan: implement ndo_fill_forward_path
+
+nf_flow_table_offload() resolves the egress port by walking
+dev_fill_forward_path() from the route's output device. The walk stops
+at the first device without ndo_fill_forward_path, so a flow leaving
+through a macvlan never reaches the port below it and stays in software
+even when that port can offload.
+
+Report DEV_PATH_ETHERNET for the macvlan and continue at its lower
+device. ctx->daddr is left alone: it holds the next-hop MAC that
+br_fill_forward_path() looks up in the FDB when a bridge sits below.
+
+Terminate the walk at the macvlan for macvtap (which shares
+macvlan_netdev_ops) and for a lower device in another netns. Refuse to
+offload for MACVLAN_MODE_SOURCE, and for bridge mode when the
+destination is another local macvlan, so offload does not bypass source
+MAC filtering or blackhole local macvlan to macvlan traffic.
+
+The firewall flowtable device list must name the port below the macvlan
+as well, otherwise the flow is dropped from offload.
+
+Based on a patch by laoguodong.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/macvlan.c | 48 +++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/drivers/net/macvlan.c b/drivers/net/macvlan.c
+index a804578..dfe7442 100644
+--- a/drivers/net/macvlan.c
++++ b/drivers/net/macvlan.c
+@@ -1172,6 +1172,53 @@ static int macvlan_dev_get_iflink(const struct net_device *dev)
+ 	return READ_ONCE(vlan->lowerdev->ifindex);
+ }
+ 
++static struct rtnl_link_ops macvlan_link_ops;
++
++static int macvlan_dev_fill_forward_path(struct net_device_path_ctx *ctx,
++					 struct net_device_path *path)
++{
++	struct macvlan_dev *vlan = netdev_priv(ctx->dev);
++	struct net_device *lower = READ_ONCE(vlan->lowerdev);
++	enum macvlan_mode mode;
++
++	/* Exclude macvtap (shares macvlan_netdev_ops) and cross-netns macvlans
++	 * by terminating the walk at ctx->dev, preserving software offload.
++	 */
++	if (ctx->dev->rtnl_link_ops != &macvlan_link_ops ||
++	    !net_eq(dev_net(ctx->dev), dev_net(lower))) {
++		path->type = DEV_PATH_ETHERNET;
++		path->dev = ctx->dev;
++		ctx->dev = NULL;
++		return 0;
++	}
++
++	mode = READ_ONCE(vlan->mode);
++	if (mode == MACVLAN_MODE_SOURCE)
++		return -1;
++
++	if (mode == MACVLAN_MODE_BRIDGE) {
++		const struct macvlan_dev *dest;
++		u8 daddr[ETH_ALEN + 2] = {};
++
++		if (is_multicast_ether_addr(ctx->daddr))
++			return -1;
++		ether_addr_copy(daddr, ctx->daddr);
++		dest = macvlan_hash_lookup(vlan->port, daddr);
++		if (dest && READ_ONCE(dest->mode) == MACVLAN_MODE_BRIDGE)
++			return -1;
++	}
++
++	/* macvlan does not rewrite the frame, so there is no encap entry to
++	 * describe and ctx->daddr keeps the next-hop destination MAC that
++	 * br_fill_forward_path() needs below us.
++	 */
++	path->type = DEV_PATH_ETHERNET;
++	path->dev = ctx->dev;
++	ctx->dev = lower;
++
++	return 0;
++}
++
+ static const struct ethtool_ops macvlan_ethtool_ops = {
+ 	.get_link		= ethtool_op_get_link,
+ 	.get_link_ksettings	= macvlan_ethtool_get_link_ksettings,
+@@ -1204,6 +1251,7 @@ static const struct net_device_ops macvlan_netdev_ops = {
+ #endif
+ 	.ndo_get_iflink		= macvlan_dev_get_iflink,
+ 	.ndo_features_check	= passthru_features_check,
++	.ndo_fill_forward_path	= macvlan_dev_fill_forward_path,
+ 	.ndo_hwtstamp_get	= macvlan_hwtstamp_get,
+ 	.ndo_hwtstamp_set	= macvlan_hwtstamp_set,
+ };
+-- 
+2.43.0
+

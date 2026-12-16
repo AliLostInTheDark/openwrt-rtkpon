@@ -1,6 +1,8 @@
+From 41cd00bb398d77ff5a4772af69071c9eb212c32e Mon Sep 17 00:00:00 2001
 From: crysister <37686966+crysister@users.noreply.github.com>
 Date: Tue, 24 Nov 2026 15:27:20 +0800
-Subject: [PATCH] netfilter: flowtable: match the PPPoE session in the offload rule
+Subject: [PATCH] netfilter: flowtable: match the PPPoE session in the offload
+ rule
 
 The forward path records a PPPoE session in the tuple encap, but
 nf_flow_rule_match() turns only the vlan encap into match keys. A driver
@@ -16,10 +18,14 @@ Link: https://github.com/crysister/rtl9617c-immortalwrt/commit/2433df0
  pppoe.mtu field of the PPPoE push action, which nothing here reads]
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/include/net/netfilter/nf_flow_table.h
-===================================================================
---- linux-6.18.60.orig/include/net/netfilter/nf_flow_table.h
-+++ linux-6.18.60/include/net/netfilter/nf_flow_table.h
+ include/net/netfilter/nf_flow_table.h |  1 +
+ net/netfilter/nf_flow_table_offload.c | 19 +++++++++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/include/net/netfilter/nf_flow_table.h b/include/net/netfilter/nf_flow_table.h
+index d733d26..0701801 100644
+--- a/include/net/netfilter/nf_flow_table.h
++++ b/include/net/netfilter/nf_flow_table.h
 @@ -25,6 +25,7 @@ struct nf_flow_key {
  	struct flow_dissector_key_basic			basic;
  	struct flow_dissector_key_vlan			vlan;
@@ -28,10 +34,10 @@ Index: linux-6.18.60/include/net/netfilter/nf_flow_table.h
  	union {
  		struct flow_dissector_key_ipv4_addrs	ipv4;
  		struct flow_dissector_key_ipv6_addrs	ipv6;
-Index: linux-6.18.60/net/netfilter/nf_flow_table_offload.c
-===================================================================
---- linux-6.18.60.orig/net/netfilter/nf_flow_table_offload.c
-+++ linux-6.18.60/net/netfilter/nf_flow_table_offload.c
+diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
+index e87b11f..2efd0fc 100644
+--- a/net/netfilter/nf_flow_table_offload.c
++++ b/net/netfilter/nf_flow_table_offload.c
 @@ -4,6 +4,7 @@
  #include <linux/netfilter.h>
  #include <linux/rhashtable.h>
@@ -72,3 +78,6 @@ Index: linux-6.18.60/net/netfilter/nf_flow_table_offload.c
  	mask->control.addr_type = 0xffff;
  	match->dissector.used_keys |= BIT_ULL(key->control.addr_type);
  	mask->basic.n_proto = 0xffff;
+-- 
+2.43.0
+
