@@ -1,0 +1,35 @@
+From f6c2ca83a092fa93c8f3d20a60208b6834e29e39 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 21:41:43 +0530
+Subject: [PATCH] wifi: rtw89: allow PHY BSS color configuration in AP mode
+
+rtw89_phy_set_bss_color() currently returns early whenever !vif->cfg.assoc.
+In AP mode vif->cfg.assoc is always false, so the baseband BSS color filter
+registers (bss_clr_vld and bss_clr_map_reg) were never programmed even when
+BSS_CHANGED_HE_BSS_COLOR fired.
+
+Allow NL80211_IFTYPE_AP to program the PHY BSS color registers alongside
+associated STA interfaces.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/phy.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 60b5a21..326ebbd 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -8652,7 +8652,8 @@ void rtw89_phy_set_bss_color(struct rtw89_dev *rtwdev,
+ 	rcu_read_lock();
+ 
+ 	bss_conf = rtw89_vif_rcu_dereference_link(rtwvif_link, true);
+-	if (!bss_conf->he_support || !vif->cfg.assoc) {
++	if (!bss_conf->he_support ||
++	    (vif->type != NL80211_IFTYPE_AP && !vif->cfg.assoc)) {
+ 		rcu_read_unlock();
+ 		return;
+ 	}
+-- 
+2.43.0
+
