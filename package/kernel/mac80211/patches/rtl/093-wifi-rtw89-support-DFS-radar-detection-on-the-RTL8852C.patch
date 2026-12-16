@@ -1,0 +1,1049 @@
+From e95e39bd8fd98cfee0dff82eca101607f336a135 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 03:15:14 +0530
+Subject: [PATCH] wifi: rtw89: support DFS radar detection on the RTL8852C
+
+Enable hardware-assisted DFS radar detection on the RTL8852C and wire it
+into mac80211 so an AP can run CAC and operate on DFS channels:
+
+* Configure R_AX_DFS_CFG0 to forward MAC radar pulse reports to the host
+  and toggle BB DFS_EN (R_UPD_P0/B_UPD_P0_EN) on start/stop.
+* Decode RTL8852C two-segment pulse reports (width in 200 ns, PRI in
+  25 us, chirp flag, and per-segment sequence number) with separate
+  segment 0/1 tracking for 160 MHz and 80 MHz TW-DFS.
+* Match radar bursts against FCC, ETSI, and Japan (W53/W56) tables with
+  idle vs. active-traffic (>= 2 Mbps) tolerances, within-report sequence
+  continuity checks, FCC/W56 12-second long-radar accumulation, and
+  false-radar drop guards.
+* Advertise radar_detect_widths on the RTL8852C interface combination,
+  arm/disarm radar detection across both channel contexts and emulated
+  channel contexts (including during CAC via rtw89_ops_config), and
+  notify mac80211 through ieee80211_radar_detected() with the channel
+  context that has radar detection enabled.
+* Keep the index of the channel context that carries the radar, instead of
+  assuming context 0, for the pulse matching.
+* Expose counters, region selection (fcc/etsi/jp), and the last raw
+  report through the dfs_rpt debugfs file, with the wiphy lock held.
+* Wait for the report engine to stop with a sleeping poll, because every
+  caller can sleep.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/Makefile   |   1 +
+ drivers/net/wireless/realtek/rtw89/chan.c     |   8 +
+ drivers/net/wireless/realtek/rtw89/core.c     |  59 +-
+ drivers/net/wireless/realtek/rtw89/core.h     |  40 ++
+ drivers/net/wireless/realtek/rtw89/debug.c    |  64 ++
+ drivers/net/wireless/realtek/rtw89/dfs.c      | 552 ++++++++++++++++++
+ drivers/net/wireless/realtek/rtw89/mac.c      |  24 +
+ drivers/net/wireless/realtek/rtw89/mac.h      |   5 +
+ drivers/net/wireless/realtek/rtw89/mac80211.c |  16 +-
+ drivers/net/wireless/realtek/rtw89/reg.h      |  12 +
+ drivers/net/wireless/realtek/rtw89/regd.c     |   4 +
+ 11 files changed, 783 insertions(+), 2 deletions(-)
+ create mode 100644 drivers/net/wireless/realtek/rtw89/dfs.c
+
+diff --git a/drivers/net/wireless/realtek/rtw89/Makefile b/drivers/net/wireless/realtek/rtw89/Makefile
+index 932ef13..b95fd9e 100644
+--- a/drivers/net/wireless/realtek/rtw89/Makefile
++++ b/drivers/net/wireless/realtek/rtw89/Makefile
+@@ -18,6 +18,7 @@ rtw89_core-y += core.o \
+ 		chan.o \
+ 		ser.o \
+ 		acpi.o \
++		dfs.o \
+ 		util.o
+ 
+ rtw89_core-$(CONFIG_PM) += wow.o
+diff --git a/drivers/net/wireless/realtek/rtw89/chan.c b/drivers/net/wireless/realtek/rtw89/chan.c
+index c0ef358..2fb382b 100644
+--- a/drivers/net/wireless/realtek/rtw89/chan.c
++++ b/drivers/net/wireless/realtek/rtw89/chan.c
+@@ -3367,6 +3367,8 @@ int rtw89_chanctx_ops_add(struct rtw89_dev *rtwdev,
+ 	cfg->idx = idx;
+ 	cfg->ref_count = 0;
+ 	hal->chanctx[idx].cfg = cfg;
++	if (ctx->radar_enabled)
++		rtw89_dfs_radar_config(rtwdev, true, idx);
+ 	return 0;
+ }
+ 
+@@ -3375,6 +3377,8 @@ void rtw89_chanctx_ops_remove(struct rtw89_dev *rtwdev,
+ {
+ 	struct rtw89_chanctx_cfg *cfg = (struct rtw89_chanctx_cfg *)ctx->drv_priv;
+ 
++	if (ctx->radar_enabled)
++		rtw89_dfs_radar_config(rtwdev, false, cfg->idx);
+ 	rtw89_config_entity_chandef(rtwdev, cfg->idx, NULL);
+ }
+ 
+@@ -3388,10 +3392,14 @@ void rtw89_chanctx_ops_change(struct rtw89_dev *rtwdev,
+ 	if (changed & IEEE80211_CHANCTX_CHANGE_WIDTH) {
+ 		rtw89_config_entity_chandef(rtwdev, idx, &ctx->def);
+ 		rtw89_set_channel(rtwdev);
++		rtw89_dfs_refresh_chan(rtwdev, idx);
+ 	}
+ 
+ 	if (changed & IEEE80211_CHANCTX_CHANGE_PUNCTURING)
+ 		rtw89_chan_update_punctured(rtwdev, idx, &ctx->def);
++
++	if (changed & IEEE80211_CHANCTX_CHANGE_RADAR)
++		rtw89_dfs_radar_config(rtwdev, ctx->radar_enabled, idx);
+ }
+ 
+ int rtw89_chanctx_ops_assign_vif(struct rtw89_dev *rtwdev,
+diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
+index 177ad73..04fc881 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.c
++++ b/drivers/net/wireless/realtek/rtw89/core.c
+@@ -217,6 +217,27 @@ static const struct ieee80211_iface_combination rtw89_iface_combs[] = {
+ 	},
+ };
+ 
++/* The RTL8852C reports the pulses of the radar detector of the PHY. */
++static const struct ieee80211_iface_combination rtw89_iface_combs_dfs[] = {
++	{
++		.limits = rtw89_iface_limits,
++		.n_limits = ARRAY_SIZE(rtw89_iface_limits),
++		.max_interfaces = RTW89_MAX_INTERFACE_NUM,
++		.num_different_channels = 1,
++		.radar_detect_widths = BIT(NL80211_CHAN_WIDTH_20_NOHT) |
++				       BIT(NL80211_CHAN_WIDTH_20) |
++				       BIT(NL80211_CHAN_WIDTH_40) |
++				       BIT(NL80211_CHAN_WIDTH_80) |
++				       BIT(NL80211_CHAN_WIDTH_160),
++	},
++	{
++		.limits = rtw89_iface_limits_mcc,
++		.n_limits = ARRAY_SIZE(rtw89_iface_limits_mcc),
++		.max_interfaces = 2,
++		.num_different_channels = 2,
++	},
++};
++
+ static const u8 rtw89_ext_capa_sta[] = {
+ 	[0] = WLAN_EXT_CAPA1_EXT_CHANNEL_SWITCHING,
+ 	[2] = WLAN_EXT_CAPA3_MULTI_BSSID_SUPPORT,
+@@ -4113,6 +4134,34 @@ out:
+ 	dev_kfree_skb_any(skb);
+ }
+ 
++static void rtw89_core_rx_process_dfs_rpt(struct rtw89_dev *rtwdev,
++					  struct sk_buff *skb)
++{
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++	u32 len = skb->len;
++	u32 pulses, dword0;
++	bool radar;
++
++	if (len < RTW89_DFS_RPT_HDR_SIZE)
++		return;
++
++	dword0 = get_unaligned_le32(skb->data);
++	pulses = (len - RTW89_DFS_RPT_HDR_SIZE) / RTW89_DFS_RPT_PULSE_SIZE;
++
++	spin_lock(&dfs->lock);
++	dfs->rpt_cnt++;
++	dfs->pulse_cnt += pulses;
++	dfs->drop_cnt += FIELD_GET(GENMASK(15, 0), dword0);
++	dfs->last_len = min_t(u32, len, RTW89_DFS_RPT_LAST_MAX);
++	memcpy(dfs->last, skb->data, dfs->last_len);
++	radar = rtw89_dfs_parse_rpt(rtwdev, skb->data + RTW89_DFS_RPT_HDR_SIZE,
++				    pulses) && dfs->radar_run;
++	spin_unlock(&dfs->lock);
++
++	if (radar)
++		rtw89_dfs_radar_detected(rtwdev);
++}
++
+ static void rtw89_core_rx_process_report(struct rtw89_dev *rtwdev,
+ 					 struct rtw89_rx_desc_info *desc_info,
+ 					 struct sk_buff *skb)
+@@ -4124,6 +4173,10 @@ static void rtw89_core_rx_process_report(struct rtw89_dev *rtwdev,
+ 	case RTW89_CORE_RX_TYPE_PPDU_STAT:
+ 		rtw89_core_rx_process_ppdu_sts(rtwdev, desc_info, skb);
+ 		break;
++	case RTW89_CORE_RX_TYPE_DFS_REPORT:
++		rtw89_core_rx_process_dfs_rpt(rtwdev, skb);
++		dev_kfree_skb_any(skb);
++		break;
+ 	default:
+ 		rtw89_debug(rtwdev, RTW89_DBG_TXRX, "unhandled pkt_type=%d\n",
+ 			    desc_info->pkt_type);
+@@ -7384,6 +7437,7 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
+ 	INIT_LIST_HEAD(&rtwdev->ba_list);
+ 	INIT_LIST_HEAD(&rtwdev->forbid_ba_list);
+ 	INIT_LIST_HEAD(&rtwdev->rtwvifs_list);
++	spin_lock_init(&rtwdev->dfs.lock);
+ 	INIT_LIST_HEAD(&rtwdev->early_h2c_list);
+ 	for (band = NL80211_BAND_2GHZ; band < NUM_NL80211_BANDS; band++) {
+ 		if (!(rtwdev->chip->support_bands & BIT(band)))
+@@ -8299,7 +8353,10 @@ struct rtw89_dev *rtw89_alloc_ieee80211_hw(struct device *device,
+ 		      RTW89_CHK_FW_FEATURE(NOTIFY_AP_INFO, &early_fw) &&
+ 		      RTW89_MLD_NON_STA_LINK_NUM == 1;
+ 
+-	hw->wiphy->iface_combinations = rtw89_iface_combs;
++	if (chip->chip_id == RTL8852C)
++		hw->wiphy->iface_combinations = rtw89_iface_combs_dfs;
++	else
++		hw->wiphy->iface_combinations = rtw89_iface_combs;
+ 
+ 	if (no_chanctx || chip->support_chanctx_num == 1)
+ 		hw->wiphy->n_iface_combinations = 1;
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index df3c78e..0960876 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6524,6 +6524,45 @@ struct rtw89_ofdma {
+ 	u8 track_cnt;
+ };
+ 
++#define RTW89_DFS_RPT_LAST_MAX 128
++#define RTW89_DFS_RPT_MAX_PULSES 64
++#define RTW89_DFS_TYPE_NUM 8
++
++struct rtw89_dfs_info {
++	spinlock_t lock; /* protects everything below */
++	enum nl80211_dfs_regions dfs_region; /* of the regulatory domain */
++	enum rtw89_chanctx_idx chanctx_idx; /* the radar is detected on */
++	struct_group(state,
++		bool rpt_en;
++		bool radar_run; /* mac80211 asked for radar detection */
++		enum nl80211_dfs_regions region;
++		u32 rpt_cnt;
++		u32 pulse_cnt;
++		u32 valid_cnt;
++		u32 drop_cnt;
++		u16 last_len;
++		u8 last[RTW89_DFS_RPT_LAST_MAX];
++
++		/* radar matching */
++		u32 radar_cnt;
++		u8 radar_type;
++		u32 type_cnt[RTW89_DFS_TYPE_NUM];
++		bool tw_en;
++		u8 lng_cnt[2];
++		u8 lng_cnt_pre[2];
++		bool lng_obsrv[2];
++		unsigned long lng_start[2];
++	);
++};
++
++void rtw89_dfs_reset(struct rtw89_dfs_info *dfs, enum nl80211_dfs_regions region);
++bool rtw89_dfs_parse_rpt(struct rtw89_dev *rtwdev, const u8 *data, u32 num);
++void rtw89_dfs_radar_config(struct rtw89_dev *rtwdev, bool enable,
++			    enum rtw89_chanctx_idx idx);
++void rtw89_dfs_refresh_chan(struct rtw89_dev *rtwdev,
++			    enum rtw89_chanctx_idx idx);
++void rtw89_dfs_radar_detected(struct rtw89_dev *rtwdev);
++
+ struct rtw89_dev {
+ 	struct ieee80211_hw *hw;
+ 	struct device *dev;
+@@ -6559,6 +6598,7 @@ struct rtw89_dev {
+ 	struct rtw89_ofdma ofdma;
+ 	bool dl_ofdma_off;
+ 	bool ul_ofdma_en;
++	struct rtw89_dfs_info dfs;
+ 	s8 txpwr_offset;
+ 	refcount_t refcount_ap_info;
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/debug.c b/drivers/net/wireless/realtek/rtw89/debug.c
+index ea27dca..1f56122 100644
+--- a/drivers/net/wireless/realtek/rtw89/debug.c
++++ b/drivers/net/wireless/realtek/rtw89/debug.c
+@@ -91,6 +91,7 @@ struct rtw89_debugfs {
+ 	struct rtw89_debugfs_priv static_pd_th;
+ 	struct rtw89_debugfs_priv dl_ofdma;
+ 	struct rtw89_debugfs_priv ul_ofdma;
++	struct rtw89_debugfs_priv dfs_rpt;
+ 	struct rtw89_debugfs_priv mlo_mode;
+ 	struct rtw89_debugfs_priv beacon_info;
+ 	struct rtw89_debugfs_priv diag_mac;
+@@ -4874,6 +4875,67 @@ rtw89_debug_priv_ul_ofdma_set(struct rtw89_dev *rtwdev,
+ 	return count;
+ }
+ 
++static ssize_t
++rtw89_debug_priv_dfs_rpt_get(struct rtw89_dev *rtwdev,
++			     struct rtw89_debugfs_priv *debugfs_priv,
++			     char *buf, size_t bufsz)
++{
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++	char *p = buf, *end = buf + bufsz;
++	u16 i;
++
++	spin_lock_bh(&dfs->lock);
++	p += scnprintf(p, end - p, "en %d region %d rpt %u pulse %u valid %u drop %u\n",
++		       dfs->rpt_en, dfs->region, dfs->rpt_cnt, dfs->pulse_cnt,
++		       dfs->valid_cnt, dfs->drop_cnt);
++	p += scnprintf(p, end - p, "radar %u last type %u:", dfs->radar_cnt,
++		       dfs->radar_type);
++	for (i = 0; i < RTW89_DFS_TYPE_NUM; i++)
++		p += scnprintf(p, end - p, " %u", dfs->type_cnt[i]);
++	p += scnprintf(p, end - p, "\n");
++	p += scnprintf(p, end - p, "last %u bytes:", dfs->last_len);
++	for (i = 0; i < dfs->last_len; i++)
++		p += scnprintf(p, end - p, "%s%02x", i % 8 ? "" : " ", dfs->last[i]);
++	p += scnprintf(p, end - p, "\n");
++	spin_unlock_bh(&dfs->lock);
++
++	return p - buf;
++}
++
++static ssize_t
++rtw89_debug_priv_dfs_rpt_set(struct rtw89_dev *rtwdev,
++			     struct rtw89_debugfs_priv *debugfs_priv,
++			     const char *buf, size_t count)
++{
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++	enum nl80211_dfs_regions region = NL80211_DFS_FCC;
++	char en[8] = {}, rg[8] = {};
++	bool enable;
++	int ret;
++
++	if (sscanf(buf, "%7s %7s", en, rg) < 1 || kstrtobool(en, &enable))
++		return -EINVAL;
++
++	if (!strcmp(rg, "etsi"))
++		region = NL80211_DFS_ETSI;
++	else if (!strcmp(rg, "jp"))
++		region = NL80211_DFS_JP;
++	else if (*rg && strcmp(rg, "fcc"))
++		return -EINVAL;
++
++	ret = rtw89_mac_cfg_dfs_rpt(rtwdev, enable);
++	if (ret)
++		return ret;
++
++	spin_lock_bh(&dfs->lock);
++	if (enable)
++		rtw89_dfs_reset(dfs, region);
++	dfs->rpt_en = enable;
++	spin_unlock_bh(&dfs->lock);
++
++	return count;
++}
++
+ #define RTW89_DIG_PD_TH_MIN_DBM		-102
+ #define RTW89_DIG_PD_TH_MAX_DBM		-40
+ #define RTW89_DIG_PD_TH_STEP		2
+@@ -5706,6 +5768,7 @@ static const struct rtw89_debugfs rtw89_debugfs_templ = {
+ 	.static_pd_th = rtw89_debug_priv_set_and_get(static_pd_th, RWLOCK),
+ 	.dl_ofdma = rtw89_debug_priv_set_and_get(dl_ofdma),
+ 	.ul_ofdma = rtw89_debug_priv_set_and_get(ul_ofdma),
++	.dfs_rpt = rtw89_debug_priv_set_and_get(dfs_rpt, RWLOCK),
+ 	.mlo_mode = rtw89_debug_priv_set_and_get(mlo_mode, RWLOCK),
+ 	.beacon_info = rtw89_debug_priv_get(beacon_info),
+ 	.diag_mac = rtw89_debug_priv_get(diag_mac, RSIZE_16K, RLOCK),
+@@ -5768,6 +5831,7 @@ void rtw89_debugfs_add_sec2(struct rtw89_dev *rtwdev, struct dentry *debugfs_top
+ 	rtw89_debugfs_add_rw(static_pd_th);
+ 	rtw89_debugfs_add_rw(dl_ofdma);
+ 	rtw89_debugfs_add_rw(ul_ofdma);
++	rtw89_debugfs_add_rw(dfs_rpt);
+ 	rtw89_debugfs_add_rw(mlo_mode);
+ 	rtw89_debugfs_add_r(beacon_info);
+ 	rtw89_debugfs_add_r(diag_mac);
+diff --git a/drivers/net/wireless/realtek/rtw89/dfs.c b/drivers/net/wireless/realtek/rtw89/dfs.c
+new file mode 100644
+index 0000000..9ab23e8
+--- /dev/null
++++ b/drivers/net/wireless/realtek/rtw89/dfs.c
+@@ -0,0 +1,552 @@
++// SPDX-License-Identifier: GPL-2.0 OR BSD-3-Clause
++/* Copyright(c) 2026  Ifran Ali
++ */
++
++#include "core.h"
++#include "debug.h"
++#include "mac.h"
++#include "phy.h"
++#include "reg.h"
++
++/* One report entry holds two pulses of 8852C: segment 0 and segment 1, the
++ * second one used when two-segment DFS is active (160 MHz or 80 MHz TW).
++ * Width is in 200 ns, interval in 25 us.
++ */
++#define RTW89_DFS_SG1_CHIRP		BIT_ULL(0)
++#define RTW89_DFS_SG1_PRI		GENMASK_ULL(8, 1)
++#define RTW89_DFS_SG1_PW		GENMASK_ULL(18, 9)
++#define RTW89_DFS_SG0_CHIRP		BIT_ULL(19)
++#define RTW89_DFS_SG0_PRI		GENMASK_ULL(27, 20)
++#define RTW89_DFS_SG0_PW		GENMASK_ULL(37, 28)
++#define RTW89_DFS_SG1_SEQ		GENMASK_ULL(55, 49)
++#define RTW89_DFS_SG0_SEQ		GENMASK_ULL(62, 56)
++
++#define RTW89_DFS_SEQ_MAX		127
++#define RTW89_DFS_MIN_PULSES		3
++#define RTW89_DFS_PRI_MIN		3
++#define RTW89_DFS_PRI_MAX		0xdc
++#define RTW89_DFS_TP_TH			2 /* Mbps */
++#define RTW89_DFS_PW_DIFF_IDLE		12
++#define RTW89_DFS_PW_DIFF_ACT		20
++#define RTW89_DFS_PRI_DIFF_IDLE		5
++#define RTW89_DFS_PRI_DIFF_ACT		170
++#define RTW89_DFS_LNG_PW_DIFF_IDLE	18
++#define RTW89_DFS_LNG_PW_DIFF_ACT	20
++#define RTW89_DFS_PW_MAX_TH		660
++#define RTW89_DFS_FAKE_CNT_TH		8
++#define RTW89_DFS_LNG_CHRP_MAX		3
++#define RTW89_DFS_LNG_INC_MIN		1
++#define RTW89_DFS_LONG_WINDOW		(12 * HZ)
++#define RTW89_DFS_TOL_IDLE		1 /* eighths of the range edge */
++#define RTW89_DFS_TOL_ACT		3
++#define RTW89_DFS_LONG_IDX		6
++
++struct rtw89_dfs_pulse {
++	u16 pw;
++	u8 pri;
++	u8 seq;
++	u8 seg;
++	bool chirp;
++};
++
++struct rtw89_dfs_type {
++	u16 pw_min, pw_max;
++	u16 pri_min, pri_max;
++	u8 ppb; /* pulses needed in one burst (idle) */
++	u8 ppb_tp; /* pulses needed under active traffic */
++	bool chirp; /* the pulses of the type are chirps */
++	bool track_pri; /* the burst must have a steady interval */
++};
++
++struct rtw89_dfs_seg_state {
++	u8 cnt[RTW89_DFS_TYPE_NUM];
++	u16 pw_lo[RTW89_DFS_TYPE_NUM];
++	u16 pw_hi[RTW89_DFS_TYPE_NUM];
++	u16 pri_lo[RTW89_DFS_TYPE_NUM];
++	u16 pri_hi[RTW89_DFS_TYPE_NUM];
++	u16 lng_pw_lo, lng_pw_hi;
++	u16 chrp_pw_lo, chrp_pw_hi;
++	u16 pw_max;
++	u8 chrp_cnt;
++	bool gap;
++	bool seen;
++};
++
++/* Radar type tables for the RTL8852C pulse report (200 ns PW, 25 us PRI). */
++static const struct rtw89_dfs_type rtw89_dfs_fcc[] = {
++	{5, 5, 20, 123, 11, 9, false, true},	/* type 1 */
++	{5, 25, 6, 10, 14, 11, false, true},	/* type 2 */
++	{30, 50, 8, 20, 10, 8, false, true},	/* type 3 */
++	{55, 100, 8, 20, 7, 6, false, true},	/* type 4 */
++	{5, 5, 13, 14, 9, 7, false, true},	/* type 6 */
++	{5, 5, 57, 58, 11, 9, false, true},	/* type 0 */
++	{250, 500, 40, 80, 9, 7, true, false},	/* type 5, long */
++};
++
++static const struct rtw89_dfs_type rtw89_dfs_etsi[] = {
++	{2, 25, 40, 200, 6, 4, false, true},	/* type 1 */
++	{2, 75, 25, 200, 9, 7, false, true},	/* type 2 */
++	{2, 150, 12, 18, 15, 12, false, true},	/* type 3 */
++	{100, 150, 10, 20, 12, 10, true, true},	/* type 4, chirp */
++	{2, 15, 100, 134, 12, 10, false, false}, /* type 5 */
++	{2, 15, 33, 100, 18, 15, false, false},	/* type 6 */
++};
++
++static const struct rtw89_dfs_type rtw89_dfs_jp_w53[] = {
++	{2, 25, 40, 200, 6, 4, false, true},	/* type 1 */
++	{2, 75, 25, 200, 9, 7, false, true},	/* type 2 */
++	{100, 550, 3, 200, 12, 11, true, true},	/* type 3 */
++	{100, 550, 3, 200, 12, 11, true, true},	/* type 4 */
++	{150, 160, 2, 36, 16, 15, true, true},	/* type 5 */
++	{150, 160, 2, 43, 14, 12, true, true},	/* type 6 */
++	{150, 160, 2, 44, 14, 12, true, true},	/* type 7 */
++	{150, 160, 2, 54, 12, 10, true, true},	/* type 8 */
++};
++
++static const struct rtw89_dfs_type rtw89_dfs_jp_w56[] = {
++	{2, 3, 55, 56, 11, 5, false, true},	/* type 1 */
++	{5, 5, 57, 58, 11, 5, false, true},	/* type 2 */
++	{10, 11, 80, 160, 11, 5, false, true},	/* type 3 */
++	{5, 25, 6, 10, 14, 11, false, true},	/* type 4 */
++	{30, 50, 8, 20, 10, 8, false, true},	/* type 5 */
++	{55, 100, 8, 20, 7, 6, false, true},	/* type 6 */
++	{250, 500, 40, 80, 9, 7, true, false},	/* type 7, long */
++	{5, 5, 13, 14, 8, 7, false, true},	/* type 8 */
++};
++
++static bool rtw89_dfs_is_w53(const struct rtw89_chan *chan)
++{
++	u8 ch = chan->primary_channel;
++
++	if (chan->band_width == RTW89_CHANNEL_WIDTH_160 && ch >= 36 && ch <= 48)
++		return true;
++
++	return ch >= 52 && ch <= 64;
++}
++
++static bool rtw89_dfs_is_w56(const struct rtw89_chan *chan)
++{
++	return chan->primary_channel >= 100 && chan->primary_channel <= 144;
++}
++
++static const struct rtw89_dfs_type *
++rtw89_dfs_types(enum nl80211_dfs_regions region, const struct rtw89_chan *chan,
++		u8 *num, bool *has_long)
++{
++	*has_long = false;
++
++	switch (region) {
++	case NL80211_DFS_FCC:
++		*num = ARRAY_SIZE(rtw89_dfs_fcc);
++		*has_long = true;
++		return rtw89_dfs_fcc;
++	case NL80211_DFS_ETSI:
++		*num = ARRAY_SIZE(rtw89_dfs_etsi);
++		return rtw89_dfs_etsi;
++	case NL80211_DFS_JP:
++		if (rtw89_dfs_is_w53(chan)) {
++			*num = ARRAY_SIZE(rtw89_dfs_jp_w53);
++			return rtw89_dfs_jp_w53;
++		}
++		if (rtw89_dfs_is_w56(chan)) {
++			*num = ARRAY_SIZE(rtw89_dfs_jp_w56);
++			*has_long = true;
++			return rtw89_dfs_jp_w56;
++		}
++		fallthrough;
++	default:
++		*num = 0;
++		return NULL;
++	}
++}
++
++static bool rtw89_dfs_in_range(const struct rtw89_dfs_type *t,
++			       const struct rtw89_dfs_pulse *p,
++			       u8 factor, bool use_pri)
++{
++	int pw_lo = min((int)t->pw_min - 1,
++			(int)(t->pw_min * (8 - factor) >> 3));
++	int pw_hi = max((int)t->pw_max + 1,
++			(int)(t->pw_max * (8 + factor) >> 3));
++	int pri_lo = t->pri_min * (8 - factor) >> 3;
++	int pri_hi = min((int)(t->pri_max * (8 + factor) >> 3),
++			 RTW89_DFS_PRI_MAX);
++
++	if (p->chirp != t->chirp)
++		return false;
++
++	if (p->pw < pw_lo || p->pw > pw_hi)
++		return false;
++
++	return !use_pri || (p->pri >= pri_lo && p->pri <= pri_hi);
++}
++
++static void rtw89_dfs_decode_one(bool is_tw, u64 v, struct rtw89_dfs_pulse *p)
++{
++	u16 sg0_pw = FIELD_GET(RTW89_DFS_SG0_PW, v);
++
++	if (!is_tw || sg0_pw) {
++		p->pw = sg0_pw;
++		p->pri = FIELD_GET(RTW89_DFS_SG0_PRI, v);
++		p->seq = FIELD_GET(RTW89_DFS_SG0_SEQ, v);
++		p->seg = 0;
++		p->chirp = !!(v & RTW89_DFS_SG0_CHIRP);
++		return;
++	}
++
++	p->pw = FIELD_GET(RTW89_DFS_SG1_PW, v);
++	p->pri = FIELD_GET(RTW89_DFS_SG1_PRI, v);
++	p->seq = FIELD_GET(RTW89_DFS_SG1_SEQ, v);
++	p->seg = 1;
++	p->chirp = !!(v & RTW89_DFS_SG1_CHIRP);
++}
++
++static void rtw89_dfs_long_reset(struct rtw89_dfs_info *dfs, u8 s)
++{
++	dfs->lng_cnt[s] = 0;
++	dfs->lng_cnt_pre[s] = 0;
++	dfs->lng_obsrv[s] = false;
++	dfs->lng_start[s] = 0;
++}
++
++static void rtw89_dfs_seg_init(struct rtw89_dfs_seg_state *st)
++{
++	memset(st, 0, sizeof(*st));
++	memset(st->pw_lo, 0xff, sizeof(st->pw_lo));
++	memset(st->pri_lo, 0xff, sizeof(st->pri_lo));
++	st->lng_pw_lo = U16_MAX;
++	st->chrp_pw_lo = U16_MAX;
++}
++
++static bool rtw89_dfs_query_tw_en(struct rtw89_dev *rtwdev,
++				  const struct rtw89_chan *chan)
++{
++	switch (chan->band_width) {
++	case RTW89_CHANNEL_WIDTH_160:
++		return true;
++	case RTW89_CHANNEL_WIDTH_80:
++		return !!rtw89_phy_read32_mask(rtwdev, R_SEG0R_TW_DFS_EN,
++					       B_SEG0R_TW_DFS_EN);
++	default:
++		return false;
++	}
++}
++
++/* Called with dfs->lock held. */
++void rtw89_dfs_reset(struct rtw89_dfs_info *dfs, enum nl80211_dfs_regions region)
++{
++	memset(&dfs->state, 0, sizeof(dfs->state));
++	dfs->region = region;
++}
++
++/* Called with dfs->lock held for every report: @data are @num entries of
++ * RTW89_DFS_RPT_PULSE_SIZE bytes. Counts the radar types found and tells
++ * whether there was one.
++ */
++bool rtw89_dfs_parse_rpt(struct rtw89_dev *rtwdev, const u8 *data, u32 num)
++{
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, dfs->chanctx_idx);
++	struct rtw89_dfs_pulse pulses[RTW89_DFS_RPT_MAX_PULSES];
++	struct rtw89_dfs_seg_state seg[2];
++	const struct rtw89_dfs_type *types;
++	bool has_long, is_tw, bypass_seg0, idle;
++	bool seq_seen[2] = {}, found = false;
++	u8 last_seq[2] = {}, last_seg = 0;
++	u8 factor, valid = 0, ntypes, nseg, s, i, j;
++	u16 pw_diff_max, pri_diff_max, lng_pw_diff_max;
++	u32 fake_cnt;
++
++	types = rtw89_dfs_types(dfs->region, chan, &ntypes, &has_long);
++	if (!types || !num)
++		return false;
++
++	is_tw = dfs->tw_en || chan->band_width == RTW89_CHANNEL_WIDTH_160;
++	bypass_seg0 = is_tw && chan->band_width == RTW89_CHANNEL_WIDTH_160 &&
++		      dfs->region != NL80211_DFS_FCC &&
++		      chan->primary_channel >= 36 &&
++		      chan->primary_channel <= 64;
++
++	idle = (rtwdev->stats.tx_throughput + rtwdev->stats.rx_throughput) <
++	       RTW89_DFS_TP_TH;
++	factor = idle ? RTW89_DFS_TOL_IDLE : RTW89_DFS_TOL_ACT;
++	pw_diff_max = idle ? RTW89_DFS_PW_DIFF_IDLE : RTW89_DFS_PW_DIFF_ACT;
++	pri_diff_max = idle ? RTW89_DFS_PRI_DIFF_IDLE : RTW89_DFS_PRI_DIFF_ACT;
++	lng_pw_diff_max = idle ? RTW89_DFS_LNG_PW_DIFF_IDLE :
++				 RTW89_DFS_LNG_PW_DIFF_ACT;
++
++	rtw89_dfs_seg_init(&seg[0]);
++	rtw89_dfs_seg_init(&seg[1]);
++
++	num = min_t(u32, num, RTW89_DFS_RPT_MAX_PULSES);
++	for (i = 0; i < num; i++) {
++		struct rtw89_dfs_pulse p;
++
++		rtw89_dfs_decode_one(is_tw, get_unaligned_le64(data + i * 8),
++				     &p);
++		s = p.seg;
++
++		/* Inspect sequence continuity within this report only. */
++		if (i != 0 && seq_seen[s] && last_seg == s) {
++			u8 prev = last_seq[s];
++
++			if (prev == RTW89_DFS_SEQ_MAX) {
++				if (p.seq != 0)
++					seg[s].gap = true;
++			} else if (abs((int)p.seq - (int)prev) > 1) {
++				seg[s].gap = true;
++			}
++		} else {
++			seq_seen[s] = true;
++		}
++		last_seq[s] = p.seq;
++		last_seg = s;
++
++		if (bypass_seg0 && s == 0)
++			continue;
++
++		seg[s].pw_max = max(seg[s].pw_max, p.pw);
++
++		/* Short intervals come with a flood of false pulses. */
++		if (p.pri < RTW89_DFS_PRI_MIN)
++			continue;
++
++		pulses[valid++] = p;
++		dfs->valid_cnt++;
++	}
++
++	if (!valid || (!has_long && valid < RTW89_DFS_MIN_PULSES))
++		return false;
++
++	fake_cnt = num - valid;
++
++	for (i = 0; i < valid; i++) {
++		const struct rtw89_dfs_pulse *p = &pulses[i];
++		struct rtw89_dfs_seg_state *st;
++		bool first;
++
++		s = p->seg;
++		st = &seg[s];
++		first = !st->seen;
++		st->seen = true;
++
++		if (has_long) {
++			if (dfs->lng_obsrv[s] &&
++			    time_after(jiffies,
++				       dfs->lng_start[s] + RTW89_DFS_LONG_WINDOW))
++				rtw89_dfs_long_reset(dfs, s);
++
++			if (p->chirp && !dfs->lng_obsrv[s]) {
++				dfs->lng_start[s] = jiffies;
++				dfs->lng_obsrv[s] = true;
++			}
++		}
++
++		if (p->chirp) {
++			st->chrp_cnt++;
++			st->chrp_pw_lo = min(st->chrp_pw_lo, p->pw);
++			st->chrp_pw_hi = max(st->chrp_pw_hi, p->pw);
++		}
++
++		for (j = 0; j < ntypes; j++) {
++			bool is_long = has_long && j == RTW89_DFS_LONG_IDX;
++
++			/* The first interval of a long burst is not real. */
++			if (!rtw89_dfs_in_range(&types[j], p, factor,
++						!(first && is_long)))
++				continue;
++
++			if (is_long) {
++				dfs->lng_cnt[s]++;
++				st->lng_pw_lo = min(st->lng_pw_lo, p->pw);
++				st->lng_pw_hi = max(st->lng_pw_hi, p->pw);
++				continue;
++			}
++
++			st->cnt[j]++;
++			st->pw_lo[j] = min(st->pw_lo[j], p->pw);
++			st->pw_hi[j] = max(st->pw_hi[j], p->pw);
++			if (!first) {
++				st->pri_lo[j] = min_t(u16, st->pri_lo[j], p->pri);
++				st->pri_hi[j] = max_t(u16, st->pri_hi[j], p->pri);
++			}
++		}
++	}
++
++	nseg = is_tw ? 2 : 1;
++	for (s = 0; s < nseg; s++) {
++		struct rtw89_dfs_seg_state *st = &seg[s];
++		u16 chrp_pw_diff = st->chrp_pw_hi >= st->chrp_pw_lo ?
++				   st->chrp_pw_hi - st->chrp_pw_lo : 0;
++		u16 lng_pw_diff = st->lng_pw_hi >= st->lng_pw_lo ?
++				  st->lng_pw_hi - st->lng_pw_lo : 0;
++		bool seg_found = false;
++
++		if (has_long) {
++			if (lng_pw_diff > lng_pw_diff_max ||
++			    chrp_pw_diff > lng_pw_diff_max ||
++			    st->pw_max > RTW89_DFS_PW_MAX_TH ||
++			    st->chrp_cnt > RTW89_DFS_LNG_CHRP_MAX ||
++			    (fake_cnt > RTW89_DFS_FAKE_CNT_TH && idle))
++				dfs->lng_cnt[s] = 0;
++			else if (dfs->lng_cnt[s] > dfs->lng_cnt_pre[s] &&
++				 dfs->lng_cnt[s] - dfs->lng_cnt_pre[s] <=
++				 RTW89_DFS_LNG_INC_MIN)
++				dfs->lng_cnt[s] = dfs->lng_cnt_pre[s];
++		}
++
++		for (j = 0; j < ntypes; j++) {
++			const struct rtw89_dfs_type *t = &types[j];
++			u8 ppb = idle ? t->ppb : t->ppb_tp;
++			bool is_long = has_long && j == RTW89_DFS_LONG_IDX;
++
++			if (is_long) {
++				if (dfs->lng_cnt[s] < ppb)
++					continue;
++				/* Long radar does not occur on seg0 of 160 MHz
++				 * ch 36..64; seg1 still covers the DFS half.
++				 */
++				if (s == 0 &&
++				    chan->band_width == RTW89_CHANNEL_WIDTH_160 &&
++				    chan->primary_channel >= 36 &&
++				    chan->primary_channel <= 64)
++					continue;
++			} else {
++				if (st->cnt[j] < ppb)
++					continue;
++				if (st->pw_hi[j] - st->pw_lo[j] > pw_diff_max)
++					continue;
++				if (t->track_pri &&
++				    st->pri_hi[j] > st->pri_lo[j] &&
++				    st->pri_hi[j] - st->pri_lo[j] > pri_diff_max)
++					continue;
++			}
++
++			/* False-radar drop guards (halbb_radar_detect). */
++			if (fake_cnt > RTW89_DFS_FAKE_CNT_TH && idle)
++				continue;
++			if (st->pw_max > RTW89_DFS_PW_MAX_TH)
++				continue;
++			if (chrp_pw_diff > lng_pw_diff_max)
++				continue;
++			if (st->gap &&
++			    chan->band_width < RTW89_CHANNEL_WIDTH_160)
++				continue;
++
++			dfs->radar_cnt++;
++			dfs->radar_type = j + 1;
++			dfs->type_cnt[j]++;
++			seg_found = true;
++			found = true;
++			rtw89_debug(rtwdev, RTW89_DBG_REGD,
++				    "radar seg %u type %u found\n", s, j + 1);
++		}
++
++		if (seg_found)
++			rtw89_dfs_long_reset(dfs, s);
++		else if (has_long)
++			dfs->lng_cnt_pre[s] = dfs->lng_cnt[s];
++	}
++
++	return found;
++}
++
++void rtw89_dfs_refresh_chan(struct rtw89_dev *rtwdev,
++			    enum rtw89_chanctx_idx idx)
++{
++	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, idx);
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++	bool tw_en;
++
++	if (rtwdev->chip->chip_id != RTL8852C || !dfs->radar_run)
++		return;
++
++	tw_en = rtw89_dfs_query_tw_en(rtwdev, chan);
++
++	spin_lock_bh(&dfs->lock);
++	dfs->chanctx_idx = idx;
++	dfs->tw_en = tw_en;
++	rtw89_dfs_long_reset(dfs, 0);
++	rtw89_dfs_long_reset(dfs, 1);
++	spin_unlock_bh(&dfs->lock);
++}
++
++static void rtw89_dfs_radar_start(struct rtw89_dev *rtwdev,
++				  enum rtw89_chanctx_idx idx)
++{
++	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, idx);
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++	bool tw_en = rtw89_dfs_query_tw_en(rtwdev, chan);
++
++	rtw89_debug(rtwdev, RTW89_DBG_REGD,
++		    "radar detection on, region %d tw %d\n",
++		    dfs->dfs_region, tw_en);
++
++	spin_lock_bh(&dfs->lock);
++	rtw89_dfs_reset(dfs, dfs->dfs_region);
++	dfs->chanctx_idx = idx;
++	dfs->tw_en = tw_en;
++	dfs->rpt_en = true;
++	dfs->radar_run = true;
++	spin_unlock_bh(&dfs->lock);
++
++	rtw89_phy_write32_mask(rtwdev, R_UPD_P0, B_UPD_P0_EN, 0);
++	rtw89_mac_cfg_dfs_rpt(rtwdev, true);
++	rtw89_phy_write32_mask(rtwdev, R_UPD_P0, B_UPD_P0_EN, 1);
++}
++
++static void rtw89_dfs_radar_stop(struct rtw89_dev *rtwdev)
++{
++	struct rtw89_dfs_info *dfs = &rtwdev->dfs;
++
++	rtw89_debug(rtwdev, RTW89_DBG_REGD, "radar detection off\n");
++	rtw89_mac_cfg_dfs_rpt(rtwdev, false);
++	rtw89_phy_write32_mask(rtwdev, R_UPD_P0, B_UPD_P0_EN, 0);
++
++	spin_lock_bh(&dfs->lock);
++	dfs->rpt_en = false;
++	dfs->radar_run = false;
++	spin_unlock_bh(&dfs->lock);
++}
++
++/* mac80211 asks for radar detection on the channel context @idx. Without
++ * channel contexts it only tells through the channel change of the hardware
++ * config, and the channel is the one of RTW89_CHANCTX_0.
++ */
++void rtw89_dfs_radar_config(struct rtw89_dev *rtwdev, bool enable,
++			    enum rtw89_chanctx_idx idx)
++{
++	if (rtwdev->chip->chip_id != RTL8852C)
++		return;
++
++	if (rtwdev->dfs.radar_run == enable)
++		return;
++
++	if (enable)
++		rtw89_dfs_radar_start(rtwdev, idx);
++	else
++		rtw89_dfs_radar_stop(rtwdev);
++}
++
++static void rtw89_dfs_find_radar_chanctx(struct ieee80211_hw *hw,
++					 struct ieee80211_chanctx_conf *conf,
++					 void *data)
++{
++	struct ieee80211_chanctx_conf **radar_conf = data;
++
++	if (conf->radar_enabled && !*radar_conf)
++		*radar_conf = conf;
++}
++
++/* Tell mac80211 which channel context saw the radar. mac80211 only compares
++ * the pointer, so it does not matter when the context goes away meanwhile.
++ */
++void rtw89_dfs_radar_detected(struct rtw89_dev *rtwdev)
++{
++	struct ieee80211_chanctx_conf *conf = NULL;
++
++	ieee80211_iter_chan_contexts_atomic(rtwdev->hw,
++					    rtw89_dfs_find_radar_chanctx, &conf);
++	if (conf)
++		ieee80211_radar_detected(rtwdev->hw, conf);
++}
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index d4286ae..e01b42b 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -3908,6 +3908,30 @@ static void rtw89_cpuio_imr_enable(struct rtw89_dev *rtwdev)
+ 	rtw89_write32_set(rtwdev, R_AX_CPUIO_ERR_IMR, B_AX_CPUIO_IMR_SET);
+ }
+ 
++/* The report goes to the host: DLE port 0, queue 0, 61 pulses or 80 ms. */
++int rtw89_mac_cfg_dfs_rpt(struct rtw89_dev *rtwdev, bool enable)
++{
++	u32 val;
++	int ret;
++
++	if (enable) {
++		val = B_AX_DFS_RPT_EN |
++		      u32_encode_bits(1, B_AX_DFS_BUF_MASK) |
++		      u32_encode_bits(1, B_AX_DFS_NUM_TH_MASK) |
++		      u32_encode_bits(3, B_AX_DFS_TIME_TH_MASK);
++		rtw89_write32(rtwdev, R_AX_DFS_CFG0, val);
++		return 0;
++	}
++
++	rtw89_write32_set(rtwdev, R_AX_DFS_CFG0, B_AX_STOP_DFS);
++	ret = read_poll_timeout(rtw89_read32, val, val & B_AX_DFS_IN_STOP,
++				100, 10000, false, rtwdev, R_AX_DFS_CFG0);
++	rtw89_write32_clr(rtwdev, R_AX_DFS_CFG0,
++			  B_AX_STOP_DFS | B_AX_DFS_RPT_EN);
++
++	return ret;
++}
++
+ static void rtw89_bbrpt_imr_enable(struct rtw89_dev *rtwdev)
+ {
+ 	const struct rtw89_imr_info *imr = rtwdev->chip->imr_info;
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.h b/drivers/net/wireless/realtek/rtw89/mac.h
+index 807536a..1b8ca25 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.h
++++ b/drivers/net/wireless/realtek/rtw89/mac.h
+@@ -1434,6 +1434,11 @@ void rtw89_mac_cfg_phy_rpt_bands(struct rtw89_dev *rtwdev, bool enable)
+ 	rtw89_mac_cfg_phy_rpt(rtwdev, RTW89_MAC_1, enable);
+ }
+ 
++#define RTW89_DFS_RPT_HDR_SIZE		8
++#define RTW89_DFS_RPT_PULSE_SIZE	8
++
++int rtw89_mac_cfg_dfs_rpt(struct rtw89_dev *rtwdev, bool enable);
++
+ static inline
+ int rtw89_mac_cfg_ppdu_status(struct rtw89_dev *rtwdev, u8 mac_idx, bool enable)
+ {
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index ec2ea7f..59c1d7e 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -98,12 +98,19 @@ static int rtw89_ops_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)
+ 		if (rtwdev->scanning)
+ 			rtw89_phy_survey_trigger(rtwdev, hw->conf.chandef.chan,
+ 						 25);
++		else if (hw->conf.radar_enabled && rtwdev->dfs.radar_run)
++			rtw89_dfs_refresh_chan(rtwdev, RTW89_CHANCTX_0);
++		else if (!rtwdev->scanning)
++			rtw89_dfs_radar_config(rtwdev, hw->conf.radar_enabled,
++					       RTW89_CHANCTX_0);
+ 	}
+ 
+ 	if ((changed & IEEE80211_CONF_CHANGE_IDLE) &&
+ 	    (hw->conf.flags & IEEE80211_CONF_IDLE) &&
+-	    !rtwdev->scanning)
++	    !rtwdev->scanning) {
++		rtw89_dfs_radar_config(rtwdev, false, RTW89_CHANCTX_0);
+ 		rtw89_enter_ips(rtwdev);
++	}
+ 
+ 	if (changed & IEEE80211_CONF_CHANGE_MONITOR)
+ 		rtw89_physts_parsing_init(rtwdev);
+@@ -861,6 +868,12 @@ static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
+ 	}
+ 	rtw89_queue_chanctx_work(rtwdev);
+ 
++	/* Emulated channel contexts hand the radar flag over through hw->conf
++	 * without calling the driver, so pick it up once the beacons start.
++	 */
++	if (hw->conf.radar_enabled)
++		rtw89_dfs_radar_config(rtwdev, true, rtwvif_link->chanctx_idx);
++
+ 	return 0;
+ }
+ 
+@@ -882,6 +895,7 @@ void rtw89_ops_stop_ap(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ 		return;
+ 	}
+ 
++	rtw89_dfs_radar_config(rtwdev, false, rtwvif_link->chanctx_idx);
+ 	rtw89_mac_bfer_stop_ap(rtwdev, rtwvif_link);
+ 
+ 	if (RTW89_CHK_FW_FEATURE(NOTIFY_AP_INFO, &rtwdev->fw))
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 128781a..21d00e3 100644
+--- a/drivers/net/wireless/realtek/rtw89/reg.h
++++ b/drivers/net/wireless/realtek/rtw89/reg.h
+@@ -3426,6 +3426,16 @@
+ #define B_AX_BACAM_RST_MASK GENMASK(1, 0)
+ #define S_AX_BACAM_RST_ALL 2
+ 
++#define R_AX_DFS_CFG0 0x9630
++#define B_AX_DFS_QID_MASK GENMASK(29, 24)
++#define B_AX_DFS_PRTID_MASK GENMASK(22, 20)
++#define B_AX_DFS_TIME_TH_MASK GENMASK(11, 10)
++#define B_AX_DFS_NUM_TH_MASK GENMASK(9, 8)
++#define B_AX_DFS_BUF_MASK GENMASK(7, 6)
++#define B_AX_DFS_IN_STOP BIT(5)
++#define B_AX_STOP_DFS BIT(4)
++#define B_AX_DFS_RPT_EN BIT(0)
++
+ #define R_AX_PPDU_STAT 0xCE40
+ #define R_AX_PPDU_STAT_C1 0xEE40
+ #define B_AX_PPDU_STAT_RPT_TRIG BIT(8)
+@@ -8852,6 +8862,8 @@
+ #define B_P0_RSTB_WATCH_DOG BIT(0)
+ #define B_P1_RSTB_WATCH_DOG BIT(1)
+ #define B_UPD_P0_EN BIT(31)
++#define R_SEG0R_TW_DFS_EN 0x4D30
++#define B_SEG0R_TW_DFS_EN BIT(0)
+ #define R_EMLSR 0x0044
+ #define B_EMLSR_PARM GENMASK(27, 12)
+ #define R_CHK_LPS_STAT_BE4 0x3007C
+diff --git a/drivers/net/wireless/realtek/rtw89/regd.c b/drivers/net/wireless/realtek/rtw89/regd.c
+index eaf7ff9..f9dcaa9 100644
+--- a/drivers/net/wireless/realtek/rtw89/regd.c
++++ b/drivers/net/wireless/realtek/rtw89/regd.c
+@@ -899,6 +899,10 @@ void rtw89_regd_notifier(struct wiphy *wiphy, struct regulatory_request *request
+ 	wiphy_lock(wiphy);
+ 	rtw89_leave_ps_mode(rtwdev);
+ 
++	spin_lock_bh(&rtwdev->dfs.lock);
++	rtwdev->dfs.dfs_region = request->dfs_region;
++	spin_unlock_bh(&rtwdev->dfs.lock);
++
+ 	if (rtwdev->regulatory.programmed)
+ 		goto policy;
+ 
+-- 
+2.43.0
+
