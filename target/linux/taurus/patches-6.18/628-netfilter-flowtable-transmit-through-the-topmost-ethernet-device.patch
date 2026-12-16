@@ -1,0 +1,57 @@
+From e50c31e6ec73b5a2b32d705ce64ac89c5b53ea7e Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:20 +0530
+Subject: [PATCH] netfilter: flowtable: transmit through the topmost ethernet
+ device
+
+A macvlan that reports its forward path resolves to the port underneath,
+and only VLAN and PPPoE entries pick the device the software path
+transmits through, so the flow ends up transmitting through that port.
+The flow then carries nothing of the macvlan: nothing tears it down when
+the macvlan goes away, and the software flowtable builds the ethernet
+header from the port's address instead of the macvlan's.
+
+An ethernet entry followed by another one forwards through a device
+below it. Use it as the transmit device, as the VLAN or PPPoE entry above
+it is used, and leave the hardware entry on the port. The teardown of
+flows bound to a netdevice already looks at out.ifindex.
+
+If a bridge already sits above such an intermediate ethernet device,
+skip the offload: FDB validation only walks VLANs up from hw_outdev, so
+FDB GC would keep tearing the flow down.
+
+Based on a patch by lyq1996.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ net/netfilter/nf_flow_table_path.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/net/netfilter/nf_flow_table_path.c b/net/netfilter/nf_flow_table_path.c
+index 39a5ea9..c35ec6b 100644
+--- a/net/netfilter/nf_flow_table_path.c
++++ b/net/netfilter/nf_flow_table_path.c
+@@ -125,6 +125,20 @@ static int nft_dev_path_info(const struct net_device_path_stack *stack,
+ 			if (is_zero_ether_addr(info->h_source))
+ 				memcpy(info->h_source, path->dev->dev_addr, ETH_ALEN);
+ 
++			/* An ethernet device that forwards through another one, a
++			 * macvlan for instance, is what the software path transmits
++			 * through.  The hardware entry still leaves through the port
++			 * below it.  Skip offloading when a bridge sits above it, as
++			 * FDB validation only walks VLANs up from hw_outdev.
++			 */
++			if (path->type == DEV_PATH_ETHERNET &&
++			    i + 1 < stack->num_paths) {
++				if (info->bridge_path)
++					return -1;
++				if (!info->outdev)
++					info->outdev = path->dev;
++			}
++
+ 			if (path->type == DEV_PATH_ETHERNET ||
+ 			    path->type == DEV_PATH_IEEE80211)
+ 				break;
+-- 
+2.43.0
+
