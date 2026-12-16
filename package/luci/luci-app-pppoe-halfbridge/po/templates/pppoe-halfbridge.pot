@@ -1,0 +1,211 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:139
+msgid "1 hour"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:138
+msgid "15 minutes"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:136
+msgid "2 minutes"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:137
+msgid "5 minutes"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:160
+msgid "Clear Leases & Pins"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:42
+msgid "DHCPv4 Server (nbdhcpd)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:43
+msgid "DHCPv6-PD / RA (nbdhcp6d)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:86
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:96
+msgid "DUID"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:84
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:94
+msgid "Delegated Prefix"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:126
+msgid "Downstream LAN Interface"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:120
+msgid "Enable PPPoE Half-Bridge"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:22
+msgid "Expired"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:61
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:71
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:87
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:97
+msgid "Expires"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:39
+msgid "Gateway on %s"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/root/usr/share/rpcd/acl.d/luci-app-pppoe-halfbridge.json:3
+msgid "Grant access to PPPoE Half-Bridge status and configuration"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:58
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:68
+msgid "Host Name"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:60
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:70
+msgid "IP Address"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:173
+msgid "IPv4 DHCP Lease Table (nbdhcpd)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:41
+msgid "IPv6 Prefix (PD)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:178
+msgid "IPv6 Prefix Delegation Leases (nbdhcp6d)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:38
+msgid "ISP Gateway"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:135
+msgid "Lease Time"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:59
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:69
+msgid "MAC Address"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:72
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:98
+msgid "No"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:76
+msgid "No active IPv4 half-bridge leases."
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:102
+msgid "No active IPv6-PD half-bridge leases."
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:41
+msgid "None"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:40
+msgid "None (PPPoE address only)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:143
+msgid ""
+"Optional ISP-routed IPv4 CIDR (e.g. 203.0.113.0/29) routed to the downstream "
+"LAN port."
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:37
+msgid "PPPoE Address"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/root/usr/share/luci/menu.d/luci-app-pppoe-halfbridge.json:3
+msgid "PPPoE Half-Bridge"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:114
+msgid "PPPoE Half-Bridge Configuration"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:169
+msgid "PPPoE Half-Bridge Status"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:130
+msgid "Point-to-Point Gateway"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:49
+msgid "Property"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:40
+msgid "Routed Subnet"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:142
+msgid "Routed Subnet (optional)"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:85
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:95
+msgid "Router Link-Local"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:42
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:43
+msgid "Running"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:117
+msgid "Settings"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:36
+msgid "State"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:62
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:72
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:88
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:98
+msgid "Static"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:42
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:43
+msgid "Stopped"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:115
+msgid ""
+"Terminates PPPoE on the ONT with hardware L3/PPPoE acceleration and leases "
+"the public /32 IPv4 address (and IPv6 prefix via DHCPv6-PD) to a downstream "
+"router using standalone nbdhcpd/nbdhcp6d daemons."
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:36
+msgid "Unknown"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:122
+msgid "WAN Interface"
+msgstr ""
+
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:72
+#: package/luci/luci-app-pppoe-halfbridge/htdocs/luci-static/resources/view/network/pppoe-halfbridge.js:98
+msgid "Yes"
+msgstr ""

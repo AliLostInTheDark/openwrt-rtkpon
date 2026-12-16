@@ -1,0 +1,138 @@
+'use strict';
+
+import { open, stat } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+function pid_alive(path) {
+	const f = open(path, 'r');
+	if (!f)
+		return false;
+	const pid = trim(f.read('all') || '');
+	f.close();
+	if (!length(pid))
+		return false;
+	return !!stat('/proc/' + pid);
+}
+
+function get_status() {
+	const uci = cursor();
+	const cfg = uci.get_all('pppoe_halfbridge', 'main') || {};
+	const enabled = (cfg.enabled == '1');
+	const wan_iface = cfg.wan_iface || 'wan';
+	const lan_iface = cfg.lan_iface || 'lan1';
+	const gateway = cfg.gateway || '192.0.2.1';
+	const routed_subnet = cfg.routed_subnet || '';
+
+	let wan_ip = null;
+	let isp_gateway = null;
+	let wan_up = false;
+	let wan6_prefix = null;
+
+	const ubus = connect();
+	if (ubus) {
+		const st = ubus.call('network.interface.' + wan_iface, 'status', {});
+		if (st) {
+			wan_up = !!st.up;
+			if (st['ipv4-address'] && st['ipv4-address'][0])
+				wan_ip = st['ipv4-address'][0].address;
+			if (st.route) {
+				for (let r in st.route) {
+					if (r.target == '0.0.0.0' && r.mask == 0 && r.nexthop) {
+						isp_gateway = r.nexthop;
+						break;
+					}
+				}
+			}
+			if (st['ipv6-prefix'] && st['ipv6-prefix'][0])
+				wan6_prefix = st['ipv6-prefix'][0].address + '/' + st['ipv6-prefix'][0].mask;
+		}
+		if (!wan6_prefix) {
+			const st6 = ubus.call('network.interface.' + wan_iface + '6', 'status', {});
+			if (st6 && st6['ipv6-prefix'] && st6['ipv6-prefix'][0])
+				wan6_prefix = st6['ipv6-prefix'][0].address + '/' + st6['ipv6-prefix'][0].mask;
+		}
+		ubus.disconnect();
+	}
+
+	const dhcp_running = pid_alive('/var/run/nbdhcpd.pid');
+	const dhcp6_running = pid_alive('/var/run/nbdhcp6d.pid');
+	const state = !enabled ? 'Disabled' : (wan_up && wan_ip && dhcp_running ? 'Up' : 'Down');
+
+	const leases = [];
+	if (enabled && dhcp_running) {
+		const lf = open('/tmp/pppoe-halfbridge.leases', 'r');
+		if (lf) {
+			const now = time();
+			for (let line = lf.read('line'); length(line); line = lf.read('line')) {
+				const parts = split(trim(line), /[ \t]+/);
+				if (length(parts) >= 5) {
+					const exp = int(parts[0]);
+					push(leases, {
+						expires: exp > now ? (exp - now) : 0,
+						mac: parts[1],
+						ip: parts[2],
+						pinned: parts[3] == '1',
+						hostname: parts[4] != '-' ? parts[4] : '*'
+					});
+				}
+			}
+			lf.close();
+		}
+	}
+
+	const leases6 = [];
+	if (enabled && dhcp6_running) {
+		const lf6 = open('/tmp/pppoe-halfbridge6.leases', 'r');
+		if (lf6) {
+			const now = time();
+			for (let line = lf6.read('line'); length(line); line = lf6.read('line')) {
+				const parts = split(trim(line), /[ \t]+/);
+				if (length(parts) >= 6) {
+					const exp = int(parts[0]);
+					push(leases6, {
+						expires: exp > now ? (exp - now) : 0,
+						duid: parts[1],
+						iaid: parts[2],
+						prefix: parts[3],
+						link_local: parts[4] != '-' ? parts[4] : '-',
+						pinned: parts[5] == '1'
+					});
+				}
+			}
+			lf6.close();
+		}
+	}
+
+	return {
+		enabled: enabled,
+		state: state,
+		wan_iface: wan_iface,
+		lan_iface: lan_iface,
+		wan_ip: wan_ip,
+		isp_gateway: isp_gateway,
+		gateway: gateway,
+		routed_subnet: routed_subnet,
+		wan6_prefix: wan6_prefix,
+		dhcp_running: dhcp_running,
+		dhcp6_running: dhcp6_running,
+		leases: leases,
+		leases6: leases6
+	};
+}
+
+return {
+	'luci.pppoe-halfbridge': {
+		status: {
+			call: function() {
+				return get_status();
+			}
+		},
+		clear_leases: {
+			call: function() {
+				const rc = system(['/usr/libexec/pppoe-halfbridge.sh', 'clear_leases']);
+				return { result: rc == 0 };
+			}
+		}
+	}
+};
