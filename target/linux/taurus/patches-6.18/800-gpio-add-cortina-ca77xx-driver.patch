@@ -1,4 +1,6 @@
+From 208932988568204b960f676f96cc834c90efd430 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:21 +0530
 Subject: [PATCH] gpio: add the Cortina Access CA77xx GPIO driver to the build
 
 Add the Kconfig entry and Makefile line of the GPIO controller driver of
@@ -6,10 +8,14 @@ Cortina Access CA77xx and Realtek RTL9607DQ SoCs.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/drivers/gpio/Kconfig
-===================================================================
---- linux-6.18.60.orig/drivers/gpio/Kconfig
-+++ linux-6.18.60/drivers/gpio/Kconfig
+ drivers/gpio/Kconfig  | 7 +++++++
+ drivers/gpio/Makefile | 1 +
+ 2 files changed, 8 insertions(+)
+
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index 33ba7a0..8dc018a 100644
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
 @@ -261,6 +261,13 @@ config GPIO_CLPS711X
  	help
  	  Say yes here to support GPIO on CLPS711X SoCs.
@@ -24,11 +30,11 @@ Index: linux-6.18.60/drivers/gpio/Kconfig
  config GPIO_DAVINCI
  	tristate "TI Davinci/Keystone GPIO support"
  	default y if ARCH_DAVINCI
-Index: linux-6.18.60/drivers/gpio/Makefile
-===================================================================
---- linux-6.18.60.orig/drivers/gpio/Makefile
-+++ linux-6.18.60/drivers/gpio/Makefile
-@@ -52,6 +52,7 @@ obj-$(CONFIG_GPIO_BT8XX)		+= gpio-bt8xx.
+diff --git a/drivers/gpio/Makefile b/drivers/gpio/Makefile
+index 206b69e..960a72d 100644
+--- a/drivers/gpio/Makefile
++++ b/drivers/gpio/Makefile
+@@ -52,6 +52,7 @@ obj-$(CONFIG_GPIO_BT8XX)		+= gpio-bt8xx.o
  obj-$(CONFIG_GPIO_CADENCE)		+= gpio-cadence.o
  obj-$(CONFIG_GPIO_CGBC)			+= gpio-cgbc.o
  obj-$(CONFIG_GPIO_CLPS711X)		+= gpio-clps711x.o
@@ -36,3 +42,6 @@ Index: linux-6.18.60/drivers/gpio/Makefile
  obj-$(CONFIG_GPIO_SNPS_CREG)		+= gpio-creg-snps.o
  obj-$(CONFIG_GPIO_CROS_EC)		+= gpio-cros-ec.o
  obj-$(CONFIG_GPIO_CRYSTAL_COVE)		+= gpio-crystalcove.o
+-- 
+2.43.0
+

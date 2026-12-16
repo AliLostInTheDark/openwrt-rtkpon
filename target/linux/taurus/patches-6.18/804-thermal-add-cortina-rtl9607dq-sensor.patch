@@ -1,4 +1,6 @@
+From a4d0787c4b238679ed74a6e2d00f98f00bc8c441 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:21 +0530
 Subject: [PATCH] thermal: add the Realtek RTL9607DQ sensor driver to the build
 
 Add the Kconfig entry and Makefile line of the thermal driver for the
@@ -6,10 +8,15 @@ on-die sensor of the Realtek RTL9607DQ SoC.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/thermal/Kconfig  | 7 +++++++
+ drivers/thermal/Makefile | 1 +
+ 2 files changed, 8 insertions(+)
+
 diff --git a/drivers/thermal/Kconfig b/drivers/thermal/Kconfig
+index a09c188..83c4a79 100644
 --- a/drivers/thermal/Kconfig
 +++ b/drivers/thermal/Kconfig
-@@ -517,4 +517,11 @@
+@@ -517,4 +517,11 @@ config LOONGSON2_THERMAL
  	  is higher than the high temperature threshold or lower than the low
  	  temperature threshold, the interrupt will occur.
  
@@ -22,11 +29,15 @@ diff --git a/drivers/thermal/Kconfig b/drivers/thermal/Kconfig
 +
  endif
 diff --git a/drivers/thermal/Makefile b/drivers/thermal/Makefile
+index d771897..bfbed1b 100644
 --- a/drivers/thermal/Makefile
 +++ b/drivers/thermal/Makefile
-@@ -67,4 +67,5 @@
+@@ -67,4 +67,5 @@ obj-$(CONFIG_AMLOGIC_THERMAL)     += amlogic_thermal.o
  obj-$(CONFIG_SPRD_THERMAL)	+= sprd_thermal.o
  obj-$(CONFIG_KHADAS_MCU_FAN_THERMAL)	+= khadas_mcu_fan.o
  obj-$(CONFIG_LOONGSON2_THERMAL)	+= loongson2_thermal.o
 +obj-$(CONFIG_CORTINA_THERMAL)	+= cortina-thermal.o
  obj-$(CONFIG_THERMAL_CORE_TESTING)	+= testing/
+-- 
+2.43.0
+

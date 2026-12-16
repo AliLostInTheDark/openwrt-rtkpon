@@ -70,7 +70,7 @@ static bool gpon_edge_gw_mac(struct net_device *dev, __be32 gw, u8 *mac)
  * ★★★ WHY THE EXTRA ARGUMENTS EXIST. This function follows the ROUTE to learn
  * the WAN address, the next hop and its MAC -- which is right, and is its job.
  * What was wrong was requiring the ROUTED device to BE the port: on a PPPoE WAN
- * the route egresses the `ppp` netdev, so 1056 flows were refused on the X111W
+ * the route egresses the `ppp` netdev, so 1056 flows were refused
  * (MEASURED 2026-09-18) for a path the infrastructure had already resolved onto
  * our port. The netfilter flowtable "discovers the real netdevice behind VLAN
  * and PPPoE netdevices" and hands the encapsulation over as an ACTION, so the
@@ -115,7 +115,7 @@ int gpon_edge_read_via(struct net_device *lan, struct net_device *wan,
 	 * on this interface's own subnet -- rt_nexthop() is the kernel's own
 	 * answer to "who do I hand this frame to", and it returns the daddr
 	 * there.  Refusing AF_UNSPEC turned every WAN-subnet destination into
-	 * "no IPv4 gateway", which is what the X111W's engine said to 1572
+	 * "no IPv4 gateway", which is what the engine said to 1572
 	 * flows on 2026-09-15 for a bench sink on the ONU's own /24. */
 	if (rt->rt_gw_family != AF_INET && rt->rt_gw_family != AF_UNSPEC) {
 		*why = "the WAN route uses an unsupported gateway family";

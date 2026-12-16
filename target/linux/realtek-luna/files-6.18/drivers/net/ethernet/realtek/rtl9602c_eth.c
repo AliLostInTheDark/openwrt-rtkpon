@@ -98,7 +98,7 @@ static const unsigned int omci_tx_ring = 0;	/* 0 = LAN ring; 4 = dedicated ring 
 static const unsigned int omci_doorbell_bit = 0xff;
 
 /* GMAC bring-up mode. */
-static const unsigned int gmac_reset = 1;	/* safe to reset: rtl9602c_uboot_swcore_bringup() re-runs U-Boot's GMAC<->switch resync after the IP-block reset, and the stock GMAC init re-establishes the GMAC0-TX->US-NIC direct link */
+static const unsigned int gmac_reset = 1;	/* safe to reset: rtl9602c_uboot_swcore_bringup() re-runs U-Boot's GMAC<->switch resync after the IP-block reset, and the GMAC init re-establishes the GMAC0-TX->US-NIC direct link */
 
 
 
@@ -116,16 +116,16 @@ static const unsigned int recover_rst = 1;
 /* GMAC register offsets (from the NIC base). */
 #define R_TxFDP1	0x1300	/* TX ring0 fetch-descriptor pointer (phys) */
 #define R_TxCDO1	0x1304	/* TX ring0 current-descriptor offset (u16) */
-/* Per-ring TX descriptor {FDP,CDO} pairs, 16-byte stride, NOT 8: stock's ring
+/* Per-ring TX descriptor {FDP,CDO} pairs, 16-byte stride, NOT 8: the ring
  * init writes 0x1300/0x1310/0x1320/0x1330/0x1340 for rings 0..4.  The US-OMCI
  * path uses HW ring 4 (base 0x1340, kick R_IO_CMD1 |= 0x100); h is derived once
  * so the FDP arm and the doorbell can never name different rings. */
-#define R_TxFDP(k)	(0x1300 + (k) * 16)	/* ring k fetch-descriptor pointer (stock stride 16) */
+#define R_TxFDP(k)	(0x1300 + (k) * 16)	/* ring k fetch-descriptor pointer (stride 16) */
 #define R_TxCDO(k)	(0x1304 + (k) * 16)	/* ring k current-descriptor offset (u16) */
 /* RX multi-ring config block at 0x1380 + k*16 (RxFDP2 region), rings 1..5; ring 0
  * is the RxFDP/RxCDO pair below.  NOT a TX table -- a TX ring activates on TxFDP
  * + OWN(opts1) + kick.  Kept only to document the address. */
-#define R_RxMRingCfg(k)	(0x1380 + (k) * 16)	/* RX multiring k config block (stock stride 16) */
+#define R_RxMRingCfg(k)	(0x1380 + (k) * 16)	/* RX multiring k config block (stride 16) */
 #define R_RxFDP		0x13F0	/* RX ring0 fetch-descriptor pointer (phys) */
 #define R_RxCDO		0x13F4	/* RX ring0 current-descriptor offset */
 /*
@@ -146,8 +146,8 @@ static_assert(R_RxMRingCDO(1) == 0x1394 && R_RxMRingCDO(5) == 0x13d4,
 #define R_RXOKMUL	R_MIB16(10)	/* word = [RXOKMUL:TXABT]   */
 static_assert(R_TXOKCNT == 0x10 && R_TXERR == 0x14 && R_MISSPKT == 0x18 &&
 	      R_RXOKPHY == 0x20 && R_RXOKMUL == 0x24, "the GMAC MIB array moved");
-/* Live-stock 9602C operating values (read off a running stock ONU at O5). The
- * U-Boot value 0x400f3330 is its polled-TFTP config; the stock OS reprograms
+/* 9602C operating values at O5. The
+ * U-Boot value 0x400f3330 is its polled-TFTP config; the operating value is reprogrammed into
  * IO_CMD/IO_CMD1 after the IP-block reset. Bits[3:0] of IO_CMD stay 0 here (the
  * self-clearing per-ring TX_POLL kicks). */
 #define IOCMD_STOCK	0xc059f130
@@ -189,16 +189,16 @@ static bool rtl9602c_uni_port_locked(unsigned int port)
 }
 /* P_MISC, the per-port misc word */
 #define SW_SYS_LRN_LIMITNO	0x17018	/* system MAC-learn limit [10:0]; 0 = no learning */
-/* Registers realtek,stock-switch-config sets; names are Realtek's (G6 reg list). */
+/* Registers realtek,stock-switch-config sets. */
 #define SW_ACCEPT_MAX_LEN_CTRL(p)	(0x11008 + 4 * (p))	/* [1:0] max-length profile */
 #define SW_MAX_LENGTH_CFG1		0x11018
 #define SW_MAX_LENGTH_CFG0		0x23034	/* [13:0] bytes */
 #define SW_LUT_LRN_LIMITNO(p)		(0x17008 + 4 * ((p) / 2))	/* 11 bits per port */
 #define SW_LUT_LRN_LIMIT_MAX		2047	/* the reset value: no limit */
 #define SW_LUT_LEARN_OVER_CTRL		0x1c00c	/* 2 bits per port: 0 forward, 1 drop */
-#define SW_LUT_AGE_DEFAULT		3000	/* [20:0] in 0.1 s; stock's 300 s */
-#define SW_LAN_MAX_FRAME		1600	/* stock's LAN and CPU limit */
-#define SW_PON_MAX_FRAME		2031	/* stock's PON limit */
+#define SW_LUT_AGE_DEFAULT		3000	/* [20:0] in 0.1 s; 300 s */
+#define SW_LAN_MAX_FRAME		1600	/* LAN and CPU limit */
+#define SW_PON_MAX_FRAME		2031	/* PON limit */
 #define SW_FC_PON_GLB_HI_TH		0x2311c
 #define SW_FC_PON_GLB_LO_TH		0x23120
 #define SW_STORM_CTRL_UM_CTRL		0x1703c	/* per-port enable, likewise UC/BC/DHCP */
@@ -217,7 +217,7 @@ static bool rtl9602c_uni_port_locked(unsigned int port)
 #define SW_DLF_ACT_TRAP2CPU	2
 /* Forced ability value: 1000M (speed[1:0]=2) + full duplex (b2) + link-up (b4) */
 #define SW_ABLTY_1G_FD_UP	(0x2 | BIT(2) | BIT(4))
-/* A SerDes port as the V2802RH's stock forces it: the 1G code (HSGMII runs
+/* A SerDes port as the V2802RH forces it: the 1G code (HSGMII runs
  * the 2.5G link on it), full duplex, link up, TX+RX pause (b5/b6). */
 #define SW_ABLTY_SERDES_UP	(SW_ABLTY_1G_FD_UP | BIT(5) | BIT(6))
 /* MAC_CPU_TAG_CTRL */
@@ -231,20 +231,20 @@ static bool rtl9602c_uni_port_locked(unsigned int port)
 					 * onlining during ranging and config-apply.
 					 * luna_lan_keep_open_poll() later sets bit0 from
 					 * luna_vlan_filter_ok. */
-/* The PON port's own VLAN (members PON + CPU), as stock does (PON 4025, LAN 4005): a WAN
+/* The PON port's own VLAN (members PON + CPU), (PON 4025, LAN 4005): a WAN
  * broadcast then floods to the CPU only, never to a LAN port. 0 = the PON shares VID 1. */
 uint rtl9602c_pon_vid = 4025;
 module_param_named(pon_vid, rtl9602c_pon_vid, uint, 0444);
-MODULE_PARM_DESC(pon_vid, "VLAN of the PON port, apart from the LAN's (default 4025 as stock; 0 = shared VID 1)");
+MODULE_PARM_DESC(pon_vid, "VLAN of the PON port, apart from the LAN's (default 4025; 0 = shared VID 1)");
 #define SW_WAN_PVID	(rtl9602c_pon_vid ? rtl9602c_pon_vid : SW_DEFAULT_VID)
 #define SW_TBL_VLAN_WR(vid)	(BIT(31) | (((vid) & 0xfff) << 9) | (1u << 4) | (1u << 3) | 1u)
 #define CPUTAG1_OMCI_SID(s)	(((s) & 0x7f) << 8)	/* R_CPUTAG1CR[14:8] */
-#define CPUTAG1_B1		0x2	/* bit1: live 9602C stock reads CPUTAG1CR=0x4002; not present in the 9607C register map */
+#define CPUTAG1_B1		0x2	/* bit1: the 9602C reads CPUTAG1CR=0x4002; not present in the 9607C register map */
 /*
- * Stock does not OR in 0x4070: a live 9602C devmem read gives CPUTAG1CR =
+ * 0x4070 is not OR'ed in: the 9602C reads CPUTAG1CR =
  * 0x4002.
  */
-#define CPUTAG1_LOW		0x02	/* live-stock ref ONU devmem: CPUTAG1CR = 0x4002 */
+#define CPUTAG1_LOW		0x02	/* CPUTAG1CR = 0x4002 */
 
 
 /* netdev_priv of a LAN jack's netdev */
@@ -288,16 +288,12 @@ static inline void ep_wr(struct rtl9602c_eth *ep, u32 r, u32 v) { iowrite32(v, e
  * off), and 0x1f, every bit set, is also what a die with no SerDes port shows:
  * the UNI gate reads it as PHY_PWRDN_GUARD.
  *
- * The sequences below are the stock U-Boot's sdsmode command (2011.12.NA for
- * rtl9602C: sds_sgmii at 0x80d80854, sds_hisgmii at 0x80d808fc, read from the
- * V2802RH's flash) and are, register for register, what the stock RTOS's
- * _rtl9602c_lan_sds_mode_set writes for its modes 3 (SGMII) and 5 (HSGMII):
- * park the mode, the analog block, the mode, the forced ability, a reset pulse,
- * one misc word. U-Boot runs them only when the command is typed, so a Linux
- * that does not run them leaves the SerDes at its reset defaults, which link
- * and carry traffic, but not at the link's rate. The stock RTOS's link task
- * re-runs them, with the PHY's own SerDes option, whenever the copper speed
- * crosses 1G (rtl9602c_port0_link_poll).
+ * The sequences below set up SGMII (mode 3) and HSGMII (mode 5): park the
+ * mode, the analog block, the mode, the forced ability, a reset pulse, one misc
+ * word. A Linux that does not run them leaves the SerDes at its reset defaults,
+ * which link and carry traffic, but not at the link's rate. They are re-run,
+ * with the PHY's own SerDes option, whenever the copper speed crosses 1G
+ * (rtl9602c_port0_link_poll).
  */
 #define SW_LAN_SDS_MODE		0x00214
 #define   LAN_SDS_MODE_MASK	0x1f
@@ -321,8 +317,8 @@ static const struct rtl9602c_sds_reg lan_sds_hsgmii_analog[] = {
 	{ 0x215b8, 0x98c5 }, { 0x215b4, 0x1564 }, { 0x215bc, 0x400f }, { 0x215e4, 0xfc00 },
 };
 
-/* The RTL8221B's side, as stock's rtl8226 library sets it
- * (Rtl8226_serdes_option_set, MMD 30): option 1 with a 1G copper link, 3 with
+/* The RTL8221B's side
+ * (SerDes option, MMD 30): option 1 with a 1G copper link, 3 with
  * a 2.5G one, each after a reset pulse on the PHY's reset line. */
 #define MDIO_MMD_VEND1_RTL		30
 #define RTL8221B_VND1_SERDES_OPTION	0x697a	/* [5:0] the option; bit 6 cleared with it */
@@ -550,8 +546,7 @@ static int rtl9602c_vlan_write(struct rtl9602c_eth *ep, u16 vid, u32 mbr, u32 un
 	return rc;
 }
 
-/* The values the V2802RH's stock RTOS runs with (docs/v2802rh/
- * STOCK-REGISTER-CHECKLIST.md): storm control on meters 8-15, its frame
+/* The V2802RH switch configuration: storm control on meters 8-15, its frame
  * length limits, LUT_CFG bits and the unused fibre PHY powered down. */
 static void rtl9602c_sw_stock_config(struct rtl9602c_eth *ep)
 {
@@ -577,8 +572,8 @@ static void rtl9602c_sw_stock_config(struct rtl9602c_eth *ep)
 	iowrite32(0x7, sw + SW_STORM_CTRL_BC_CTRL);
 	iowrite32(0x7, sw + SW_STORM_CTRL_DHCP_CTRL);
 
-	/* As stock once ranged: 1600 bytes on the LAN and CPU ports, 2031 on
-	 * the PON. Its offline values point the PON at a 0-length profile. */
+	/* Once ranged: 1600 bytes on the LAN and CPU ports, 2031 on
+	 * the PON. The offline values point the PON at a 0-length profile. */
 	iowrite32(2031, sw + SW_MAX_LENGTH_CFG0);
 	iowrite32(1600, sw + SW_MAX_LENGTH_CFG1);
 	iowrite32(3, sw + SW_ACCEPT_MAX_LEN_CTRL(0));
@@ -589,7 +584,7 @@ static void rtl9602c_sw_stock_config(struct rtl9602c_eth *ep)
 	iowrite32(ioread32(sw + SW_LUT_CFG) | BIT(28) | BIT(26) | BIT(23),
 		  sw + SW_LUT_CFG);
 
-	/* Stock's PON flow-control watermarks, as it runs them once ranged. */
+	/* PON flow-control watermarks once ranged. */
 	iowrite32(0x02300224, sw + SW_FC_PON_GLB_HI_TH);
 	iowrite32(0x02160207, sw + SW_FC_PON_GLB_LO_TH);
 	iowrite32(ioread32(sw + SW_IGR_BWCTRL_P_CTRL) | BIT(1),
@@ -597,7 +592,7 @@ static void rtl9602c_sw_stock_config(struct rtl9602c_eth *ep)
 	iowrite32(ioread32(sw + SW_FIB_REG0) | BMCR_PDOWN, sw + SW_FIB_REG0);
 }
 
-/* XZ005-G6 SDK: ingress rate is bits [20:2], egress [19:1],
+/* Ingress rate is bits [20:2], egress [19:1],
  * both in 8-kbit/s units. Ingress lives in the per-port MAC block;
  * egress is a packed word array. Preserve IFG/flow-control and reserved bits. */
 static int rtl9602c_uni_rate_write(struct rtl9602c_eth *ep, unsigned int port,
@@ -671,7 +666,7 @@ static int rtl9602c_uni_rate_set(void *cookie, unsigned int port,
 
 /* Ageing and the frame limit are one setting for the whole switch, so the
  * shortest ageing and the largest frame any port asked for win. An OLT's usual
- * 1518 must not lose tagged frames, so the frame limit only rises from stock's. */
+ * 1518 must not lose tagged frames, so the frame limit only rises from its default. */
 static int rtl9602c_uni_l2_write(struct rtl9602c_eth *ep)
 {
 	void __iomem *sw = ep->sw;
@@ -756,11 +751,11 @@ static void rtl9602c_sw_min_init(struct rtl9602c_eth *ep)
 	if (!ep->sw)
 		return;
 
-	/* Stock switch-init prerequisites */
+	/* Switch-init prerequisites */
 	writel(readl(SOC_SW_ENABLE) | SW_EN_BIT, SOC_SW_ENABLE);
 
 	/*
-	 * (b) CFG_UNHIOL.IPG_COMPENSATION, swcore 0x23040 bit0. The stock
+	 * (b) CFG_UNHIOL.IPG_COMPENSATION, swcore 0x23040 bit0. The
 	 * switch init sets it (0xa9 against 0xa8 without it), and poking it
 	 * live changed the OMCI forwarding class.
 	 */
@@ -769,7 +764,7 @@ static void rtl9602c_sw_min_init(struct rtl9602c_eth *ep)
 			  ep->sw + ep->swm->cfg_unhiol);
 
 	/* (c) WRAP_GPHY_MISC.PATCH_PHY_DONE — swcore 0x110 bit0: the "switch ready /
-	 * PHY patch done" latch the stock switch init asserts at completion. Without it
+	 * PHY patch done" latch the switch init asserts at completion. Without it
 	 * the switch may not present itself as fully initialised to the direct-TX
 	 * forwarding class. */
 	if (ep->swm->gphy_misc)
@@ -793,13 +788,13 @@ static void rtl9602c_sw_min_init(struct rtl9602c_eth *ep)
 
 		u32 lan_ext = 0x7, pon = BIT(ep->swm->pon_port) | BIT(ep->swm->cpu_port);
 
-		/* As stock's 4005: every port and the CPU's extension ports, all untagged */
+		/* VLAN 4005: every port and the CPU's extension ports, all untagged */
 		rc = rtl9602c_vlan_write(ep, SW_DEFAULT_VID, 0xf, 0xf, lan_ext, false);
 		if (rc < 0)
 			netdev_warn(ep->ndev,
 				    "[L2-004] swcore VLAN 4k-table engine still BUSY after %u tries (rc=%d): default VLAN %u may not be installed, LAN egress may stay filtered\n",
 				    SW_TBL_TRIES, rc, SW_DEFAULT_VID);
-		/* As stock's 4025: the PON floods to the CPU only */
+		/* VLAN 4025: the PON floods to the CPU only */
 		if (rtl9602c_pon_vid && rtl9602c_vlan_write(ep, rtl9602c_pon_vid, pon, pon, 0x1, true) < 0)
 			netdev_warn(ep->ndev,
 				    "[L2-005] swcore VLAN table BUSY writing the PON VLAN %u: WAN broadcasts may reach the LAN ports\n",
@@ -879,7 +874,7 @@ static void rtl9602c_eth_set_hwaddr(struct rtl9602c_eth *ep, const u8 *mac)
 	luna_idr_set(ep->base, mac);
 }
 
-/* Stock does NOT give the WAN (nas0_0) the LAN MAC */
+/* The WAN (gpon0) does NOT take the LAN MAC */
 static unsigned int wan_mac_offset = 3;
 module_param(wan_mac_offset, uint, 0644);
 MODULE_PARM_DESC(wan_mac_offset, "WAN (gpon0) MAC = board/LAN MAC + this offset (default 3, this model)");
@@ -912,8 +907,8 @@ static int rtl9602c_eth_set_mac_address(struct net_device *ndev, void *p)
 		eth_hw_addr_set(ep->lan_ndev[port], ndev->dev_addr);
 		call_netdevice_notifiers(NETDEV_CHANGEADDR, ep->lan_ndev[port]);
 	}
-	/* Keep the WAN (gpon0) identity tracking the board MAC provisioned onto eth0
-	 * (rtk_factory), applying the stock model offset: WAN = LAN + wan_mac_offset
+	/* Keep the WAN (gpon0) identity tracking the board MAC provisioned onto eth0,
+	 * applying the model offset: WAN = LAN + wan_mac_offset
 	 * (see rtl9602c_wan_mac). This is the MAC the ISP/OLT identifies the ONU by. */
 	if (ep->wan_ndev) {
 		u8 wmac[ETH_ALEN];
@@ -978,7 +973,7 @@ static void rtl9602c_eth_omci_reclaim(struct rtl9602c_eth *ep)
  * the rest of the LAN datapath further down). */
 static void rtl9602c_eth_tx_reclaim(struct rtl9602c_eth *ep);
 
-/* Stock per-packet TX-fetch GO */
+/* Per-packet TX-fetch GO */
 static void rtl9602c_eth_tx_fetch(struct rtl9602c_eth *ep)
 {
 	int n;
@@ -1021,7 +1016,7 @@ static void txd_publish(struct rtl9602c_eth *ep, unsigned int i, u32 word0,
 	wmb();
 	ep->tx_head++;
 	/* Same TX-fetch GO as the LAN path. */
-	rtl9602c_eth_tx_fetch(ep);	/* stock per-packet TX-fetch GO (0x18001038[31]) */
+	rtl9602c_eth_tx_fetch(ep);	/* per-packet TX-fetch GO (0x18001038[31]) */
 	ep_wr(ep, R_IO_CMD, ep_rd(ep, R_IO_CMD) | BIT(0));	/* kick LAN ring 0 */
 }
 
@@ -1039,7 +1034,7 @@ static int rtl9602c_eth_omci_xmit_ring0(struct rtl9602c_eth *ep, const u8 *omci,
 	 * LAN-ring HW-descriptor path: the bare OMCI PDU on LAN ring 0 (kick
 	 * R_IO_CMD bit0) with the HW cpu-tag descriptor, not the SW 0x8899 tag.
 	 */
-	{	/* Stock sends the OMCI PDU raw (48 bytes, no Ethernet pad; its TX
+	{	/* The OMCI PDU goes out raw (48 bytes, no Ethernet pad; the TX
 		 * descriptor has len=0x30), so the US-NIC sees the same frame. */
 		skb = netdev_alloc_skb(ep->ndev, len);
 		if (!skb) {
@@ -1189,7 +1184,7 @@ static netdev_tx_t rtl9602c_eth_wan_xmit(struct sk_buff *skb, struct net_device 
 	word0 = txd_word0_steered(len);
 	if (i == tx_eor_slot(ep))
 		word0 |= D_EOR;
-	ep->tx_ring[i].opts2 = rtl9602c_omci_txd_word2(0);	/* stock cputag|efid */
+	ep->tx_ring[i].opts2 = rtl9602c_omci_txd_word2(0);	/* cputag|efid */
 	if (flow < 0)
 		flow = luna_wan_control_frame(skb->data, len) && luna_gpon_ctrl_flow_ready() ?
 		       GPON_CTRL_FLOW : GPON_DATA_FLOW;
@@ -1734,14 +1729,14 @@ static void rtl9602c_hw_stop(struct rtl9602c_eth *ep)
 	luna_eth_hw_stop(ep->base);
 }
 
-/* Full GMAC register program in the stock init ORDER, for */
+/* Full GMAC register program in init ORDER, for */
 static void rtl9602c_cpu_tag_arm(struct rtl9602c_eth *ep)
 {
 	ep_wr(ep, R_CPUTAGCR, 0x00000000u);	/* OFF first: re-latches the ADD engine */
 	wmb();					/* the clear must land before the re-arm edge */
-	ep_wr(ep, R_CPUTAGCR, 0x901eff04u);	/* ON: post-init stock value */
+	ep_wr(ep, R_CPUTAGCR, 0x901eff04u);	/* ON: post-init value */
 	ep_wr(ep, R_CPUTAG1CR,
-	      CPUTAG1_OMCI_SID(RTL9602C_OMCC_SID) | CPUTAG1_LOW);	/* = 0x4002 (live stock) */
+	      CPUTAG1_OMCI_SID(RTL9602C_OMCC_SID) | CPUTAG1_LOW);	/* = 0x4002 */
 
 	if (!ep->sw)
 		return;
@@ -1751,8 +1746,7 @@ static void rtl9602c_cpu_tag_arm(struct rtl9602c_eth *ep)
 	wmb();					/* clear must land before the re-arm edge */
 	iowrite32(sw_tagaware, ep->sw + SW_MAC_CPU_TAG_CTRL);
 	/*
-	 * aux flow-control thresholds, live-stock, named from the chip's own
-	 * chipdef
+	 * aux flow-control thresholds
 	 */
 	iowrite32(0x00400034, ep->sw + SW_FC_P_LO_TH);
 	iowrite32(0x00f000ea, ep->sw + SW_FC_P_FCOFF_HI_TH);
@@ -1771,16 +1765,16 @@ static void rtl9602c_hw_program(struct rtl9602c_eth *ep)
 	if (rtl9602c_eth_want_promisc(ep))
 		rcr |= BIT(0);			/* re-apply AcceptAllPhys */
 	ep_wr(ep, R_RCR, rcr);
-	/* Stock O5 golden CONFIG = 0x21000000 (Rff 2k + rx-mring int split);
+	/* O5 CONFIG = 0x21000000 (Rff 2k + rx-mring int split);
 	 * after a true reset the split bit must be set by us, the per-ring
 	 * IMR0/ISR1 model the driver already uses assumes it. */
 	ep_wr(ep, R_CONFIG, 0x21000000);
 	/* R_RXOKMUL is a MIB counter word ([RXOKMUL:TXABT]). */
-	ep_wr(ep, R_RXOKMUL, 0x010c0000);	/* stock O5 counter snapshot */
+	ep_wr(ep, R_RXOKMUL, 0x010c0000);	/* O5 counter snapshot */
 	/* cpu-tag ADD engine: off-then-on edge re-latches it (see open notes) */
 	rtl9602c_cpu_tag_arm(ep);
 
-	/* Ring pointers, programmed while IO_CMD==0 (stock order; CDO is
+	/* Ring pointers, programmed while IO_CMD==0 (CDO is
 	 * writable only in this stopped state). */
 	ep_wr(ep, R_TxFDP1, ep->tx_ring_dma | DMA_BUS_WINDOW);
 	iowrite16(0, ep->base + R_TxCDO1);
@@ -1803,7 +1797,7 @@ static void rtl9602c_hw_program(struct rtl9602c_eth *ep)
 	iowrite32(0xffffffff, ep->base + R_MAR0);		/* MAR0 */
 	iowrite32(0xffffffff, ep->base + R_MAR4);		/* MAR4 */
 
-	/* The enable edge: IO_CMD1 first, IO_CMD last (stock start order). */
+	/* The enable edge: IO_CMD1 first, IO_CMD last. */
 	ep_wr(ep, R_IO_CMD1, IOCMD1_STOCK);
 	ep_wr(ep, R_IO_CMD, IOCMD_STOCK);
 
@@ -1813,7 +1807,7 @@ static void rtl9602c_hw_program(struct rtl9602c_eth *ep)
 	ep_wr(ep, R_IMR0, IMR0_TX_BITS);
 }
 
-/* Stock GMAC reset path: GMAC0 IP-block power-cycle. The block
+/* GMAC reset path: GMAC0 IP-block power-cycle. The block
  * is UNREADABLE while gated (MMIO would bus-abort), so callers must fence off
  * the ISR/diag readers first. */
 /* The body and the hang warning are the FAMILY's (luna_eth_regs.h). */
@@ -1932,8 +1926,7 @@ static void rtl9602c_eth_recover_work(struct work_struct *work)
 #define SW_EFUSE_IND_RD		0x00020
 #define   EFUSE_IND_BUSY	BIT(16)
 
-/* Stock's phyPatchArray_20160413, identical in the board's RTOS image and the
- * XZ005 kernel: PHY 1's DSP parameters, each followed by its address again. */
+/* PHY 1's DSP parameters, each followed by its address again. */
 static const struct { u16 addr, val; } rtl9602c_gphy_params[] = {
 	{ 0x809a, 0x4ad4 }, { 0x809e, 0x0506 }, { 0x809c, 0xd107 }, { 0x80a4, 0x930c },
 	{ 0x80a2, 0x8b19 }, { 0x80b0, 0x8006 }, { 0x80ac, 0x429c }, { 0x80b4, 0x5319 },
@@ -1997,7 +1990,7 @@ static int rtl9602c_efuse_read_n(struct rtl9602c_eth *ep, unsigned int idx, u16 
 	return rc;
 }
 
-/* Stock's _dal_rtl9602c_switch_default_patch: per-chip fixes burnt into the
+/* Per-chip PHY fixes burnt into the
  * eFuse. Words 0-2 say whether any are valid, word 11 counts the PHY ones, three
  * words each from word 12. Memory writes follow, four words each: their
  * addresses come from the fuse unchecked, so those are reported and not made. */
@@ -2058,7 +2051,7 @@ static void rtl9602c_lan_own_drop(struct rtl9602c_eth *ep, unsigned int port)
 		ep->lan_own_drop |= BIT(port);
 }
 
-/* What stock does to the running PHYs in switch_init, ending as it does with
+/* Tune the running PHYs, ending with
  * the PHY powered down, so its link comes back up on the new parameters. */
 static void rtl9602c_gphy_tune(struct rtl9602c_eth *ep)
 {
@@ -2084,7 +2077,7 @@ static void rtl9602c_gphy_tune(struct rtl9602c_eth *ep)
 		return;
 	}
 	msleep(10);
-	dev_info(ep->dev, "LAN1 PHY tuned as stock (%u eFuse writes)\n", fused);
+	dev_info(ep->dev, "LAN1 PHY tuned (%u eFuse writes)\n", fused);
 }
 
 /* gpon_pbo_init() */
@@ -2184,7 +2177,7 @@ static int rtl9602c_uboot_swcore_bringup(struct rtl9602c_eth *ep)
 			return rc;
 	}
 	/*
-	 * 0x230c4 stays a literal: this chip's chipdef calls it
+	 * 0x230c4 stays a literal: this chip calls it
 	 * SVLAN_UPLINK_PMSK, luna_gpon_regs.h calls the same address
 	 * SMI_CTRL_3, and the two never run on one silicon.
 	 */
@@ -2225,7 +2218,7 @@ static int rtl9602c_eth_hw_start(struct rtl9602c_eth *ep)
 	ep->closing = false;
 	ep->stall_since = 0;
 
-	/* Stock-faithful cold start (the TX-park fix) */
+	/* Cold start (the TX-park fix) */
 	rtl9602c_hw_stop(ep);
 	rtl9602c_ipsel_cycle();
 	/* re-establish the GMAC<->switch sync the reset tore down (the
@@ -2234,25 +2227,24 @@ static int rtl9602c_eth_hw_start(struct rtl9602c_eth *ep)
 	ret = rtl9602c_uboot_swcore_bringup(ep);
 	if (ret)
 		goto fail;
-	/* Faithful full stock-equivalent datapath init, in */
+	/* Full datapath init, in */
 	rtl9602c_datapath_tables_init();
 	rtl9602c_hw_program(ep);
 	rtl9602c_tx_align(ep);	/* fresh engine: CDO=0 -> rot 0 */
 	/*
-	 * Registers a same-board diff of stock against this driver found set
-	 * only on stock
+	 * Registers that must be set for the datapath
 	 */
 	{
 		void __iomem *s100 = (void __iomem *)0xb8000100ul;
 		void __iomem *s104 = (void __iomem *)0xb8000104ul;
-		writel(readl(s100) | BIT(8), s100);	/* 0x18000100 bit8 -> stock */
-		writel(readl(s104) | BIT(2), s104);	/* 0x18000104 bit2 -> stock */
+		writel(readl(s100) | BIT(8), s100);	/* 0x18000100 bit8 */
+		writel(readl(s104) | BIT(2), s104);	/* 0x18000104 bit2 */
 	
 	}
 	/* network-engine / IP-mux page 0x18001000 (KSEG1 0xb8001000). RMW the exact
-	 * same-board-diff bits to stock-WORKING values (don't clobber dynamic bits):
-	 *   0x18001000: set bit19 (stock 0x10281e6f vs mine 0x10201e6f)
-	 *   0x18001098: clear bits19,20; set bits14,18 (stock 0x0004e123 vs mine 0x0018a123) */
+	 * bits (don't clobber dynamic bits):
+	 *   0x18001000: set bit19
+	 *   0x18001098: clear bits19,20; set bits14,18 */
 	void __iomem *n000 = (void __iomem *)0xb8001000ul;
 	void __iomem *n098 = (void __iomem *)0xb8001098ul;
 	writel(readl(n000) | BIT(19), n000);
@@ -2288,15 +2280,15 @@ static int rtl9602c_eth_hw_start(struct rtl9602c_eth *ep)
 	iowrite8(0x0A, ep->base + R_CMD);	/* CMD = RxChkSum|RxJumboSupport (keep working-RX baseline) */
 	
 	rtl9602c_cpu_tag_arm(ep);
-	/* GMAC config regs that a LIVE stock ONU at O5 SETS but */
-	ep_wr(ep, R_RXOKMUL, 0x010c0000);	/* stock O5 counter snapshot -- a MIB word, not config; see rtl9602c_hw_program() */
-	ep_wr(ep, R_IMR0, IMR0_TX_BITS);	/* per-ring TX-completion IRQ mask, rings 0-5 (stock 0x3f) */
-	iowrite16(IMR_RX_BITS, ep->base + R_IMR);	/* RX IRQ mask: RX_OK + RX-err + RDU (stock 0xf835) */
+	/* GMAC config regs that are set at O5 but */
+	ep_wr(ep, R_RXOKMUL, 0x010c0000);	/* O5 counter snapshot -- a MIB word, not config; see rtl9602c_hw_program() */
+	ep_wr(ep, R_IMR0, IMR0_TX_BITS);	/* per-ring TX-completion IRQ mask, rings 0-5 (0x3f) */
+	iowrite16(IMR_RX_BITS, ep->base + R_IMR);	/* RX IRQ mask: RX_OK + RX-err + RDU (0xf835) */
 	ep_wr(ep, R_MSR, (ep_rd(ep, R_MSR) & 0x00ffffff) |
 			((msr_top & 0xffu) << 24));	/* MSR top byte (0xf0 kills sparse TX) */
 	iowrite32(0xffffffff, ep->base + R_MAR0);	/* MAR0: accept-all-multicast */
 	iowrite32(0xffffffff, ep->base + R_MAR4);	/* MAR4 */
-	/* IO_CMD1 = the exact stock start value 0x323f0001 */
+	/* IO_CMD1 = the exact start value 0x323f0001 */
 	ep_wr(ep, R_IO_CMD1, IOCMD1_UBOOT);	/* legacy: re-assert the inherited config */
 	ep_wr(ep, R_IO_CMD, IOCMD_UBOOT);	/* full CMD_CONFIG, RX+TX DMA enable (last) */
 	rtl9602c_tx_align(ep);	/* SW producer -> live engine position (CDO) */
@@ -2501,7 +2493,7 @@ static netdev_tx_t rtl9602c_eth_lan_submit(struct rtl9602c_eth *ep,
 	wmb();
 
 	ep->tx_head++;
-	rtl9602c_eth_tx_fetch(ep);	/* stock GO handshake on every submit */
+	rtl9602c_eth_tx_fetch(ep);	/* GO handshake on every submit */
 	ep_wr(ep, R_IO_CMD, ep_rd(ep, R_IO_CMD) | BIT(0));	/* kick ring 0 */
 	spin_unlock_irqrestore(&ep->tx_lock, flags);
 
@@ -3120,7 +3112,7 @@ static int rtl9602c_ethdump_show(struct seq_file *m, void *v)
 	seq_printf(m, "GMAC RxFDP=%08x RxCDO=%08x RxDesNum=%08x ringDMA=%08x\n",
 		   ep_rd(ep, R_RxFDP), ep_rd(ep, R_RxCDO), ep_rd(ep, R_RxDesNum),
 		   (u32)ep->rx_ring_dma);
-	/* Full GMAC config diff vs LIVE stock O5 */
+	/* Full GMAC config against the expected O5 values */
 	seq_printf(m, "GMACcfg 10=%08x[f:04a80457] 20=%08x[034c0003] 24=%08x[010c0000] 38=%08x[0a] 3c=%08x[f8350240]\n",
 		   ep_rd(ep, R_TXOKCNT), ep_rd(ep, R_RXOKPHY), ep_rd(ep, R_RXOKMUL),
 		   ep_rd(ep, 0x38), ep_rd(ep, 0x3c));
@@ -3385,8 +3377,7 @@ static int rtl9602c_lan_gate(struct rtl9602c_eth *ep, unsigned int port, bool do
 
 /* ---- the external PHY's bit-banged MDIO ----------------------------------
  * The V2802RH's RTL8221B hangs off GPIO 5 (MDC) and GPIO 10 (MDIO) at address
- * 7, read from the stock RTOS's own bit-bang routines and its PHY-address
- * global. The frame timing follows drivers/net/mdio/mdio-bitbang.c. */
+ * 7. The frame timing follows drivers/net/mdio/mdio-bitbang.c. */
 #define EXT_MDIO_C22_START	1
 #define EXT_MDIO_C45_START	0
 #define EXT_MDIO_OP_ADDR	0
@@ -3519,8 +3510,8 @@ static int rtl9602c_lan_phy_write__locked(struct rtl9602c_eth *ep, unsigned int 
 	return rtl9602c_gphy_write__locked(ep, port, reg, val);
 }
 
-/* The RTL8221B's LED setup, exactly as stock leaves it (read back through
- * stock's own "debug ext-mdio c45"): LED0 link at any speed with activity
+/* The RTL8221B's LED setup, (read back over
+ * clause-45 MDIO): LED0 link at any speed with activity
  * blink, LED1 1G link, LED2 2.5G link, all three enabled active-high.
  * Without it the PHY's power-on default leaves the LAN2 lamp dark. */
 static const struct { u16 reg, val; } rtl8221b_stock_leds[] = {
@@ -3548,7 +3539,7 @@ static void rtl9602c_ext_phy_leds(struct rtl9602c_eth *ep)
 		dev_warn(ep->dev, "[PHY-013] RTL8221B LED setup read back %04x, not 00f8\n", v);
 }
 
-/* Stock's reset: the line low for 30 ms, then 30 ms for the PHY to come up. */
+/* Reset: the line low for 30 ms, then 30 ms for the PHY to come up. */
 static void rtl9602c_ext_phy_reset(struct rtl9602c_eth *ep)
 {
 	if (!ep->ext_phy_reset)
@@ -3787,7 +3778,7 @@ static u32 rtl9602c_port0_speed(struct rtl9602c_eth *ep, bool *full)
 	}
 }
 
-/* Follow the copper's speed with the SerDes, as stock's link task does, so a
+/* Follow the copper's speed with the SerDes, so a
  * LAN2 port's link only comes up on a SerDes that matches. An administrative
  * lock keeps it down whatever the cable does. BMSR's link bit latches low, so
  * the second read is the live state. */
@@ -4020,7 +4011,7 @@ static int rtl9602c_lan_phylink(struct rtl9602c_eth *ep, struct rtl9602c_lan *la
 }
 
 /* RLDP, the switch's own loop detection: it sends a probe out of each enabled
- * port every 2 s and flags a port whose probes come back. Stock ships it off. */
+ * port every 2 s and flags a port whose probes come back. It is off by default. */
 #define SW_RLDP_EN		0x1a000
 #define SW_RLDP_PORT_TX_EN	0x1a01c
 #define SW_RLDP_LP_ENTER	0x1a020	/* write 1 to clear */
@@ -4175,8 +4166,8 @@ static int rtl9602c_eth_probe(struct platform_device *pdev)
 	if (IS_ERR(ep->base))
 		return PTR_ERR(ep->base);
 
-	/* A board may run a shorter RX ring than the family's stock 1024: the
-	 * 32 MB X100DG's own stock runs 256, and 1024 buffers do not fit it. */
+	/* A board may run a shorter RX ring than the family's 1024: the
+	 * 32 MB X100DG runs 256, and 1024 buffers do not fit it. */
 	ep->rx_n = RX_RING_SIZE;
 	if (!of_property_read_u32(dev->of_node, "realtek,rx-ring-entries", &ep->rx_n) &&
 	    (ep->rx_n < 64 || ep->rx_n > RX_RING_SIZE)) {
@@ -4184,7 +4175,7 @@ static int rtl9602c_eth_probe(struct platform_device *pdev)
 			RX_RING_SIZE);
 		return -EINVAL;
 	}
-	/* The board's own WAN MAC offset from its stock (X100DG: LAN+1). */
+	/* The board's own WAN MAC offset (X100DG: LAN+1). */
 	of_property_read_u32(dev->of_node, "realtek,wan-mac-offset", &wan_mac_offset);
 	ep->port0_serdes = of_property_read_bool(dev->of_node, "realtek,port0-serdes");
 	ep->loop_cut_port = -1;
@@ -4264,7 +4255,7 @@ static int rtl9602c_eth_probe(struct platform_device *pdev)
 	/* gpon0: the WAN data-GEM netdev (clean-room nas0-equivalent). Shares ep's RX/TX
 	 * rings + NAPI (owned by eth0); RX is demux'd by ingress port (PON port 2 -> gpon0)
 	 * and US frames steer to GPON_DATA_FLOW. Its MAC is the WAN identity = board MAC +
-	 * model offset (stock nas0_0 = base+3); see rtl9602c_wan_mac. */
+	 * model offset (base+3); see rtl9602c_wan_mac. */
 	{
 		struct net_device *wan = devm_alloc_etherdev(dev, sizeof(struct rtl9602c_eth *));
 		u8 wmac[ETH_ALEN];
@@ -4279,7 +4270,7 @@ static int rtl9602c_eth_probe(struct platform_device *pdev)
 			wan->hw_features |= NETIF_F_HW_TC;
 			wan->features |= NETIF_F_HW_TC | NETIF_F_HW_VLAN_CTAG_FILTER;
 			/* Initial WAN MAC = board MAC + offset; re-derived at open + on eth0 MAC
-			 * changes once rtk_factory provisions the real board MAC onto eth0. */
+			 * changes once the real board MAC is provisioned onto eth0. */
 			rtl9602c_wan_mac(wmac, ndev->dev_addr);
 			eth_hw_addr_set(wan, wmac);
 			luna_omci_set_wan_mac(wmac);

@@ -86,7 +86,7 @@
 #define CA_PCIE_MAX_LANES		2
 
 /*
- * AXI address translator between the controller and DDR (vendor "coherent
+ * AXI address translator between the controller and DDR (the "coherent
  * ATU"). Inputs and outputs count 64 KiB pages; an address no enabled entry
  * matches passes through unchanged.
  */
@@ -262,7 +262,7 @@ static bool cortina_pcie_serdes_ready(struct cortina_pcie *cp)
 }
 
 /*
- * Bring-up order of the vendor driver: hold the endpoint, core and PHY in
+ * Bring-up order: hold the endpoint, core and PHY in
  * reset, load the SerDes table, power the lanes, release PHY then core,
  * restart the receivers and only release PERST# once the SerDes reports a
  * good bit error rate.
@@ -286,7 +286,7 @@ static void cortina_pcie_host_reset(struct cortina_pcie *cp)
 	regmap_clear_bits(cp->glb, GLB_BLOCK_RESET, port->core_reset);
 	cortina_pcie_serdes_rx_start(cp);
 
-	/* The RTL9607DQ never reports it (stock logs "No BER Notify!" too). */
+	/* The RTL9607DQ never reports it. */
 	if (read_poll_timeout(cortina_pcie_serdes_ready, ready, ready,
 			      1000, 100000, false, cp))
 		dev_dbg(cp->pci.dev, "SerDes BER notify timeout\n");

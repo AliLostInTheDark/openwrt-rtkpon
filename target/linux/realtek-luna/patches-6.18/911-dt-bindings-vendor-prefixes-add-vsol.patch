@@ -1,5 +1,8 @@
+From 04982a887b8c8d20de536b30bb6d945e5af376aa Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] dt-bindings: vendor-prefixes: add Guangzhou V-Solution Telecommunication Technology
+Date: Wed, 16 Dec 2026 20:09:31 +0530
+Subject: [PATCH] dt-bindings: vendor-prefixes: add Guangzhou V-Solution
+ Telecommunication Technology
 
 Add the prefix "vsol" for Guangzhou V-Solution Telecommunication
 Technology Co., Ltd., a supplier of PON equipment such as the V2801SG
@@ -7,9 +10,14 @@ and V2802RH ONUs.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 308acbe..0cfd604 100644
 --- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
 +++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1755,6 +1755,8 @@ patternProperties:
+@@ -1775,6 +1775,8 @@ patternProperties:
      description: Voltafield Technology Corp.
    "^vot,.*":
      description: Vision Optical Technology Co., Ltd.
@@ -18,3 +26,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
    "^vscom,.*":
      description: VS Visions Systems GmbH
    "^vxt,.*":
+-- 
+2.43.0
+

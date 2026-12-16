@@ -1,7 +1,8 @@
-From c27279dc26a26b8ad054882d4c5f86a85526fd16 Mon Sep 17 00:00:00 2001
+From 6abab8579f1ddb6691b6d4b05720e1879f0fcb88 Mon Sep 17 00:00:00 2001
 From: Yoonji Park <koreapyj@dcmys.kr>
 Date: Mon, 6 Jun 2022 07:44:48 +0000
-Subject: [PATCH] arm: arm64: of: add CMDLINE_OVERRIDE to support chosen/bootargs-override
+Subject: [PATCH] arm: arm64: of: add CMDLINE_OVERRIDE to support
+ chosen/bootargs-override
 
 Add a CONFIG_CMDLINE_OVERRIDE Kconfig option for both ARM and ARM64 and
 handle the corresponding "bootargs-override" property in
@@ -21,9 +22,16 @@ chosen/bootargs-override.
 Signed-off-by: Yoonji Park <koreapyj@dcmys.kr>
 Signed-off-by: Sascha Plumhoff <sapl@plumhoff.net>
 ---
+ arch/arm/Kconfig   |  8 ++++++++
+ arch/arm64/Kconfig |  8 ++++++++
+ drivers/of/fdt.c   | 11 +++++++++++
+ 3 files changed, 27 insertions(+)
+
+diff --git a/arch/arm/Kconfig b/arch/arm/Kconfig
+index b4ef6a2..ca8100c 100644
 --- a/arch/arm/Kconfig
 +++ b/arch/arm/Kconfig
-@@ -1490,6 +1490,14 @@ config ARM_ATAG_DTB_COMPAT_CMDLINE_EXTEN
+@@ -1490,6 +1490,14 @@ config ARM_ATAG_DTB_COMPAT_CMDLINE_EXTEND
  
  endchoice
  
@@ -38,11 +46,32 @@ Signed-off-by: Sascha Plumhoff <sapl@plumhoff.net>
  config CMDLINE
  	string "Default kernel command string"
  	default ""
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index a57349b..98ca2af 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -2501,6 +2501,14 @@ config CMDLINE_FORCE
+ 
+ endchoice
+ 
++config CMDLINE_OVERRIDE
++	bool "Use alternative cmdline from device tree"
++	help
++	  Some bootloaders may have uneditable bootargs. While CMDLINE_FORCE can
++	  be used, this is not a good option for kernels that are shared across
++	  devices. This setting enables using "chosen/bootargs-override" as the
++	  cmdline if it exists in the device tree.
++
+ config EFI_STUB
+ 	bool
+ 
+diff --git a/drivers/of/fdt.c b/drivers/of/fdt.c
+index 704897e..7016c05 100644
 --- a/drivers/of/fdt.c
 +++ b/drivers/of/fdt.c
-@@ -1120,6 +1120,17 @@ int __init early_init_dt_scan_chosen(cha
+@@ -1127,6 +1127,17 @@ int __init early_init_dt_scan_chosen(char *cmdline)
  	if (p != NULL && l > 0)
- 		strlcat(cmdline, p, COMMAND_LINE_SIZE);
+ 		strscpy(cmdline, p, min(l, COMMAND_LINE_SIZE));
  
 +    /* CONFIG_CMDLINE_OVERRIDE is used to fallback to a different
 +     * device tree option of chosen/bootargs-override. This is
@@ -58,20 +87,6 @@ Signed-off-by: Sascha Plumhoff <sapl@plumhoff.net>
  handle_cmdline:
  	/*
  	 * CONFIG_CMDLINE is meant to be a default in case nothing else
---- a/arch/arm64/Kconfig
-+++ b/arch/arm64/Kconfig
-@@ -2468,6 +2468,14 @@ config CMDLINE_FORCE
- 
- endchoice
- 
-+config CMDLINE_OVERRIDE
-+	bool "Use alternative cmdline from device tree"
-+	help
-+	  Some bootloaders may have uneditable bootargs. While CMDLINE_FORCE can
-+	  be used, this is not a good option for kernels that are shared across
-+	  devices. This setting enables using "chosen/bootargs-override" as the
-+	  cmdline if it exists in the device tree.
-+
- config EFI_STUB
- 	bool
- 
+-- 
+2.43.0
+

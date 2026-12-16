@@ -45,7 +45,7 @@
 
 /* One VLAN 4k-table entry: ext[17:11] | IVL[10] | untag[7:4] | mbr[3:0], FID 0. The extension
  * ports are the CPU's: without them the VLAN filter drops its traffic. Bit 10 clear is SVL, one
- * MAC table for every VLAN (the SDK's fidMode_set writes it inverted): a WAN VLAN needs IVL, or
+ * MAC table for every VLAN: a WAN VLAN needs IVL, or
  * a reply to a LAN host is looked up where that host was learned, a LAN port outside the VLAN,
  * and dropped. */
 #define SW_VLAN_IVL	BIT(10)
@@ -102,7 +102,7 @@ struct rtl9602c_eth {
 					 * diag must not touch its MMIO (bus abort) */
 	u32		dbg_tx_recover;	/* completed GMAC power-cycle recoveries */
 
-	/* Dedicated US-OMCI TX ring (the stock OMCC TX ring, default ring 4).
+	/* Dedicated US-OMCI TX ring (the OMCC TX ring, default ring 4).
 	 * Small single-purpose ring: US OMCI is low-rate control traffic, so a
 	 * handful of descriptors is ample, and keeping it separate from the LAN
 	 * ring 0 means the OMCC steering descriptor never mixes with LAN frames. */
@@ -167,13 +167,13 @@ struct rtl9602c_eth {
 	u8		uni_autodetect[LAN_PORTS];	/* the OLT's last ME 11 auto-detection value */
 	u16		uni_pause[LAN_PORTS];	/* its last ME 11 pause time */
 
-	/* The external PHY's MDIO bus, bit-banged on two GPIOs as stock does it
+	/* The external PHY's MDIO bus, bit-banged on two GPIOs
 	 * (DT realtek,ext-mdio-gpios = MDC, MDIO; realtek,ext-phy-addr). */
 	struct gpio_desc *ext_mdc, *ext_mdio;
 	u8		ext_phy;
 	bool		ext_phy_ok;	/* answered on that bus; drives port 0's link */
-	/* DT realtek,ext-phy-reset-gpios: stock pulses it before every SerDes
-	 * option change (rtk_rtl8226b_moudle_init1, GPIO 27 on the V2802RH). */
+	/* DT realtek,ext-phy-reset-gpios: pulsed before every SerDes
+	 * option change (GPIO 27 on the V2802RH). */
 	struct gpio_desc *ext_phy_reset;
 	bool		lan_sds_hsgmii;	/* the LAN SerDes runs HSGMII (2.5G); else SGMII */
 	bool		lan_sds_set;	/* rtl9602c_lan_sds_program ran since the bring-up */

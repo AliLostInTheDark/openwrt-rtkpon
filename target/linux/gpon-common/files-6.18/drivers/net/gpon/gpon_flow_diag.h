@@ -27,8 +27,8 @@ enum gpon_flow_refusal {
 					 * no flow of its own. NOT a refusal,
 					 * and counting it as one made the
 					 * ledger report half of every offer as
-					 * an engine failure -- measured on the
-					 * X111W: 14504 of 28988.             */
+					 * an engine failure -- measured:
+					 * 14504 of 28988.                   */
 	GPON_FLOW_REF_TABLE_INSERT,	/* the cookie map refused the entry     */
 	GPON_FLOW_REF__COUNT
 };

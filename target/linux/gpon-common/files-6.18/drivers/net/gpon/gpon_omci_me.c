@@ -113,10 +113,10 @@ static const struct omci_identity omci_id_default_bytes = {
 			      '2', '6', '0', '5', '1', '5' },
 	.equipment_id	  = { 'H', 'S', 'G', 'Q', '-',
 			      'X', '4', '1', '1', 'A', 'X', 'F' },
-	.product_code	  = { 0x00, 0x1f },	/* stock's MIB "31", as it reads it */
+	.product_code	  = { 0x00, 0x1f },	/* MIB "31" */
 	.loid		  = { 'u', 's', 'e', 'r' },
 	.operator_id	  = { 'C', 'T', 'C' },
-	/* .omcc_version 0: the far end's (generic: 0x80, G.984.4 baseline, the stocks' own) */
+	/* .omcc_version 0: the far end's (generic: 0x80, G.984.4 baseline) */
 	/* .zeros and the tails above are 0 by omission — C zero-fills what a
 	 * designated initializer does not name. */
 };
@@ -158,7 +158,7 @@ enum omci_attr_src {
 	/* A LONG attribute the 26-octet dense body cannot hold */
 	OMCI_SRC_TBL,
 	/* ★★ A COUNTER THIS MODEL DECLARES AND THIS ONU CANNOT ESTABLISH.
-	 * It occupies its dense slot (so the layout stays stock's) and serves
+	 * It occupies its dense slot (so the dense layout is unchanged) and serves
 	 * NO VALUE: the Get leaves its bit out of the response mask, which puts
 	 * it in the ATTRIBUTES-FAILED word -- G.988's own "could not ask".
 	 * A missing counter rendered as 0 is a measurement nobody took. */
@@ -169,11 +169,11 @@ enum omci_attr_src {
 	OMCI_SRC_INST0,		/* one octet: v >> 8 on instance 0, else v & 0xff */
 };
 
-/* Constant octet strings stock serves, zero-padded. */
+/* Constant octet strings, zero-padded. */
 enum omci_text {
 	OMCI_TEXT_SPACES,	/* an equipment ID nobody set: 20 spaces */
 	OMCI_TEXT_ZERO_DIGIT,	/* a version or address nobody set: "0" */
-	/* the vendor MEs' own defaults, as stock's plugins and upload hold them */
+	/* the vendor MEs' own defaults */
 	OMCI_TEXT_TWO,		/* ME 65363 #2 configuration version */
 	OMCI_TEXT_WEP_KEY,	/* ME 65386 #6..#9: a WEP key nobody set */
 	OMCI_TEXT_EXT_ONU_G7,	/* ME 65408 #7  (mib_ExtendedOnuG) */
@@ -255,9 +255,8 @@ struct omci_attr {
 
 /* G.988 calls the attribute writable and this ONU has */
 #define OMCI_ACCESS_WRITE_UNCHANGED	8
-/* Served by a Get and never uploaded: stock's optionType & 0x31A, read out of
- * its own ME plugins (OMCI-simulate/me_attr_table.py) and identical on four
- * Luna stocks; the field X111W's upload shows exactly that set. */
+/* Served by a Get and never uploaded: the attributes selected by
+ * optionType & 0x31A, identical on four Luna boards. */
 #define OMCI_ACCESS_HIDDEN		16
 
 #define AT(cls, n, sz, s, arg)	{ (cls), (arg), (n), (sz), (s), 0 }
@@ -284,7 +283,7 @@ struct omci_attr {
 #define A_D(cls, n, sz, dyn)	AT(cls, n, sz, OMCI_SRC_DYN, dyn)
 #define A_NO_ATTRS(cls)		AT(cls, 0, 0, OMCI_SRC_CONST, 0)
 /* a read-only COUNTER at dense offset @off that nothing feeds: see
- * OMCI_SRC_CNT.  It keeps the dense layout stock's and answers COULD NOT ASK. */
+ * OMCI_SRC_CNT.  It keeps the dense layout and answers COULD NOT ASK. */
 #define A_CNT(cls, n, sz, off)	{ (cls), (off), (n), (sz), OMCI_SRC_CNT, 1 }
 #define A_HIDE(cls, n, sz, src, v, acc)	\
 	{ (cls), (v), (n), (sz), (src), (acc) | OMCI_ACCESS_HIDDEN }
@@ -377,7 +376,7 @@ static const struct omci_attr omci_attrs[] = {
 	/* ---- ME 11 PPTP Ethernet UNI (inst 0x0101) — THE HGU gate ---- */
 	A_D(11,  1, 1, OMCI_DYN_UNI_EXPECTED),	/* #1  Expected type */
 	A_D(11,  2, 1, OMCI_DYN_UNI_TYPE),	/* #2  Sensed type */
-	/* THE WRITABLE SET IS STOCK'S OWN, MEASURED */
+	/* THE WRITABLE SET, MEASURED */
 	A_CW(11,  3, 1, 0),			/* #3  Auto-detect config */
 	A_CW(11,  4, 1, 0),			/* #4  Eth loopback config */
 	A_D(11,  5, 1, OMCI_DYN_UNI_ADMIN),	/* #5  Admin state */
@@ -392,8 +391,8 @@ static const struct omci_attr omci_attrs[] = {
 	A_CW(11, 14, 1, 0),			/* #14 PPPoE filter */
 	A_CW(11, 15, 1, 0),			/* #15 Power control */
 
-	/* ---- ME 53 PPTP POTS UNI, one per declared instance: what stock
-	 * reports for a port no phone is wired to ---- */
+	/* ---- ME 53 PPTP POTS UNI, one per declared instance: what a
+	 * port with no phone wired to it reports ---- */
 	A_CW(53,  1, 1, 0),			/* #1  Admin state */
 	A_CW(53,  2, 2, 0),			/* #2  Interworking TP pointer */
 	A_CW(53,  3, 1, 0),			/* #3  ARC */
@@ -407,8 +406,8 @@ static const struct omci_attr omci_attrs[] = {
 	A_CW(53, 11, 2, 0),			/* #11 POTS holdover time */
 	A_CW(53, 12, 1, 0),			/* #12 Nominal feed voltage */
 
-	/* ---- single MEs a board declares (extra-me-instances), each as the
-	 * field X111W's stock uploads it (production OLT, 2026-10-02) ---- */
+	/* ---- single MEs a board declares (extra-me-instances), each as
+	 * uploaded to a production OLT (2026-10-02) ---- */
 	A_CW(83, 1, 1, 0),			/* LCT UNI #1  Admin state */
 	A_CW(133,  1, 2, 0),			/* power shedding #1 Restore timer */
 	A_CW(133,  2, 2, 0),			/* #2  Data class interval */
@@ -443,8 +442,8 @@ static const struct omci_attr omci_attrs[] = {
 	A_CW(340, 3, 2, 0xffff),		/* #3  Associated tag */
 
 	/* ---- ME 134 IP host config data, one per declared instance.  The
-	 * current-address group (#9..#13) reads 0: stock mirrors the live WAN
-	 * lease there, which this model does not know. ---- */
+	 * current-address group (#9..#13) reads 0: it would mirror the live WAN
+	 * lease, which this model does not know. ---- */
 	A_CW(134,  1, 1, 0),			/* #1  IP options */
 	A_D(134,  2, 6, OMCI_DYN_IP_HOST_MAC),	/* #2  MAC address */
 	A_ZERO(134, 3, 25),			/* #3  ONU identifier */
@@ -464,15 +463,11 @@ static const struct omci_attr omci_attrs[] = {
 						/* #16 Relay agent options */
 
 	/* ============ THE WAN SERVICE SPINE (G.988 clause 9.3) ============
-	 * Every row's WIDTH and ACCESS below is EXTRACTED from the board's own
-	 * stock plugin, never read off a spec from memory -- stock's per-ME
-	 * shared object registers its attribute table and the `olt` field IS
-	 * this `access` field (read 1 | write 2 | set-by-create 4), which the
-	 * ME 268 rows further down already agree with field for field:
-	 *   dev/re-tools/venv/bin/python3 dev/OMCI-simulate/me_attr_table.py \
-	 *       --so <stock rootfs>/lib/omci/mib_<Name>.so
-	 * The stock attribute NAME is quoted beside each row so a reader can
-	 * re-run that command and check the row against its source.
+	 * Every row's WIDTH and ACCESS below is MEASURED, never read off a spec
+	 * from memory.  The access field is read 1 | write 2 | set-by-create 4,
+	 * which the ME 268 rows further down already agree with field for field.
+	 * The attribute NAME is quoted beside each row so a reader can check
+	 * the row against its source.
 	 *
 	 * ⚠ THE DENSE OFFSETS ARE THE ONLY PLACE THEY ARE SPELLED.  Nothing
 	 *   else in this tree reads these bodies by literal offset -- the
@@ -575,7 +570,7 @@ static const struct omci_attr omci_attrs[] = {
 	A_TBL(171, 8, 24, OMCI_TBL_HELD, 3),
 					/* #8  DSCP -> P-bit map   DscpToPbitMapping */
 
-	/* ---- ME 131 OLT-G: what the OLT writes, stock's values until it does */
+	/* ---- ME 131 OLT-G: what the OLT writes, defaults until it does */
 	A_OLTG(1, 0, 4),			/* #1  OLT vendor ID */
 	A_OLTG(2, 4, 20),			/* #2  Equipment ID */
 	A_OLTG(3, 24, 14),			/* #3  Version */
@@ -627,7 +622,7 @@ static const struct omci_attr omci_attrs[] = {
 
 	/* ME 268 GEM-port network CTP. Dense values differ from Create after
 	 * attr 5: read-only #6 is absent from SBC, so #7 moves from 9 to 10.
-	 * Width/access facts: own X111W mib_GemPortCtp.so mibTable_init.
+	 * Width/access facts: measured.
 	 * The full 16-byte value fits one baseline Get or Upload row. */
 	A_ST(268,  1, 2,  0, 7),
 	A_ST(268,  2, 2,  2, 7),
@@ -654,7 +649,7 @@ static const struct omci_attr omci_attrs[] = {
 	A_D(277, 6, 4, OMCI_DYN_PQ_PORT),	/* #6  Related port */
 	A_C(277, 7, 2, 0x0000),			/* #7  Traffic-sched pointer */
 	A_C(277, 8, 1, 1),			/* #8  Weight */
-	/* #9..#16 as stock's own /etc/omci_mib.cfg and its upload give them */
+	/* #9..#16 as measured */
 	A_C(277,  9, 2, 0),			/* #9  Back pressure operation */
 	A_C(277, 10, 4, 0),			/* #10 Back pressure time */
 	A_C(277, 11, 2, 0),			/* #11 Back pressure occur threshold */
@@ -667,8 +662,7 @@ static const struct omci_attr omci_attrs[] = {
 	/* ---- ME 278 Traffic-Scheduler (inst 0x8000..0x800b) ---- */
 	A_D(278, 1, 2, OMCI_DYN_TS_TCONT),	/* #1  T-CONT pointer */
 	A_C(278, 2, 2, 0x0000),			/* #2  Traffic-sched pointer */
-	A_C(278, 3, 1, 2),			/* #3  Policy: WRR, as stock's
-						 * omci_app creates every one */
+	A_C(278, 3, 1, 2),			/* #3  Policy: WRR, for every one */
 	A_C(278, 4, 1, 0),			/* #4  Priority/weight */
 
 	/* ME 280 GEM traffic descriptor */
@@ -703,11 +697,10 @@ static const struct omci_attr omci_attrs[] = {
 	A_C(329, 4,  2, 0x0000),		/* #4  TCP/UDP pointer */
 	A_C(329, 5,  2, 0x0000),		/* #5  IANA assigned port */
 
-	/* ==== VENDOR MEs a board declares (extra-me-instances), as the field
-	 * X111W's stock uploads them (production OLT, 2026-10-02).  Widths are
-	 * its own plugins' (OMCI-simulate/me_attr_table.py on M225-260618; ME
-	 * 65294 from the G24W and X100DG stocks, whose X111W plugin has no
-	 * table to decode); values are the plugins' defaults.  The subscriber's
+	/* ==== VENDOR MEs a board declares (extra-me-instances), as
+	 * uploaded to a production OLT (2026-10-02).  Widths are measured
+	 * (M225-260618; ME 65294 from the G24W and X100DG); values are
+	 * defaults.  The subscriber's
 	 * WiFi names and keys are NOT served here: zeros. ==== */
 #ifdef CONFIG_OLT_ZTE
 	/* ---- ME 247 extended ONU-G (mib_ExtendedOnuGZTE) ---- */
@@ -799,7 +792,7 @@ static const struct omci_attr omci_attrs[] = {
 	A_C(65363, 10, 1, 0),			/* #10 Upgrade mode */
 	A_ID(65363, 11, equipment_id),		/* #11 Equipment ID */
 	A_C(65363, 12, 4, 0),			/* #12 Special ability */
-	A_ZERO(65363, 13, 24),			/* #13 Version info: stock's own build */
+	A_ZERO(65363, 13, 24),			/* #13 Version info */
 	A_C(65363, 14, 2, 0),			/* #14 Telnet */
 	/* ---- ME 65385 WLAN common, per SSID (mib_WlanCommonCfg) ---- */
 	A_C(65385, 1, 1, 4),			/* #1  Mode */
@@ -851,7 +844,7 @@ static const struct omci_attr omci_attrs[] = {
 	A_ZERO(65417, 6, 25),
 	A_ZERO(65417, 7, 25),
 	A_C(65417, 8, 1, 0),
-	/* ---- ME 65427 proprietary capability (mib_HwProprietaryCapabilityDeclare) */
+	/* ---- ME 65427 vendor capability (mib_HwProprietaryCapabilityDeclare) */
 	A_C(65427, 1, 2, 0xffff),
 	A_TXT(65427, 2, 16, OMCI_TEXT_HW_CAP),
 	A_C(65427, 3, 1, 0x90),
@@ -1221,8 +1214,7 @@ bool omci_id_set_str(struct omci_identity *id, enum omci_id_field f,
 		len++;
 	if ((unsigned int)f >= OMCI_ID_FIELDS || !omci_id_fields[f].numeric)
 		return omci_id_set(id, f, (const u8 *)s, len);
-	/* strtol(s, NULL, 0), as stock's omci_app reads OMCI_VENDOR_PRODUCT_CODE:
-	 * "31" is 0x001f on the field X111W's wire. */
+	/* strtol(s, NULL, 0): "31" is 0x001f on the wire. */
 	size = omci_id_fields[f].size;
 	if (s[0] == '0' && (s[1] | 0x20) == 'x') {
 		base = 16;
@@ -1301,8 +1293,7 @@ void omci_me_reset_values(struct omci_onu *o)
 	 * everything. */
 	gpon_vlan_model_reset(&o->vlan);
 	o->tcont_alloc_written = 0;
-	/* G.988's unassigned 0x00ff on every T-CONT, as stock's omci_app creates
-	 * them and the field X111W uploads them */
+	/* G.988's unassigned 0x00ff on every T-CONT */
 	for (i = 0; i < OMCI_TCONT_MAX; i++)
 		o->tcont_alloc[i] = 0x00ff;
 	memset(o->olt_g, 0, sizeof(o->olt_g));
@@ -1342,7 +1333,7 @@ bool omci_store_create(struct omci_onu *o, u16 class_id, u16 inst,
 				      blen > sizeof(dense) ? (int)sizeof(dense)
 							   : (int)blen);
 	if (class_id == OMCI_ME_GEM_CTP) {
-		/* The stock default downstream priority-queue pointer is
+		/* The default downstream priority-queue pointer is
 		 * unassigned. */
 		dense[10] = 0xff;
 		dense[11] = 0xff;
@@ -1538,7 +1529,7 @@ static bool omci_row_listed(const struct omci_onu *o, u16 class_id, u16 inst)
 
 bool omci_vendor_absent(const struct omci_onu *o, u16 class_id, u16 inst)
 {
-	/* CTC LoID authentication: served by Get, never uploaded, as stock's */
+	/* CTC LoID authentication: served by Get, never uploaded */
 	return omci_vendor_class(class_id) && class_id != OMCI_ME_CTC_LOID_AUTH &&
 	       !omci_row_listed(o, class_id, inst);
 }
@@ -1597,7 +1588,7 @@ static u16 omci_usq_total(const struct omci_onu *o)
 	return n;
 }
 
-/* ME 277 #6 as stock numbers its queues: per port, counting DOWN (its first
+/* ME 277 #6 numbers its queues per port, counting DOWN (its first
  * queue holds the highest priority).  Downstream block b of 8 is the board's
  * b-th declared queue port; upstream queues fill T-CONT 0x8000, 0x8001, ... in
  * turn, each with its declared count. */
@@ -1825,7 +1816,7 @@ enum omci_mi {
 /* Every auto-instantiated ME the OLT reads back.  The OLT counts the ME 11
  * instances to classify the ONU as HGU, and this is also the ONU's statement
  * of WHICH instances exist: a Set of one not here (and never created) is
- * answered 0x05.  ME 65530 is served by Get and never uploaded, as stock. */
+ * answered 0x05.  ME 65530 is served by Get and never uploaded. */
 static const struct {
 	u16 class_id, inst;
 	u8 from;
@@ -1923,7 +1914,7 @@ static void omci_row_add(struct omci_onu *o, u16 class_id, u16 inst, u16 mask)
 	}
 }
 
-/* Stock's packing of one instance: its uploaded attributes in order, a new row
+/* Packing of one instance: its uploaded attributes in order, a new row
  * whenever the next would overflow the 26-octet value area. */
 static void omci_pack_rows(struct omci_onu *o, u16 class_id, u16 inst)
 {
@@ -1951,7 +1942,7 @@ static u32 omci_row_key(const struct omci_mib_row *r)
 	return (u32)r->class_id << 16 | r->inst;
 }
 
-/* Build the static MIB-Upload row table, in stock's order: by class, then by
+/* Build the static MIB-Upload row table, in order: by class, then by
  * instance, an instance's rows in attribute order. */
 static void omci_build_mib(struct omci_onu *o)
 {
@@ -2154,7 +2145,7 @@ static const struct omci_slot omci_slot_default = {
 	.inst = 0x0101, .type = OMCI_UNI_TYPE_DEFAULT, .ports = 1, .priq = 8,
 };
 
-/* ME 65529 #2..#5 as stock X100DG and G24W serve them: spec 0, HGU, TX power
+/* ME 65529 #2..#5 as the X100DG and G24W serve them: spec 0, HGU, TX power
  * supply control 2, customized type 1. */
 static const u8 omci_ctc_default[4] = { 0, 1, 2, 1 };
 

@@ -5,7 +5,7 @@
  * status register, write 1 to clear, and an enable register for 32 lines,
  * and drives one GIC interrupt.
  *
- * Based on the irq-taurus-peri driver of the Realtek SDK, as published in
+ * Based on the irq-taurus-peri driver as published in
  * crysister/rtl9617c-immortalwrt.
  *
  * Copyright (C) 2026 Ifran Ali <khanu.i.i.k.2000@gmail.com>

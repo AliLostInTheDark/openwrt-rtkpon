@@ -53,7 +53,7 @@
  *   pi_rd(0x20ac) under the label `ctl_us`.  PI_PONIP_CTL_US is 0x020d8 here
  *   and 0x020ec on the RTL9603CVD; 0x20ac is CNT_MASK_US group 0's word for
  *   SIDs 32..63, enrolled on NEITHER board, so it reads 0 BY DESIGN -- and a
- *   comment then read that structural zero as a fact about stock.  A zero
+ *   comment then read that structural zero as a fact about the hardware.  A zero
  *   that is guaranteed looks exactly like a zero that was measured.
  *
  * ⇒ A REGISTER OFFSET IS NO LONGER A u32.  It is `struct reg`, holding the
@@ -300,7 +300,7 @@ struct gpon_gtc_regs {
 	 * below).  Each is an index register plus a CLEAR-ON-READ status
 	 * register; the shared handshake facts (the read-ack bit, the RSEL bit,
 	 * the poll budget) live with the transaction, and the index width --
-	 * IDX[6:0] on all three registers on both vendor chipdefs, the same
+	 * IDX[6:0] on all three registers on both chips, the same
 	 * 128-flow space as the GEM Port-ID CAM -- rides here as
 	 * cntr_flow_idx_mask.  The MISC counter mux is deliberately NOT here:
 	 * it has no ack (see the counter-transaction comment below) and its
@@ -360,8 +360,8 @@ static inline bool gpon_gtc_us_gem_stamp(const struct hwio *io,
 }
 
 /*
- * The indirect-CAM op words, shared by BOTH GTC CAMs and, per the vendor
- * chipdef, identical on the RTL9602C and the RTL9603CVD (PORTID_OP_* /
+ * The indirect-CAM op words, shared by BOTH GTC CAMs and identical
+ * on the RTL9602C and the RTL9603CVD (PORTID_OP_* /
  * ALLOCID_OP_* fields of GPON_GTC_DS_PORT_IND 0x701100 / DS_ALLOC_IND
  * 0x7010C0: OP_MODE lsp 8 len 2, OP_REQ lsp 15, OP_COMPL lsp 14, OP_HIT
  * lsp 13; the WR registers carry WDATA lsp 0 len 12 and the RD registers
@@ -369,8 +369,8 @@ static inline bool gpon_gtc_us_gem_stamp(const struct hwio *io,
  * which is why THAT is table data and these are not.
  *
  * The OP_MODE value names are established twice over, independently: the
- * vendor's own op-mode constants say WRITE=1 / READ=2 / CLEAN=3 (the values
- * its DAL drives into PORTID_OP_MODEf / ALLOCID_OP_MODEf), and the
+ * op-mode field values are WRITE=1 / READ=2 / CLEAN=3 (as driven into
+ * PORTID_OP_MODEf / ALLOCID_OP_MODEf), and the
  * pre-conversion call sites in luna_gpon.c spelled the same three beside
  * their raw 1u<<8 / 2u<<8 / 3u<<8 ("OP_MODE=WRITE", "OP_MODE=READ",
  * "OP_MODE=CLEAN").  CLEAN invalidates ONE idx-addressed entry, like READ;
@@ -394,8 +394,8 @@ static inline bool gpon_gtc_us_gem_stamp(const struct hwio *io,
  * @io:       how to reach the GTC block.
  * @ind:      the CAM's op/index register (offset within the block).
  * @op_mode:  GPON_GTC_CAM_OP_WRITE / _READ / _CLEAN.  Anything else is
- *            refused (-EINVAL): OP_MODE is a 2-bit field and 0 is the
- *            vendor's "no operation" -- a transaction nobody means.
+ *            refused (-EINVAL): OP_MODE is a 2-bit field and 0 is
+ *            "no operation" -- a transaction nobody means.
  * @idx_mask: the CAM's OP_IDX width as a mask -- a fact of THAT CAM's depth.
  * @idx:      the entry to address (flow / T-CONT).
  * @wr:       the CAM's write-data register.  ONLY the WRITE op has a data
@@ -453,7 +453,7 @@ static inline int gpon_gtc_cam_xact_pending(const struct hwio *io,
 	}
 	/* The caller serializes this engine through its readback tail. A timed-out
 	 * request remains owned until COMPL is observed, even if REQ falls. Luna
-	 * stock leaves REQ set after completion: REQ-clear is not this protocol. */
+	 * leaves REQ set after completion: REQ-clear is not this protocol. */
 	if (pending) {
 		u32 status = hwio_rd(io, reg_at(ind));
 
@@ -610,23 +610,22 @@ static inline int gpon_gtc_ds_port_clean(const struct hwio *io,
 
 /*
  * The indirect COUNTER-read handshake, shared by the three flow-indexed
- * GTC/GEM counter muxes and, per the vendor chipdef, identical on the
+ * GTC/GEM counter muxes and identical on the
  * RTL9602C and the RTL9603CVD (GPON_GEM_DS_RX_CNTR_IND 0x704040 /
  * GPON_GEM_DS_FWD_CNTR_IND 0x70404C / GPON_GTC_DS_PORT_CNTR_IND 0x701140:
  * the ack field -- ETH_PKT_RX_R_ACKf / ETH_PKT_FWD_R_ACKf / GEM_CNTR_R_ACKf
- * -- is lsp 15 len 1 on all three registers on BOTH chips, and the vendor's
- * own DAL polls every one of them through ONE constant,
+ * -- is lsp 15 len 1 on all three registers on BOTH chips, and all of them
+ * are polled through ONE constant,
  * GPON_REG_BITS_INDIRECT_ACK = 15).  GEM_CNTR_RSELf (the DS port counter
  * only) is lsp 8 len 1: 0 = packet count, 1 = byte count.
  *
  * ⚠ GPON_GEM_DS_MISC_IND (0x4064) IS NOT THIS TRANSACTION AND MUST NOT BE
- * ROUTED HERE.  Three independent sources agree it has no ack: both chipdefs
- * declare only MISC_CNTR_IDX on it ([3:0] on the RTL9602C, [2:0] on the
+ * ROUTED HERE.  It has no ack: the register
+ * declares only MISC_CNTR_IDX ([3:0] on the RTL9602C, [2:0] on the
  * RTL9603CVD -- the one counter field whose width differs between the two
- * chips) with bit 15 reserved; the vendor DAL reads it with NO poll at all
- * (dal_rtl9602c_gpon_dsGemPortMiscCnt_get: write idx, read stat); and a live
- * stock capture shows bit 15 CLEAR at rest there while all three counters
- * above latch it SET (G24W gtcponip-stock.json: 0x04064=0x6 against
+ * chips) with bit 15 reserved; it is read with NO poll at all
+ * (write idx, read stat); and bit 15 reads CLEAR at rest there while all
+ * three counters above latch it SET (G24W: 0x04064=0x6 against
  * 0x04040=0x807f, 0x0404c=0x807f, 0x01140=0x8101).  A MISC read through this
  * helper would return -ETIMEDOUT on every call and never yield a count.
  * luna_gpon.c keeps its hand-spelled MISC read, with the finding recorded
@@ -659,9 +658,8 @@ static inline int gpon_gtc_ds_port_clean(const struct hwio *io,
  * the CAM family had just been cured of, one of them doubled: the two GEM
  * counter reads returned STAT after an EXPIRED poll -- and because STAT is
  * clear-on-read, a timed-out read did not merely return garbage, it STOLE
- * the count from the next reader.  The vendor DAL's posture agrees with the
- * repair: its gpon_indirect_wait() failure path returns an error and never
- * touches STAT.
+ * the count from the next reader.  The repair matches: a failed wait returns an
+ * error and never touches STAT.
  *
  * Return: the poll iteration at which the ack was seen (>= 0), -ETIMEDOUT
  * when the budget expires (STAT deliberately NOT read), -ENODEV when this

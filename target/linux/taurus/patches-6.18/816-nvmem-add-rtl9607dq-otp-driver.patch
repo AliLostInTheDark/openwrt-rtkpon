@@ -1,4 +1,6 @@
+From a73bd4c619af26ed00cac9691d40b7cd68cc06f7 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:23 +0530
 Subject: [PATCH] nvmem: add the Realtek RTL9607DQ OTP driver to the build
 
 Add the Kconfig entry and Makefile lines of the OTP driver of the Realtek
@@ -6,9 +8,15 @@ RTL9607DQ (Cortina Access) SoC.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/nvmem/Kconfig  | 10 ++++++++++
+ drivers/nvmem/Makefile |  2 ++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/drivers/nvmem/Kconfig b/drivers/nvmem/Kconfig
+index aac1b25..0c061f5 100644
 --- a/drivers/nvmem/Kconfig
 +++ b/drivers/nvmem/Kconfig
-@@ -347,6 +347,16 @@
+@@ -347,6 +347,16 @@ config NVMEM_ROCKCHIP_OTP
  	  This driver can also be built as a module. If so, the module
  	  will be called nvmem_rockchip_otp.
  
@@ -25,9 +33,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  config NVMEM_SC27XX_EFUSE
  	tristate "Spreadtrum SC27XX eFuse Support"
  	depends on MFD_SC27XX_PMIC || COMPILE_TEST
+diff --git a/drivers/nvmem/Makefile b/drivers/nvmem/Makefile
+index b0bb3e1..0ddd61f 100644
 --- a/drivers/nvmem/Makefile
 +++ b/drivers/nvmem/Makefile
-@@ -67,6 +67,8 @@
+@@ -67,6 +67,8 @@ nvmem-rmem-y				:= rmem.o
  obj-$(CONFIG_NVMEM_ROCKCHIP_EFUSE)	+= nvmem_rockchip_efuse.o
  nvmem_rockchip_efuse-y			:= rockchip-efuse.o
  obj-$(CONFIG_NVMEM_ROCKCHIP_OTP)	+= nvmem-rockchip-otp.o
@@ -36,3 +46,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  nvmem-rockchip-otp-y			:= rockchip-otp.o
  obj-$(CONFIG_NVMEM_SC27XX_EFUSE)	+= nvmem-sc27xx-efuse.o
  nvmem-sc27xx-efuse-y			:= sc27xx-efuse.o
+-- 
+2.43.0
+

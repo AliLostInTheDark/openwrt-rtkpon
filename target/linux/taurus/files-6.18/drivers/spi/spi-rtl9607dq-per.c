@@ -34,7 +34,7 @@
 #define PER_SPI_MODE		0x08
 #define  PER_SPI_MODE_CPOL	BIT(0)
 #define  PER_SPI_MODE_CPHA	BIT(1)
-/* always set by the vendor driver; bit 3 is set for the SLIC, purpose unknown */
+/* always set; bit 3 is set for the SLIC, purpose unknown */
 #define  PER_SPI_MODE_FIXED	(BIT(2) | BIT(3))
 #define PER_SPI_CTRL		0x0c
 #define  PER_SPI_CTRL_DONE	BIT(0)		/* write 1 to clear */

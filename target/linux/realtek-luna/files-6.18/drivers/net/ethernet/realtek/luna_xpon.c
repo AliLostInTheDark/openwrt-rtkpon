@@ -369,11 +369,11 @@ static int luna_xpon_get_ani_topology(struct omci_device *odev,
 		.tcont_base = LUNA_XPON_TCONT_BASE,
 		.scheduler_base = 0x8000,
 		.queue_base = 0x8000,
-		/* stock's own Priority Queue sizes */
+		/* Priority Queue sizes */
 		.maximum_queue_size = 3276,
 		.allocated_queue_size = 3276,
 		.tcont_count = LUNA_XPON_TCONTS,
-		/* Stock's eight queues per T-CONT, WRR: Nokia provisions the
+		/* Eight queues per T-CONT, WRR: Nokia provisions the
 		 * internet GEM on queue 7 and resets an ONU that lacks it.
 		 * luna_xpon_qos_tcont() gives each priority in use its own queue. */
 		.queues_per_tcont = 8,

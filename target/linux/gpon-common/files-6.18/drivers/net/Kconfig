@@ -522,7 +522,7 @@ source "drivers/net/fddi/Kconfig"
 
 # --- GPON common layer (target/linux/gpon-common) ------------------------
 # The hardware-decoupled GPON protocol core (PLOAM/OMCI/GEM).  Its own
-# Kconfig declares GPON_CORE, which each vendor GPON driver selects.
+# Kconfig declares GPON_CORE, which each SoC GPON driver selects.
 # --- end GPON common layer ----------------------------------------------
 source "drivers/net/gpon/Kconfig"
 

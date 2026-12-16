@@ -1,4 +1,6 @@
+From 7abc66f929afb059f2709e644f35bb99f9b34185 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:21 +0530
 Subject: [PATCH] dt-bindings: vendor-prefixes: add VSOL
 
 Guangzhou V-Solution Telecommunication Technology Co., Ltd. (VSOL) makes
@@ -6,11 +8,14 @@ PON ONUs and wireless routers.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/Documentation/devicetree/bindings/vendor-prefixes.yaml
-===================================================================
---- linux-6.18.60.orig/Documentation/devicetree/bindings/vendor-prefixes.yaml
-+++ linux-6.18.60/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -1757,6 +1757,8 @@
+ Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+index 308acbe..a413603 100644
+--- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
++++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
+@@ -1777,6 +1777,8 @@ patternProperties:
      description: Vision Optical Technology Co., Ltd.
    "^vscom,.*":
      description: VS Visions Systems GmbH
@@ -19,3 +24,6 @@ Index: linux-6.18.60/Documentation/devicetree/bindings/vendor-prefixes.yaml
    "^vxt,.*":
      description: VXT Ltd
    "^wacom,.*":
+-- 
+2.43.0
+

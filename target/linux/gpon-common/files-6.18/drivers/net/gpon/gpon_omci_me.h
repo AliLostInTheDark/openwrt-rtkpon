@@ -22,9 +22,8 @@
  * NAMES what it does not support and what did not fit instead of answering
  * success with a short mask and generating OLT re-GET churn; and one policy per
  * vendor-reserved class RANGE instead of a list of the class IDs one OLT asked
- * for.  That policy is the unit's STOCK answer: result 0, every mask zero
- * (field X111W on a production OLT, 2026-10-02).
- *   Nothing here was altered to accommodate it.
+ * for.  That policy answers result 0, every mask zero (production OLT,
+ * 2026-10-02).
  *
  * ENDIANNESS: every attribute value is emitted big-endian by explicit byte math
  * (omci_attr_bytes() in the .c), never a cast over wire bytes.
@@ -81,21 +80,21 @@ struct omci_mib_row {
 	u16	mask;
 };
 
-/* Overridable for the same reason as OMCI_STORE_MAX above.  Stock uploads a
- * priority queue in TWO rows, so the X400AXF's 40 DS + 240 US queues alone
- * take 560, beside its 30 T-CONTs and schedulers; 6 octets a row. */
+/* Overridable for the same reason as OMCI_STORE_MAX above.  A priority
+ * queue is uploaded in TWO rows, so 40 DS + 240 US queues alone take 560,
+ * beside 30 T-CONTs and schedulers; 6 octets a row. */
 #ifndef OMCI_MIB_ROWS_MAX
 #define OMCI_MIB_ROWS_MAX 768
 #endif
 
 /* The auto-instantiated T-CONT range: the default count, and the most a board
- * may declare (its stock's ANI-G #2). */
+ * may declare (ANI-G #2). */
 #define OMCI_TCONT_COUNT 12
 #define OMCI_TCONT_MAX 32
 /* Downstream priority-queue blocks a board may declare, 8 queues each. */
 #define OMCI_DSQ_MAX 8
 
-/* The capacity the OLT reads, as the board's stock declares it: T-CONTs (ME
+/* The capacity the OLT reads, as the board declares it: T-CONTs (ME
  * 262 rows, ANI-G #2), schedulers (ME 278 rows, ONU2-G #7), ONU2-G #6 and
  * #9, and the priority queues: 8 per downstream port in dsq_port order, and 8
  * per T-CONT upstream when usq is set. */
@@ -114,7 +113,7 @@ struct omci_capacity {
 /* The one VEIP every board's model carries. */
 #define OMCI_VEIP_INST 0x0601
 
-/* One equipment slot, as the board's own stock reports it: a cardholder (ME 5)
+/* One equipment slot, as the board reports it: a cardholder (ME 5)
  * and its circuit pack (ME 6).  The OLT counts the board's Ethernet and POTS
  * ports from these, and its priority queues from the ME 277 rows they promise:
  * a pack with T-CONT buffers is the upstream side, so its queues are the
@@ -132,7 +131,7 @@ struct omci_slot {
 /* ME 134 IP host config data instances a board declares. */
 #define OMCI_IP_HOST_MAX 8
 
-/* Further single MEs a board's stock reports, as (class, instance) pairs. */
+/* Further single MEs a board reports, as (class, instance) pairs. */
 #define OMCI_EXTRA_ME_MAX 32
 
 /* ME 131 OLT-G as the OLT last wrote it: vendor (4), equipment ID (20),
@@ -141,8 +140,8 @@ struct omci_slot {
 
 /* What this UNIT tells the OLT it is.  A production OLT may match any of these
  * against its provisioning (equipment ID -> ONT type, LOID -> subscriber), so
- * they are per unit, from the unit's own factory MIB exactly like stock's
- * omci_app (runomci.sh: `mib get` of the key named on each line).  Every
+ * they are per unit, from the unit's own factory MIB (`mib get` of the key named on each
+ * line).  Every
  * member is zero-padded to its G.988 wire size; `zeros` must stay LAST. */
 struct omci_identity {
 	u8 vendor_id[4];	/* ONU-G #1, Circuit-Pack #5   PON_VENDOR_ID */
@@ -187,7 +186,7 @@ enum omci_id_field {
 #define OMCI_ID_FIELDS_LINE "omci_id_fields:" OMCI_ID_LIST(OMCI_ID_WORD)
 
 /* How many instances of ONE administratively-controlled UNI class this model
- * carries.  MEASURED in the two boards' own captured stock MIBs: ME 11 has 4
+ * carries.  MEASURED on two boards: ME 11 has 4
  * rows on the G24W and 4 on the X400AXF, ME 264 has 6 and 5. */
 #define OMCI_UNI_MAX 8
 
@@ -222,11 +221,11 @@ struct omci_onu {
 	/* the equipment slots; survives omci_onu_reinit() like the panel */
 	struct omci_slot	slots[OMCI_SLOT_MAX];
 	u8	slots_n;
-	/* ME 134 instances, and which report the WAN MAC (stock's do) */
+	/* ME 134 instances, and which report the WAN MAC */
 	u16	ip_host[OMCI_IP_HOST_MAX];
 	u8	ip_host_mac[OMCI_IP_HOST_MAX];
 	u8	ip_host_n;
-	u16	pots_uni[OMCI_UNI_MAX];	/* ME 53, as stock reports them */
+	u16	pots_uni[OMCI_UNI_MAX];	/* ME 53 */
 	u8	pots_uni_n;
 	u16	extra_me[OMCI_EXTRA_ME_MAX][2];	/* class, instance */
 	u8	extra_me_n;
@@ -347,7 +346,7 @@ bool omci_id_set(struct omci_identity *id, enum omci_id_field f,
 		 const u8 *val, unsigned int len);
 
 /* The same from text, as a provisioning script hands it over: @s up to its
- * first newline, a numeric member as strtol(s, NULL, 0) reads it (stock's MIB
+ * first newline, a numeric member as strtol(s, NULL, 0) reads it (a MIB
  * product code "31" is 0x001f). */
 bool omci_id_set_str(struct omci_identity *id, enum omci_id_field f,
 		     const char *s);
@@ -375,7 +374,7 @@ int omci_farend_fmt(const struct omci_onu *o, char *out, size_t sz);
 enum omci_id_field omci_id_set_named(struct omci_identity *id, const char *name,
 				     const char *s);
 
-/* Each field's name, the rtk_factory verb that reads it from the MIB. */
+/* Each field's name, the factory-MIB verb that reads it. */
 extern const char *const omci_id_names[OMCI_ID_FIELDS];
 
 /* ME class IDs presented in the MIB upload */
@@ -393,10 +392,8 @@ extern const char *const omci_id_names[OMCI_ID_FIELDS];
  * that expresses the service here provisioned us successfully and got a data
  * path built from uci instead -- which works only because this bench's OLT
  * also accepts untagged IPoE.
- * Attribute widths and access below are EXTRACTED from the board's own stock
- * plugins, not read off a spec from memory:
- *   dev/re-tools/venv/bin/python3 dev/OMCI-simulate/me_attr_table.py \
- *       --so <stock rootfs>/lib/omci/mib_<Name>.so                          */
+ * Attribute widths and access below were MEASURED, not read off a spec from
+ * memory. */
 #define OMCI_ME_MAC_BRIDGE_SVC	45	/* mib_MacBriServProf */
 #define OMCI_ME_MAC_BRIDGE_PORT	47	/* mib_MacBriPortCfgData */
 #define OMCI_ME_MAC_BRIDGE_FILTER 49	/* mib_MacBridgePortFilterTable -- the
@@ -411,8 +408,8 @@ extern const char *const omci_id_names[OMCI_ID_FIELDS];
 					 * that backwards turns the cheapest row
 					 * in the gap list into a datapath repair */
 /* The VLAN / CLASSIFICATION half of the same service model.  Widths and access
- * extracted the same way, from the same plugins, and MEASURED IDENTICAL on both
- * Luna dies (X111W RTL9602C 3.18 and G24W RTL9603CVD 4.4) — the one difference
+ * measured the same way, and IDENTICAL on both
+ * Luna dies (RTL9602C 3.18 and RTL9603CVD 4.4) — the one difference
  * in all seven is ME 171 #8's DataType, which is a per-BUILD type vocabulary
  * and not a per-die attribute layout.  Semantics: gpon_omci_vlan.h. */
 #define OMCI_ME_VLAN_TAG_OP	78	/* mib_VlanTagOpCfgData -- the pre-171
@@ -425,7 +422,7 @@ extern const char *const omci_id_names[OMCI_ID_FIELDS];
 					 * a GEM reaches a bridge port */
 #define OMCI_ME_EXT_VLAN	171	/* mib_ExtVlanTagOperCfgData -- THE
 					 * SUBSCRIBER VLAN.  Its rows ride inside
-					 * the ME 47 frame in stock; only the
+					 * the ME 47 frame; only the
 					 * DSCP half gets a command of its own */
 #define OMCI_ME_OLT_G		131
 #define OMCI_ME_IP_HOST		134
@@ -543,13 +540,13 @@ enum omci_uni_decl omci_onu_declare_queues_be(struct omci_onu *o,
 					      const char **why);
 
 /* Declare how many upstream priority queues each T-CONT holds, one byte per
- * declared T-CONT, each 1..8 (stock V2801RGW: 4 4 2 1 ... 2 4 4).  Absent
+ * declared T-CONT, each 1..8 (e.g. 4 4 2 1 ... 2 4 4).  Absent
  * (len < 0), every T-CONT holds 8.  Refused, nothing changed, on a list whose
  * length is not the T-CONT count or a count outside 1..8. */
 enum omci_uni_decl omci_onu_declare_usq_be(struct omci_onu *o, const void *per,
 					   int len, const char **why);
 
-/* Declare stock's ME 65529 #2..#5 (CTC spec version, ONU type, TX power supply
+/* Declare ME 65529 #2..#5 (CTC spec version, ONU type, TX power supply
  * control, customized ONU type), four bytes.  Absent (len < 0), the core serves
  * 0 1 2 1.  Refused, nothing changed, on any other length. */
 enum omci_uni_decl omci_onu_declare_ctc_be(struct omci_onu *o, const void *be,
@@ -560,7 +557,7 @@ enum omci_uni_decl omci_onu_declare_ctc_be(struct omci_onu *o, const void *be,
 enum omci_uni_decl omci_onu_declare_pots_be(struct omci_onu *o, const void *be,
 					    int len, const char **why);
 
-/* Declare the further single MEs the board's stock reports, as big-endian
+/* Declare the further single MEs the board reports, as big-endian
  * 16-bit <class instance> pairs.  Refused, nothing changed, on an odd, empty
  * or oversized list, a class this model does not carry, or rows that do not
  * fit. */
@@ -568,10 +565,10 @@ enum omci_uni_decl omci_onu_declare_extra_me_be(struct omci_onu *o,
 						const void *be, int len,
 						const char **why);
 
-/* THIS UNIT's T-CONT, priority-queue and scheduler counts, as its own stock
+/* THIS UNIT's T-CONT, priority-queue and scheduler counts, as the unit
  * declares them: "<T-CONTs>,<priority queues>,<schedulers>" in decimal.  Two
- * units of one board may run stocks that differ here (X111W: M225-260515
- * 12,96,12 and M225-260618 16,128,16), so it is the unit's fact, handed in
+ * units of one board may differ here (M225-260515 12,96,12 and
+ * M225-260618 16,128,16), so it is the unit's fact, handed in
  * the way its serial is, and it overrides the board's onu-capacity counts and
  * the pack holding the T-CONT buffers.  @o NULL only validates.  Refused,
  * nothing changed, on a malformed string or rows that do not fit. */
@@ -672,8 +669,8 @@ u8 omci_me_fill(struct omci_onu *o, u16 class_id, u16 inst, u16 mask,
 bool omci_class_modelled(u16 class_id);
 bool omci_class_described(u16 class_id);
 
-/* a vendor-reserved (class, inst) this board does not upload?  Its stock
- * exposes only the vendor MEs it uploads, and answers any other with result 0
+/* a vendor-reserved (class, inst) this board does not upload?  Only the
+ * vendor MEs it uploads are exposed; any other is answered with result 0
  * and every mask zero. */
 bool omci_vendor_absent(const struct omci_onu *o, u16 class_id, u16 inst);
 

@@ -1,4 +1,6 @@
+From e2bfc6242350167242131bf3c63961d5dafaa5c1 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:21 +0530
 Subject: [PATCH] PCI: dwc: add the Realtek RTL9607DQ PCIe driver to the build
 
 Add the Kconfig entry and Makefile line of the DesignWare based PCIe host
@@ -6,10 +8,14 @@ controller driver of the Realtek RTL9607DQ (Cortina Access) SoC.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/drivers/pci/controller/dwc/Kconfig
-===================================================================
---- linux-6.18.60.orig/drivers/pci/controller/dwc/Kconfig
-+++ linux-6.18.60/drivers/pci/controller/dwc/Kconfig
+ drivers/pci/controller/dwc/Kconfig  | 10 ++++++++++
+ drivers/pci/controller/dwc/Makefile |  1 +
+ 2 files changed, 11 insertions(+)
+
+diff --git a/drivers/pci/controller/dwc/Kconfig b/drivers/pci/controller/dwc/Kconfig
+index 349d465..a34a970 100644
+--- a/drivers/pci/controller/dwc/Kconfig
++++ b/drivers/pci/controller/dwc/Kconfig
 @@ -518,4 +518,14 @@ config PCIE_VISCONTI_HOST
  	  Say Y here if you want PCIe controller support on Toshiba Visconti SoC.
  	  This driver supports TMPV7708 SoC.
@@ -25,11 +31,11 @@ Index: linux-6.18.60/drivers/pci/controller/dwc/Kconfig
 +	  (Cortina Access) SoCs.
 +
  endmenu
-Index: linux-6.18.60/drivers/pci/controller/dwc/Makefile
-===================================================================
---- linux-6.18.60.orig/drivers/pci/controller/dwc/Makefile
-+++ linux-6.18.60/drivers/pci/controller/dwc/Makefile
-@@ -30,6 +30,7 @@ obj-$(CONFIG_PCIE_TEGRA194) += pcie-tegr
+diff --git a/drivers/pci/controller/dwc/Makefile b/drivers/pci/controller/dwc/Makefile
+index 7ae28f3..9bdce1c 100644
+--- a/drivers/pci/controller/dwc/Makefile
++++ b/drivers/pci/controller/dwc/Makefile
+@@ -30,6 +30,7 @@ obj-$(CONFIG_PCIE_TEGRA194) += pcie-tegra194.o
  obj-$(CONFIG_PCIE_UNIPHIER) += pcie-uniphier.o
  obj-$(CONFIG_PCIE_UNIPHIER_EP) += pcie-uniphier-ep.o
  obj-$(CONFIG_PCIE_VISCONTI_HOST) += pcie-visconti.o
@@ -37,3 +43,6 @@ Index: linux-6.18.60/drivers/pci/controller/dwc/Makefile
  obj-$(CONFIG_PCIE_RCAR_GEN4) += pcie-rcar-gen4.o
  obj-$(CONFIG_PCIE_STM32_HOST) += pcie-stm32.o
  obj-$(CONFIG_PCIE_STM32_EP) += pcie-stm32-ep.o
+-- 
+2.43.0
+

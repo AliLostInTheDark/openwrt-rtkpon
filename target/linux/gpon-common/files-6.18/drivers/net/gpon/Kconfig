@@ -8,7 +8,7 @@ config GPON_CORE
 	help
 	  The hardware-independent GPON protocol core: the PLOAM activation
 	  state machine, the in-kernel G.988 OMCI responder and the GEM/T-CONT
-	  provisioning lifecycle. The vendor GPON driver selects it. It is
+	  provisioning lifecycle. The SoC GPON driver selects it. It is
 	  built in only, as that driver is.
 
 config OLT_ZTE

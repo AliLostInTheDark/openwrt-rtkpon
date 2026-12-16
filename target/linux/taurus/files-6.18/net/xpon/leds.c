@@ -101,7 +101,7 @@ void xpon_leds_update(struct xpon_device *xpon,
 	if (((state->valid & XPON_STATE_F_LOS) && state->los) ||
 	    ((state->valid & XPON_STATE_F_SIGNAL) && !state->signal_detect)) {
 		xpon_led_set(xpon->fiber_led, LED_OFF);
-		/* Slow blink, like the vendor firmware of these ONUs. */
+		/* Slow blink. */
 		xpon_led_set_mode(xpon->los_led, &xpon->los_led_mode,
 				  XPON_LED_BLINK, 1000);
 		xpon_led_set_mode(xpon->pon_led, &xpon->pon_led_mode,

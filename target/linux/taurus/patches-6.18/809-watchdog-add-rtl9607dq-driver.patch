@@ -1,14 +1,23 @@
+From 328d4f1fc18260740026aa8d2108bdf83c0b401a Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] watchdog: add the Realtek RTL9607DQ watchdog driver to the build
+Date: Wed, 16 Dec 2026 19:45:22 +0530
+Subject: [PATCH] watchdog: add the Realtek RTL9607DQ watchdog driver to the
+ build
 
 Add the Kconfig entry and Makefile line of the watchdog driver of the
 Realtek RTL9607DQ (Cortina Access) SoC.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/watchdog/Kconfig  | 11 +++++++++++
+ drivers/watchdog/Makefile |  1 +
+ 2 files changed, 12 insertions(+)
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index 05008d9..782ed93 100644
 --- a/drivers/watchdog/Kconfig
 +++ b/drivers/watchdog/Kconfig
-@@ -1076,6 +1076,17 @@
+@@ -1076,6 +1076,17 @@ config REALTEK_OTTO_WDT
  
  	  When built as a module this will be called realtek_otto_wdt.
  
@@ -26,9 +35,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  config SPRD_WATCHDOG
  	tristate "Spreadtrum watchdog support"
  	depends on ARCH_SPRD || COMPILE_TEST
+diff --git a/drivers/watchdog/Makefile b/drivers/watchdog/Makefile
+index b680e4d..2fdf101 100644
 --- a/drivers/watchdog/Makefile
 +++ b/drivers/watchdog/Makefile
-@@ -185,6 +185,7 @@
+@@ -185,6 +185,7 @@ obj-$(CONFIG_MT7621_WDT) += mt7621_wdt.o
  obj-$(CONFIG_PIC32_WDT) += pic32-wdt.o
  obj-$(CONFIG_PIC32_DMT) += pic32-dmt.o
  obj-$(CONFIG_REALTEK_OTTO_WDT) += realtek_otto_wdt.o
@@ -36,3 +47,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  
  # PARISC Architecture
  
+-- 
+2.43.0
+

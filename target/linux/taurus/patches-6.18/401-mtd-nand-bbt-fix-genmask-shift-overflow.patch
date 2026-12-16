@@ -1,3 +1,4 @@
+From 11edde2b1612e19553d25bb31c7af3361eb32acd Mon Sep 17 00:00:00 2001
 From: Daniel Golle <daniel@makrotopia.org>
 Date: Sat, 11 Apr 2026 17:05:23 -0700
 Subject: [PATCH] mtd: nand: bbt: clamp GENMASK high bit to word boundary
@@ -20,9 +21,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  drivers/mtd/nand/bbt.c | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
+diff --git a/drivers/mtd/nand/bbt.c b/drivers/mtd/nand/bbt.c
+index db4f93a..dfe4a6a 100644
 --- a/drivers/mtd/nand/bbt.c
 +++ b/drivers/mtd/nand/bbt.c
-@@ -113,7 +113,8 @@ int nanddev_bbt_set_block_status(struct
+@@ -113,7 +113,8 @@ int nanddev_bbt_set_block_status(struct nand_device *nand, unsigned int entry,
  	if (entry >= nanddev_neraseblocks(nand))
  		return -ERANGE;
  
@@ -32,3 +35,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  	pos[0] |= val << offs;
  
  	if (bits_per_block + offs > BITS_PER_LONG) {
+-- 
+2.43.0
+

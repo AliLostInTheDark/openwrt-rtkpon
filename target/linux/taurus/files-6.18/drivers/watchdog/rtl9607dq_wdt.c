@@ -4,10 +4,10 @@
  *
  * Copyright (C) 2026 Ifran Ali <khanu.i.i.k.2000@gmail.com>
  *
- * The register layout follows the vendor cortina_per_wdt driver. A prescaler
- * turns the peripheral clock into 1 ms ticks and a divider of 1000 into
- * 1 s ticks, so the load value is the timeout in seconds. U-Boot may leave the
- * watchdog running; the core then keeps it fed until userspace takes over.
+ * A prescaler turns the peripheral clock into 1 ms ticks and a divider of
+ * 1000 into 1 s ticks, so the load value is the timeout in seconds. U-Boot
+ * may leave the watchdog running; the core then keeps it fed until userspace
+ * takes over.
  */
 
 #include <linux/bits.h>

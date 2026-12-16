@@ -1,5 +1,8 @@
+From f91bcd15b3f1f7457d8a437c2f53eaab79a2a012 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] soc: add the Realtek RTL9607DQ chip identification driver to the build
+Date: Wed, 16 Dec 2026 19:45:23 +0530
+Subject: [PATCH] soc: add the Realtek RTL9607DQ chip identification driver to
+ the build
 
 Hook the drivers/soc/realtek directory, with the chip identification
 driver of the Realtek RTL9607DQ (Cortina Access) SoC family, into the
@@ -7,9 +10,15 @@ build.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/soc/Kconfig  | 1 +
+ drivers/soc/Makefile | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/drivers/soc/Kconfig b/drivers/soc/Kconfig
+index a2d65ad..d63b9d4 100644
 --- a/drivers/soc/Kconfig
 +++ b/drivers/soc/Kconfig
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,7 @@ source "drivers/soc/microchip/Kconfig"
  source "drivers/soc/nuvoton/Kconfig"
  source "drivers/soc/pxa/Kconfig"
  source "drivers/soc/qcom/Kconfig"
@@ -17,9 +26,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  source "drivers/soc/renesas/Kconfig"
  source "drivers/soc/rockchip/Kconfig"
  source "drivers/soc/samsung/Kconfig"
+diff --git a/drivers/soc/Makefile b/drivers/soc/Makefile
+index c9e6890..8678b10 100644
 --- a/drivers/soc/Makefile
 +++ b/drivers/soc/Makefile
-@@ -26,6 +26,7 @@
+@@ -26,6 +26,7 @@ obj-y				+= nuvoton/
  obj-y				+= pxa/
  obj-y				+= amlogic/
  obj-y				+= qcom/
@@ -27,3 +38,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  obj-y				+= renesas/
  obj-y				+= rockchip/
  obj-$(CONFIG_SOC_SAMSUNG)	+= samsung/
+-- 
+2.43.0
+

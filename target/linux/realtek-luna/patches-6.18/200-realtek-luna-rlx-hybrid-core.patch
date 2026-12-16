@@ -1,8 +1,37 @@
-Index: linux-6.18.31/arch/mips/Kconfig
-===================================================================
---- linux-6.18.31.orig/arch/mips/Kconfig
-+++ linux-6.18.31/arch/mips/Kconfig
-@@ -2498,13 +2498,13 @@ config CPU_R4X00_BUGS64
+From 19df3c3a6f841d9eb832b9277c73dbdfc8dd6f1e Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 20:10:57 +0530
+Subject: [PATCH] mips: describe the RLX Taroko hybrid core
+
+The RLX "Taroko" core uses R3000-style exception entry and return with an
+r4k-style 4-way cache whose virtual indexing introduces D-cache aliases.
+Pin these capabilities for CPU_R3K_TLB so the generic feature tests describe
+the core, and follow the R3000 status bit stack, the ASID shift and the
+missing UserLocal register in the code that depends on them.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ arch/mips/Kconfig                    |   4 +-
+ arch/mips/include/asm/cpu-features.h |  17 ++++
+ arch/mips/include/asm/isadep.h       |   5 +-
+ arch/mips/include/asm/mipsregs.h     |  29 +++++++
+ arch/mips/include/asm/pgtable-bits.h |  13 +++
+ arch/mips/kernel/Makefile            |   7 ++
+ arch/mips/kernel/cpu-probe.c         |   3 +-
+ arch/mips/kernel/process.c           |   7 +-
+ arch/mips/kernel/traps.c             | 124 +++++++++++++++++++++++++++
+ arch/mips/mm/Makefile                |   8 +-
+ arch/mips/mm/c-r4k.c                 |  81 +++++++++++++++++
+ arch/mips/mm/init.c                  |  14 ++-
+ arch/mips/mm/tlbex.c                 |  15 ++++
+ arch/mips/vdso/Makefile              |   1 +
+ 14 files changed, 318 insertions(+), 10 deletions(-)
+
+diff --git a/arch/mips/Kconfig b/arch/mips/Kconfig
+index 95b0124..ef362de 100644
+--- a/arch/mips/Kconfig
++++ b/arch/mips/Kconfig
+@@ -2502,13 +2502,13 @@ config CPU_R4X00_BUGS64
  
  config MIPS_ASID_SHIFT
  	int
@@ -18,14 +47,15 @@ Index: linux-6.18.31/arch/mips/Kconfig
  	default 8
  
  config MIPS_ASID_BITS_VARIABLE
-Index: linux-6.18.31/arch/mips/include/asm/cpu-features.h
-===================================================================
---- linux-6.18.31.orig/arch/mips/include/asm/cpu-features.h
-+++ linux-6.18.31/arch/mips/include/asm/cpu-features.h
-@@ -103,6 +103,23 @@
+diff --git a/arch/mips/include/asm/cpu-features.h b/arch/mips/include/asm/cpu-features.h
+index 3f11e52..a095e7e 100644
+--- a/arch/mips/include/asm/cpu-features.h
++++ b/arch/mips/include/asm/cpu-features.h
+@@ -102,6 +102,23 @@
+ #define cpu_has_rw_llb		__isa_ge_or_opt(6, MIPS_CPU_RW_LLB)
  #endif
  
- /*
++/*
 + * The RLX "Taroko" core is a hybrid: it uses R3000-style exception entry and
 + * return (no R4000 EXL/ERET) together with an r4k-style 4-way cache whose
 + * virtual indexing introduces D-cache aliases.  Pin those capabilities here so
@@ -42,14 +72,13 @@ Index: linux-6.18.31/arch/mips/include/asm/cpu-features.h
 +#define cpu_has_dc_aliases	1
 +#endif
 +
-+/*
+ /*
   * For the moment we don't consider R6000 and R8000 so we can assume that
   * anything that doesn't support R4000-style exceptions and interrupts is
-  * R3000-like.  Users should still treat these two macro definitions as
-Index: linux-6.18.31/arch/mips/include/asm/isadep.h
-===================================================================
---- linux-6.18.31.orig/arch/mips/include/asm/isadep.h
-+++ linux-6.18.31/arch/mips/include/asm/isadep.h
+diff --git a/arch/mips/include/asm/isadep.h b/arch/mips/include/asm/isadep.h
+index 8fc1e3a..09436ee 100644
+--- a/arch/mips/include/asm/isadep.h
++++ b/arch/mips/include/asm/isadep.h
 @@ -10,9 +10,10 @@
  #ifndef __ASM_ISADEP_H
  #define __ASM_ISADEP_H
@@ -63,10 +92,10 @@ Index: linux-6.18.31/arch/mips/include/asm/isadep.h
   */
  
  /*
-Index: linux-6.18.31/arch/mips/include/asm/mipsregs.h
-===================================================================
---- linux-6.18.31.orig/arch/mips/include/asm/mipsregs.h
-+++ linux-6.18.31/arch/mips/include/asm/mipsregs.h
+diff --git a/arch/mips/include/asm/mipsregs.h b/arch/mips/include/asm/mipsregs.h
+index 12a095d..51e857b 100644
+--- a/arch/mips/include/asm/mipsregs.h
++++ b/arch/mips/include/asm/mipsregs.h
 @@ -1837,8 +1837,37 @@ do {									\
  #define read_c0_contextconfig()		__read_32bit_c0_register($4, 1)
  #define write_c0_contextconfig(val)	__write_32bit_c0_register($4, 1, val)
@@ -105,11 +134,35 @@ Index: linux-6.18.31/arch/mips/include/asm/mipsregs.h
  
  #define read_c0_xcontextconfig()	__read_ulong_c0_register($4, 3)
  #define write_c0_xcontextconfig(val)	__write_ulong_c0_register($4, 3, val)
-Index: linux-6.18.31/arch/mips/kernel/Makefile
-===================================================================
---- linux-6.18.31.orig/arch/mips/kernel/Makefile
-+++ linux-6.18.31/arch/mips/kernel/Makefile
-@@ -11,7 +11,14 @@ obj-y		+= head.o branch.o cmpxchg.o elf.
+diff --git a/arch/mips/include/asm/pgtable-bits.h b/arch/mips/include/asm/pgtable-bits.h
+index 088623b..8495a8e 100644
+--- a/arch/mips/include/asm/pgtable-bits.h
++++ b/arch/mips/include/asm/pgtable-bits.h
+@@ -241,6 +241,19 @@ static inline uint64_t pte_to_entrylo(unsigned long pte_val)
+ 
+ #define _CACHE_CACHABLE_NONCOHERENT 0
+ #define _CACHE_UNCACHED_ACCELERATED _CACHE_UNCACHED
++/*
++ * The R3000-style TLB has no multi-bit cache-coherency field in EntryLo, only
++ * the single "uncached" bit defined above, so there is no _CACHE_SHIFT here.
++ * The R4000 cache-attribute variants all collapse to plain cacheable (0);
++ * define them so the generic _CACHE_SHIFT-based fallbacks below are skipped.
++ * (Needed by the RLX hybrid, which pairs this TLB layout with the r4k cache
++ * code that references these names.)
++ */
++#define _CACHE_CACHABLE_NO_WA	0
++#define _CACHE_CACHABLE_WA	0
++#define _CACHE_CACHABLE_CE	0
++#define _CACHE_CACHABLE_COW	0
++#define _CACHE_CACHABLE_CUW	0
+ 
+ #elif defined(CONFIG_CPU_SB1)
+ 
+diff --git a/arch/mips/kernel/Makefile b/arch/mips/kernel/Makefile
+index 95a1e67..bef1a63 100644
+--- a/arch/mips/kernel/Makefile
++++ b/arch/mips/kernel/Makefile
+@@ -11,7 +11,14 @@ obj-y		+= head.o branch.o cmpxchg.o elf.o entry.o genex.o idle.o irq.o \
  		   vdso.o cacheinfo.o
  
  ifdef CONFIG_CPU_R3K_TLB
@@ -124,11 +177,11 @@ Index: linux-6.18.31/arch/mips/kernel/Makefile
  else
  obj-y		+= cpu-probe.o
  endif
-Index: linux-6.18.31/arch/mips/kernel/cpu-probe.c
-===================================================================
---- linux-6.18.31.orig/arch/mips/kernel/cpu-probe.c
-+++ linux-6.18.31/arch/mips/kernel/cpu-probe.c
-@@ -1052,7 +1052,8 @@ static inline void cpu_probe_legacy(stru
+diff --git a/arch/mips/kernel/cpu-probe.c b/arch/mips/kernel/cpu-probe.c
+index 473c196..a0f8dc3 100644
+--- a/arch/mips/kernel/cpu-probe.c
++++ b/arch/mips/kernel/cpu-probe.c
+@@ -1052,7 +1052,8 @@ static inline void cpu_probe_legacy(struct cpuinfo_mips *c, unsigned int cpu)
  		c->cputype = CPU_RLX_TAROKO;
  		__cpu_name[cpu] = "Realtek Taroko (RLX)";
  		c->options = MIPS_CPU_TLB | MIPS_CPU_4KEX |
@@ -138,11 +191,11 @@ Index: linux-6.18.31/arch/mips/kernel/cpu-probe.c
  		c->tlbsize = 64;
  		set_isa(c, MIPS_CPU_ISA_M32R1);
  		break;
-Index: linux-6.18.31/arch/mips/kernel/process.c
-===================================================================
---- linux-6.18.31.orig/arch/mips/kernel/process.c
-+++ linux-6.18.31/arch/mips/kernel/process.c
-@@ -142,7 +142,12 @@ int copy_thread(struct task_struct *p, c
+diff --git a/arch/mips/kernel/process.c b/arch/mips/kernel/process.c
+index 51c83b5..58bd0ad 100644
+--- a/arch/mips/kernel/process.c
++++ b/arch/mips/kernel/process.c
+@@ -142,7 +142,12 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
  		p->thread.reg17 = (unsigned long)args->fn_arg;
  		p->thread.reg29 = childksp;
  		p->thread.reg31 = (unsigned long) ret_from_kernel_thread;
@@ -156,11 +209,11 @@ Index: linux-6.18.31/arch/mips/kernel/process.c
  		status = (status & ~(ST0_KUP | ST0_IEP | ST0_IEC)) |
  			 ((status & (ST0_KUC | ST0_IEC)) << 2);
  #else
-Index: linux-6.18.31/arch/mips/kernel/traps.c
-===================================================================
---- linux-6.18.31.orig/arch/mips/kernel/traps.c
-+++ linux-6.18.31/arch/mips/kernel/traps.c
-@@ -1150,6 +1150,119 @@ out_sigsegv:
+diff --git a/arch/mips/kernel/traps.c b/arch/mips/kernel/traps.c
+index 8ec1e18..9f08f0c 100644
+--- a/arch/mips/kernel/traps.c
++++ b/arch/mips/kernel/traps.c
+@@ -1150,6 +1150,119 @@ asmlinkage void do_tr(struct pt_regs *regs)
  	goto out;
  }
  
@@ -280,7 +333,7 @@ Index: linux-6.18.31/arch/mips/kernel/traps.c
  asmlinkage void do_ri(struct pt_regs *regs)
  {
  	unsigned int __user *epc = (unsigned int __user *)exception_epc(regs);
-@@ -1159,6 +1272,17 @@ asmlinkage void do_ri(struct pt_regs *re
+@@ -1159,6 +1272,17 @@ asmlinkage void do_ri(struct pt_regs *regs)
  	unsigned int opcode = 0;
  	int status = -1;
  
@@ -298,11 +351,11 @@ Index: linux-6.18.31/arch/mips/kernel/traps.c
  	/*
  	 * Avoid any kernel code. Just emulate the R2 instruction
  	 * as quickly as possible.
-Index: linux-6.18.31/arch/mips/mm/Makefile
-===================================================================
---- linux-6.18.31.orig/arch/mips/mm/Makefile
-+++ linux-6.18.31/arch/mips/mm/Makefile
-@@ -33,7 +33,13 @@ obj-$(CONFIG_HUGETLB_PAGE)	+= hugetlbpag
+diff --git a/arch/mips/mm/Makefile b/arch/mips/mm/Makefile
+index 3046923..71f1166 100644
+--- a/arch/mips/mm/Makefile
++++ b/arch/mips/mm/Makefile
+@@ -33,7 +33,13 @@ obj-$(CONFIG_HUGETLB_PAGE)	+= hugetlbpage.o
  obj-$(CONFIG_DMA_NONCOHERENT)	+= dma-noncoherent.o
  
  obj-$(CONFIG_CPU_R3K_TLB)	+= tlb-r3k.o
@@ -317,10 +370,10 @@ Index: linux-6.18.31/arch/mips/mm/Makefile
  obj-$(CONFIG_CPU_R3000)		+= c-r3k.o
  obj-$(CONFIG_CPU_SB1)		+= c-r4k.o cerr-sb1.o cex-sb1.o tlb-r4k.o
  obj-$(CONFIG_CPU_CAVIUM_OCTEON) += c-octeon.o cex-oct.o tlb-r4k.o
-Index: linux-6.18.31/arch/mips/mm/c-r4k.c
-===================================================================
---- linux-6.18.31.orig/arch/mips/mm/c-r4k.c
-+++ linux-6.18.31/arch/mips/mm/c-r4k.c
+diff --git a/arch/mips/mm/c-r4k.c b/arch/mips/mm/c-r4k.c
+index 8e26304..3de410e 100644
+--- a/arch/mips/mm/c-r4k.c
++++ b/arch/mips/mm/c-r4k.c
 @@ -1624,6 +1624,7 @@ void au1x00_fixup_config_od(void)
  
  static void nxp_pr4450_fixup_config(void)
@@ -329,7 +382,7 @@ Index: linux-6.18.31/arch/mips/mm/c-r4k.c
  	unsigned long config0;
  
  	config0 = read_c0_config();
-@@ -1635,6 +1636,7 @@ static void nxp_pr4450_fixup_config(void
+@@ -1635,6 +1636,7 @@ static void nxp_pr4450_fixup_config(void)
  		    ((_page_cachable_default >> _CACHE_SHIFT) << 28));
  	write_c0_config(config0);
  	NXP_BARRIER();
@@ -448,11 +501,11 @@ Index: linux-6.18.31/arch/mips/mm/c-r4k.c
  
  	coherency_setup();
  	board_cache_error_setup = r4k_cache_error_setup;
-Index: linux-6.18.31/arch/mips/mm/init.c
-===================================================================
---- linux-6.18.31.orig/arch/mips/mm/init.c
-+++ linux-6.18.31/arch/mips/mm/init.c
-@@ -167,7 +167,13 @@ void copy_user_highpage(struct page *to,
+diff --git a/arch/mips/mm/init.c b/arch/mips/mm/init.c
+index 4d73dc6..1a2a159 100644
+--- a/arch/mips/mm/init.c
++++ b/arch/mips/mm/init.c
+@@ -167,7 +167,13 @@ void copy_user_highpage(struct page *to, struct page *from,
  	void *vfrom, *vto;
  
  	vto = kmap_atomic(to);
@@ -467,7 +520,7 @@ Index: linux-6.18.31/arch/mips/mm/init.c
  	    folio_mapped(src) && !folio_test_dcache_dirty(src)) {
  		vfrom = kmap_coherent(from, vaddr);
  		copy_page(vto, vfrom);
-@@ -191,7 +197,8 @@ void copy_to_user_page(struct vm_area_st
+@@ -191,7 +197,8 @@ void copy_to_user_page(struct vm_area_struct *vma,
  {
  	struct folio *folio = page_folio(page);
  
@@ -477,7 +530,7 @@ Index: linux-6.18.31/arch/mips/mm/init.c
  	    folio_mapped(folio) && !folio_test_dcache_dirty(folio)) {
  		void *vto = kmap_coherent(page, vaddr) + (vaddr & ~PAGE_MASK);
  		memcpy(vto, src, len);
-@@ -211,7 +218,8 @@ void copy_from_user_page(struct vm_area_
+@@ -211,7 +218,8 @@ void copy_from_user_page(struct vm_area_struct *vma,
  {
  	struct folio *folio = page_folio(page);
  
@@ -487,11 +540,11 @@ Index: linux-6.18.31/arch/mips/mm/init.c
  	    folio_mapped(folio) && !folio_test_dcache_dirty(folio)) {
  		void *vfrom = kmap_coherent(page, vaddr) + (vaddr & ~PAGE_MASK);
  		memcpy(dst, vfrom, len);
-Index: linux-6.18.31/arch/mips/mm/tlbex.c
-===================================================================
---- linux-6.18.31.orig/arch/mips/mm/tlbex.c
-+++ linux-6.18.31/arch/mips/mm/tlbex.c
-@@ -1867,10 +1867,25 @@ build_r3000_tlbchange_handler_head(u32 *
+diff --git a/arch/mips/mm/tlbex.c b/arch/mips/mm/tlbex.c
+index 69ea54b..8ac702b 100644
+--- a/arch/mips/mm/tlbex.c
++++ b/arch/mips/mm/tlbex.c
+@@ -1867,10 +1867,25 @@ build_r3000_tlbchange_handler_head(u32 **p, unsigned int pte,
  	uasm_i_srl(p, pte, pte, 22); /* load delay */
  	uasm_i_sll(p, pte, pte, 2);
  	uasm_i_addu(p, ptr, ptr, pte);
@@ -517,10 +570,10 @@ Index: linux-6.18.31/arch/mips/mm/tlbex.c
  	uasm_i_lw(p, pte, 0, ptr);
  	uasm_i_tlbp(p); /* load delay */
  }
-Index: linux-6.18.31/arch/mips/vdso/Makefile
-===================================================================
---- linux-6.18.31.orig/arch/mips/vdso/Makefile
-+++ linux-6.18.31/arch/mips/vdso/Makefile
+diff --git a/arch/mips/vdso/Makefile b/arch/mips/vdso/Makefile
+index 9677e6f..672f1b4 100644
+--- a/arch/mips/vdso/Makefile
++++ b/arch/mips/vdso/Makefile
 @@ -16,6 +16,7 @@ ccflags-vdso := \
  	$(filter -mno-loongson-%,$(KBUILD_CFLAGS)) \
  	$(filter -ffile-prefix-map=%,$(KBUILD_CFLAGS)) \
@@ -529,27 +582,6 @@ Index: linux-6.18.31/arch/mips/vdso/Makefile
  	$(CLANG_FLAGS) \
  	-D__VDSO__
  
-Index: linux-6.18.31/arch/mips/include/asm/pgtable-bits.h
-===================================================================
---- linux-6.18.31.orig/arch/mips/include/asm/pgtable-bits.h
-+++ linux-6.18.31/arch/mips/include/asm/pgtable-bits.h
-@@ -241,6 +241,19 @@ static inline uint64_t pte_to_entrylo(un
- 
- #define _CACHE_CACHABLE_NONCOHERENT 0
- #define _CACHE_UNCACHED_ACCELERATED _CACHE_UNCACHED
-+/*
-+ * The R3000-style TLB has no multi-bit cache-coherency field in EntryLo, only
-+ * the single "uncached" bit defined above, so there is no _CACHE_SHIFT here.
-+ * The R4000 cache-attribute variants all collapse to plain cacheable (0);
-+ * define them so the generic _CACHE_SHIFT-based fallbacks below are skipped.
-+ * (Needed by the RLX hybrid, which pairs this TLB layout with the r4k cache
-+ * code that references these names.)
-+ */
-+#define _CACHE_CACHABLE_NO_WA	0
-+#define _CACHE_CACHABLE_WA	0
-+#define _CACHE_CACHABLE_CE	0
-+#define _CACHE_CACHABLE_COW	0
-+#define _CACHE_CACHABLE_CUW	0
- 
- #elif defined(CONFIG_CPU_SB1)
- 
+-- 
+2.43.0
+

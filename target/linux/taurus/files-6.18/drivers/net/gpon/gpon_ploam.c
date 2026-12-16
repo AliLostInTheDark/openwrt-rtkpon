@@ -166,7 +166,7 @@ static void build_nomsg(u8 m[GPON_PLOAM_US_LEN])
  * BOH_REPEAT is the index of the last preamble byte before the delimiter (size
  * - 4); the hardware repeats from there to extend the stored bytes to
  * BOH_LENGTH. With size = 12 that gives BOH_CFG = 0x083f (REPEAT 8, LENGTH 63),
- * the vendor firmware's O5 value.
+ * the O5 value.
  */
 static void apply_boh(struct gpon_ploam *o, bool ranged)
 {

@@ -87,7 +87,7 @@ int gn25l95_cal_ops(const u8 *cal, u32 cal_len, struct gn_op *out, u32 out_max)
 }
 
 /*
- * The stock V2802RH RTOS loader as read statically (0x80470404, temperature
+ * The V2802RH calibration sequence (loader at 0x80470404, temperature
  * correction at 0x80470354). It lacks the BB and C4 writes above and has not
  * yet ranged an ONU.
  * File offsets are relative to the 1024-byte rtl-25l95-backup.bin.
@@ -125,7 +125,7 @@ int gn25l95_v2802rh_cal_ops(const u8 *cal, u32 cal_len, u8 lan_type,
 	EMIT(GN_SELECT, SLAVE_CAL, REG_PAGE, 1, 0);
 	EMIT(GN_WRITE, SLAVE_CAL, 0xf8, cal[0x1f8], 0);
 	EMIT(GN_RMW, SLAVE_CAL, 0xf9, 0xc0, 0xc0);
-	/* Stock loads both F8 and FC from the same stack byte (cal[0x1f8]). */
+	/* F8 and FC are both loaded from the same stack byte (cal[0x1f8]). */
 	EMIT(GN_WRITE, SLAVE_CAL, 0xfc, cal[0x1f8], 0);
 	EMIT(GN_RMW, SLAVE_CAL, 0xfd, 0xc0, 0xc0);
 	EMIT(GN_PULSE, SLAVE_CAL, 0x6e, 0x40, 0xbf);

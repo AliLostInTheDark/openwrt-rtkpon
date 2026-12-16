@@ -1,5 +1,8 @@
+From 7351c13064eee5b58faabab072f11c6b789d3d9f Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] irqchip: add the Realtek RTL9607DQ interrupt controllers to the build
+Date: Wed, 16 Dec 2026 19:45:23 +0530
+Subject: [PATCH] irqchip: add the Realtek RTL9607DQ interrupt controllers to
+ the build
 
 Add the Kconfig entry and Makefile line of the driver of the peripheral
 and network engine interrupt controllers of the Realtek RTL9607DQ
@@ -7,9 +10,15 @@ and network engine interrupt controllers of the Realtek RTL9607DQ
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/irqchip/Kconfig  | 9 +++++++++
+ drivers/irqchip/Makefile | 1 +
+ 2 files changed, 10 insertions(+)
+
+diff --git a/drivers/irqchip/Kconfig b/drivers/irqchip/Kconfig
+index eb09bb0..827b92d 100644
 --- a/drivers/irqchip/Kconfig
 +++ b/drivers/irqchip/Kconfig
-@@ -268,6 +268,15 @@
+@@ -268,6 +268,15 @@ config RDA_INTC
  	bool
  	select IRQ_DOMAIN
  
@@ -25,9 +34,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  config RENESAS_INTC_IRQPIN
  	bool "Renesas INTC External IRQ Pin Support" if COMPILE_TEST
  	select IRQ_DOMAIN
+diff --git a/drivers/irqchip/Makefile b/drivers/irqchip/Makefile
+index 3de083f..e5434f6 100644
 --- a/drivers/irqchip/Makefile
 +++ b/drivers/irqchip/Makefile
-@@ -52,6 +52,7 @@
+@@ -52,6 +52,7 @@ obj-$(CONFIG_IXP4XX_IRQ)		+= irq-ixp4xx.o
  obj-$(CONFIG_JCORE_AIC)			+= irq-jcore-aic.o
  obj-$(CONFIG_RDA_INTC)			+= irq-rda-intc.o
  obj-$(CONFIG_RENESAS_INTC_IRQPIN)	+= irq-renesas-intc-irqpin.o
@@ -35,3 +46,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  obj-$(CONFIG_RENESAS_IRQC)		+= irq-renesas-irqc.o
  obj-$(CONFIG_RENESAS_RZA1_IRQC)		+= irq-renesas-rza1.o
  obj-$(CONFIG_RENESAS_RZG2L_IRQC)	+= irq-renesas-rzg2l.o
+-- 
+2.43.0
+

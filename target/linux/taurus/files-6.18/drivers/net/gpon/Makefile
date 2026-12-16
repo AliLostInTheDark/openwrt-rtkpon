@@ -46,7 +46,7 @@
 # So moving protocol code OUT of gpon-rtl9602c.o and INTO this directory would
 # silently drop it from -O2 to -Os.  That is a real behaviour change hiding
 # inside a "pure code motion" refactor, and it would surface only as a
-# throughput or latency number -- on a driver that is at stock parity.
+# throughput or latency number -- on a driver that is at parity.
 #
 # ccflags-y (whole directory) rather than one CFLAGS_<obj>.o line per file, on
 # purpose: a per-object list is a list somebody forgets to extend, and the next
@@ -171,7 +171,7 @@ ccflags-y += -O2
 # 3548 = 5944 bytes of .text at -O2.)
 #
 # ⚠ LATENT, recorded not fixed: gpon_omci_core.c calls crc32_be but GPON_CORE
-# does not `select CRC32`.  It builds today only because BOTH vendor Kconfigs
+# does not `select CRC32`.  It builds today only because BOTH driver Kconfigs
 # happen to select it.  A third target that does not would fail at link, far
 # from the cause.
 #
@@ -195,5 +195,5 @@ obj-y += gpon_omci_me.o
 # roadmap -- the future ARM OLT, other brands, and the offline adversarial
 # fuzzing that needs the FSM decoupled from any register.
 # gpon-pending: gpon_ploam.o -- no collision, but no consumer either until
-#   gpon-rtl9602c.c is migrated; X111W is off the rig, so that move is
-#   offline-provable only and must not ride in this step.
+#   gpon-rtl9602c.c is migrated; the hardware is off the rig, so that move
+#   is offline-provable only and must not ride in this step.

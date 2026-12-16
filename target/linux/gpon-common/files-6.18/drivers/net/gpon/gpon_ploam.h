@@ -22,8 +22,7 @@ typedef uint32_t u32;
 #include "gpon_common.h"	/* enum gpon_ostate — the canonical G.984.3 states */
 #include "gpon_data_plan.h"	/* allocation domain shared with reconciliation */
 
-/* G.984.3 §9.2.3 PLOAM message types and US queue selectors — wire FACTS, not
- * vendor expression. */
+/* G.984.3 §9.2.3 PLOAM message types and US queue selectors — wire facts. */
 #define PLM_DS_UPSTREAM_OVERHEAD	0x01
 
 /* The broadcast/unassigned ONU-ID: G.984.3 reserves 0xFF for a message the OLT
@@ -50,7 +49,7 @@ typedef uint32_t u32;
 #define PLM_DS_PON_ID			0x15	/* G.984.3 Amd 3: broadcast, no ACK */
 #define PLM_DS_SWIFT_POPUP		0x16	/* G.984.3 Annex D: O6 -> O5 */
 #define PLM_DS_RANGING_ADJ		0x17	/* G.984.3 Annex D: relative EqD, ACK if unicast */
-#define PLM_DS_DISABLE_SN_ZTE		0x81	/* chip SDK: 0x11 disables, 0x0f/0x10 enable */
+#define PLM_DS_DISABLE_SN_ZTE		0x81	/* 0x11 disables, 0x0f/0x10 enable */
 #define PLM_US_ENCRYPT_KEY		0x05	/* US Encryption_Key response */
 #define PLM_US_PASSWORD			0x02	/* US Password response (to Request_Password) */
 #define PLM_US_SERIAL_NUMBER		0x01
@@ -209,8 +208,8 @@ struct gpon_ploam_ops {
 	void (*install_data_gem)(void *sh, u16 gem);
 	/* Report the WAN-egress (VEIP) operational state up to the OLT. */
 	void (*omci_report_oper_up)(void *sh);
-	/* Optional: the DS BIP block-error count REI reports (stock reads a
-	 * clear-on-read counter once per interval). <0 = could not ask: that REI
+	/* Optional: the DS BIP block-error count REI reports (a
+	 * clear-on-read counter, read once per interval). <0 = could not ask: that REI
 	 * is skipped, never sent as 0. NULL = this family sends no REI. */
 	int  (*ds_bip_errors)(void *sh, u32 *count);
 	/* Optional: Encrypted_Port-ID marks a GEM Port-ID encrypted or clear.
@@ -269,7 +268,7 @@ struct gpon_ploam_cfg {
 	bool hold;
 	/* Per-PLOAM tracing.  Only ever gates a `trace` op call. */
 	bool trace;
-	/* NON-STOCK double-bind of the OMCC alloc to the alternate T-CONT. */
+	/* Optional double-bind of the OMCC alloc to the alternate T-CONT. */
 	bool omcc_alt_bind;
 	/* Re-seat the US-TX serializer on a re-range. */
 	bool cdr_reseat_on_reactivate;
@@ -281,7 +280,7 @@ struct gpon_ploam_cfg {
 	/* Take the full WSDS datapath reset-B edge after the O3 relock. */
 	bool o3_feed_reset;
 	/* OMCC Alloc-ID override; 0 (default) = bind the LIVE ONU-ID, which is
-	 * the G.984.3 default and what stock does. */
+	 * the G.984.3 default. */
 	u16 omcc_alloc_override;
 	/* Consecutive (optic_los && !sds_sdet) ticks before an autonomous
 	 * downstream-LOS re-range.  0 disables. */
@@ -293,7 +292,7 @@ struct gpon_ploam_cfg {
 	 * consecutive miss up to 32x.  0 disables. */
 	unsigned int o5_ungranted_ticks;
 	/* Emit a No_message US PLOAM every N ticks at O5.  0 disables, and that
-	 * is the shipped default: stock emits no unsolicited US PLOAM at O5. */
+	 * is the shipped default: no unsolicited US PLOAM is sent at O5. */
 	unsigned int o5_ploam_keepalive_ticks;
 	/* G.984.3's RANGING TIMER */
 	unsigned int o4_ranging_timeout_ticks;
@@ -382,7 +381,7 @@ struct gpon_ploam {
 	/* REI: armed by BER_Interval, sent by gpon_ploam_poll_rei() at O5. */
 	u32 rei_interval_ms;		/* 0 = disarmed                              */
 	u32 rei_due_ms;
-	u8  rei_seq;			/* 4-bit sequence, as stock                  */
+	u8  rei_seq;			/* 4-bit sequence                           */
 };
 
 static inline void gpon_ploam_data_alloc_note(struct gpon_ploam *o,

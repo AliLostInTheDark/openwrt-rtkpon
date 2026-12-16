@@ -1,4 +1,4 @@
-From d28fd766d0236099464c49e904eda4c4757deed6 Mon Sep 17 00:00:00 2001
+From 79707e92dd3a7c7aca3b735fd38cc7c4ccd2b4c7 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Fri, 13 Nov 2026 12:00:00 +0530
 Subject: [PATCH] net: phy: realtek: add support for RTL9607DQ internal PHYs
@@ -25,10 +25,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  1 file changed, 47 insertions(+)
 
 diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/realtek_main.c
-index c461ccc..8ebfe7a 100644
+index 52d41fb..db3421d 100644
 --- a/drivers/net/phy/realtek/realtek_main.c
 +++ b/drivers/net/phy/realtek/realtek_main.c
-@@ -3811,6 +3811,45 @@ static int rtl826x_set_tunable(struct phy_device *phydev,
+@@ -3829,6 +3829,45 @@ static int rtl826x_set_tunable(struct phy_device *phydev,
  	return 0;
  }
  
@@ -74,7 +74,7 @@ index c461ccc..8ebfe7a 100644
  static struct phy_driver realtek_drvs[] = {
  	{
  		PHY_ID_MATCH_EXACT(0x00008201),
-@@ -4265,6 +4304,14 @@ static struct phy_driver realtek_drvs[] = {
+@@ -4292,6 +4331,14 @@ static struct phy_driver realtek_drvs[] = {
  		.get_wol        = rtl826x_get_wol,
  		.get_tunable    = rtl826x_get_tunable,
  		.set_tunable    = rtl826x_set_tunable,
@@ -89,3 +89,6 @@ index c461ccc..8ebfe7a 100644
  	},
  };
  
+-- 
+2.43.0
+

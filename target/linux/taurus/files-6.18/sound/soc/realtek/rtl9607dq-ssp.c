@@ -73,7 +73,7 @@
 
 /*
  * Bit clock settings for a 2.048 MHz PCLK (32 slots of 8 bits at 8 kHz)
- * from the 49.152 MHz audio PLL, as the vendor firmware programs them.
+ * from the 49.152 MHz audio PLL.
  */
 #define SSP_BAUDRATE_2048K		0x15555555
 #define SSP_BAUDRATE1_2048K		0xfffffffc
@@ -143,7 +143,7 @@ struct rtl9607dq_ssp {
 
 /*
  * The queues wedge on rings of fewer than eight descriptors and on
- * descriptors longer than 640 bytes (10 ms of the stock 8-byte frame).
+ * descriptors longer than 640 bytes (10 ms of an 8-byte frame).
  */
 static const unsigned int rtl9607dq_ssp_periods[] = { 8, 16, 32, 64 };
 

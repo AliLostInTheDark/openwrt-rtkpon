@@ -156,7 +156,7 @@ static u32 apply_boh(struct gpon_ploam *o, bool ranged)
 	rep = guard / 8;			/* boh_repeat = whole guard bytes */
 
 	/* FOLLOW-UP P4, DISCHARGED 2026-09-02. */
-	/* stock's length (gpon_res.c): the Type-1+2 preamble rides in front of
+	/* The Type-1+2 preamble rides in front of
 	 * the Type-3 bytes. Without it an OLT that sends Extended_Burst_Length
 	 * gets a short preamble at O5, reads no burst and deactivates (LOAi). */
 	want = t3 ? (unsigned int)rep + t3 + 3 + o->boh_t12 : GPON_PLOAM_BOH_LEN;
@@ -208,7 +208,7 @@ static bool addressed(const struct gpon_ploam *o, u8 onu_id, bool bcast_ok)
 		(bcast_ok && onu_id == GPON_PLOAM_ONU_ID_BROADCAST));
 }
 
-/* Disable_Serial_Number and the chip SDK's 0x81 variant. Enable-all (0x0f)
+/* Disable_Serial_Number and its 0x81 variant. Enable-all (0x0f)
  * names no serial number. */
 static bool sn_disables(const struct gpon_ploam *o, u8 type, const u8 *d)
 {
@@ -392,7 +392,7 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 				break; /* Keep O3: the next matching Assign retries. */
 			ev(o, GPON_PLOAM_EV_CAM_READBACK, o->cfg->omcc_tcont,
 			   tcont16_alloc);
-			/* NON-STOCK double-bind (default off) */
+			/* Optional double-bind (default off) */
 			if (plan.bind_alt &&
 			    o->ops->install_tcont(o->sh, o->cfg->omcc_tcont_alt,
 						  tcont16_alloc))
@@ -412,8 +412,8 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 				  ((u32)d[3] << 8) | d[4];
 			u32 boh;
 
-			/* In O5 a Ranging_Time moves the EqD and nothing else, as
-			 * stock: its FSM handles RX_EQD in O4 only, so the burst
+			/* In O5 a Ranging_Time moves the EqD and nothing else:
+			 * RX_EQD is handled in O4 only, so the burst
 			 * header and the US-PLOAM flush are never redone under the
 			 * OLT's O5 grants (the production OLT sends three). */
 			if (o->state == GPON_O5_OPERATION) {
@@ -422,8 +422,8 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 				break;
 			}
 			/* Re-apply the O5 packed-burst gate cluster and re-arm.
-			 * Still in O4 (stock
-			 * writes its template before any O5) and ahead of the group
+			 * Still in O4 (the template
+			 * is written before any O5) and ahead of the group
 			 * below, which nothing that may log is allowed into. */
 			if (o->cfg->o5_rearm_burst_gate) {
 				u8 nomsg[GPON_PLOAM_US_LEN];
@@ -442,11 +442,11 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 			boh = apply_boh(o, true);	/* switch to the ranged burst */
 			/* Flush any pre-ranged-format upstream PLOAM still latched */
 			o->ops->us_ploam_flush(o->sh);
-			/* Stock's O4 -> O5: EqD, ranged BOH, flush, ONU_STATE, back
+			/* O4 -> O5: EqD, ranged BOH, flush, ONU_STATE, back
 			 * to back, before any event: a trace hook may print to a
 			 * synchronous console, and a GTC left at O4 behind the
 			 * ranged flush answered the production OLT's O5 grants as
-			 * ranging requests (field X111W 2026-10-02: rng_req 51 and
+			 * ranging requests (2026-10-02: rng_req 51 and
 			 * 88 at the first O5 point, 1 with this order). */
 			o->ops->set_hw_state(o->sh, GPON_O5_OPERATION);
 			set_state(o, GPON_O5_OPERATION, now_ms);
@@ -595,8 +595,8 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 	case PLM_DS_REQUEST_PASSWORD:
 		/* GROUND TRUTH: without the reply the OLT stalls at O5 spamming
 		 * this and deactivates us with LOAi. The lab OLT ignores the value;
-		 * a production OLT deactivated a zero one (field X111W, 2026-09-30).
-		 * Broadcast is accepted, like stock. */
+		 * a production OLT deactivated a zero one (2026-09-30).
+		 * Broadcast is accepted. */
 		if (addressed(o, onu_id, true)) {
 			send_password(o);
 			ev(o, GPON_PLOAM_EV_REQ_PW, 0, 0);
@@ -647,7 +647,7 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 
 	case PLM_DS_CFG_VPVC:
 		/* Configure_VP/VC: legacy ATM connection setup, unsupported on
-		 * a GEM ONU — but stock still Acknowledges, and a missing ACK
+		 * a GEM ONU — but it is still Acknowledged, and a missing ACK
 		 * to any acknowledge-required downstream PLOAM raises LOAi. */
 		if (addressed(o, onu_id, false)) {
 			send_ack(o, m);
@@ -670,8 +670,8 @@ int gpon_ploam_ds(struct gpon_ploam *o, const u8 *m, unsigned int len, u32 now_m
 		break;
 
 	case PLM_DS_RANGING_ADJ:
-		/* G.984.3 Annex D: O5 only, octet 3 bit 1 = decrease (bit 0, as
-		 * the chip SDK reads it, too); a unicast one is acknowledged.  An
+		/* G.984.3 Annex D: O5 only, octet 3 bit 1 = decrease (bit 0 is read as
+		 * decrease, too); a unicast one is acknowledged.  An
 		 * EqD below zero cannot be: it is reported, never written. */
 		if (o->state == GPON_O5_OPERATION && addressed(o, onu_id, true)) {
 			u32 delta = ((u32)d[1] << 24) | ((u32)d[2] << 16) |
@@ -821,7 +821,7 @@ int gpon_ploam_poll_watchdog(struct gpon_ploam *o, bool wan_rx_zero, u32 now_ms)
 		}
 	}
 
-	/* A kept lock that never gets back past O3 was a bad one: the laptop X111W
+	/* A kept lock that never gets back past O3 was a bad one: the ONU
 	 * (2026-09-30) decoded the DS as garbage after it and never ranged again. */
 	if (o->keep_lock_tick && o->state < GPON_O4_RANGING &&
 	    (o->ticks - o->keep_lock_tick) > GPON_PLOAM_KEEP_LOCK_GIVEUP_TICKS) {
@@ -872,7 +872,7 @@ int gpon_ploam_poll_watchdog(struct gpon_ploam *o, bool wan_rx_zero, u32 now_ms)
 }
 
 /* An O5 the OLT no longer grants is an O5 on our side only: the OLT has dropped us ("Laser out",
- * Offline) and sends no Deactivate to act on -- the X111W sat so 13 min after a cold boot
+ * Offline) and sends no Deactivate to act on -- the ONU sat so 13 min after a cold boot
  * (2026-10-12). Back to O1, so the next O3 entry relocks and the OLT re-admits us. A granted O5,
  * provisioned or idle, never trips; a run of misses backs off so a dead path cannot churn the OLT.
  * `grants`: grants addressed to our ONU-ID since the last call.
@@ -967,7 +967,7 @@ int gpon_ploam_poll_keepalive(struct gpon_ploam *o, u32 now_ms)
 	return (int)(o->tx_total - tx0);
 }
 
-/* Remote_Error_Indication, as stock: every BER interval at O5, the DS BIP
+/* Remote_Error_Indication: every BER interval at O5, the DS BIP
  * block-error count big-endian in octets 3..6 and a 4-bit sequence in octet 7.
  * A late poll sends one REI, never a catch-up burst. */
 int gpon_ploam_poll_rei(struct gpon_ploam *o, u32 now_ms)
@@ -995,8 +995,8 @@ int gpon_ploam_poll_rei(struct gpon_ploam *o, u32 now_ms)
 
 /* Identity and lifecycle. */
 
-/* Up to 10 printable octets, or exactly 20 hex digits -- the form some vendor
- * MIBs store (the X100DG's GPON_PLOAM_PASSWD "31323334353637383930"); a 20-char
+/* Up to 10 printable octets, or exactly 20 hex digits -- the form some
+ * MIBs store (GPON_PLOAM_PASSWD "31323334353637383930"); a 20-char
  * printable password does not exist, so the two cannot be confused. One
  * trailing newline tolerated; zero-padded. -> 0 | -1 */
 int gpon_ploam_password_parse(const char *s, u8 out[GPON_PLOAM_PASSWORD_LEN])

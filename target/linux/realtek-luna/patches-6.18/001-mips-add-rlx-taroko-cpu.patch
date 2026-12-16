@@ -1,4 +1,6 @@
+From 99eff64ed57a541a17932d926fbf892c4cf32648 Mon Sep 17 00:00:00 2001
 From: Confiared <contact@confiared.com>
+Date: Wed, 16 Dec 2026 20:09:30 +0530
 Subject: [PATCH] mips: add Realtek RLX "Taroko" CPU type (RTL960xC/RTL8672)
 
 The Realtek "Luna" GPON ONU SoCs (RTL9602C and siblings) use a Lexra-derived
@@ -13,6 +15,12 @@ is intentionally left unset; the SoC timer provides the clockevent.
 
 Signed-off-by: Confiared <contact@confiared.com>
 ---
+ arch/mips/include/asm/cpu.h  |  4 ++++
+ arch/mips/kernel/cpu-probe.c | 15 +++++++++++++++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/arch/mips/include/asm/cpu.h b/arch/mips/include/asm/cpu.h
+index 0fd9f9b..b59464b 100644
 --- a/arch/mips/include/asm/cpu.h
 +++ b/arch/mips/include/asm/cpu.h
 @@ -95,6 +95,7 @@
@@ -33,9 +41,11 @@ Signed-off-by: Confiared <contact@confiared.com>
  	/*
  	 * R4000 class processors
  	 */
+diff --git a/arch/mips/kernel/cpu-probe.c b/arch/mips/kernel/cpu-probe.c
+index 489612e..473c196 100644
 --- a/arch/mips/kernel/cpu-probe.c
 +++ b/arch/mips/kernel/cpu-probe.c
-@@ -1041,6 +1041,21 @@ static inline void cpu_probe_vz(struct c
+@@ -1041,6 +1041,21 @@ static inline void cpu_probe_vz(struct cpuinfo_mips *c)
  static inline void cpu_probe_legacy(struct cpuinfo_mips *c, unsigned int cpu)
  {
  	switch (c->processor_id & PRID_IMP_MASK) {
@@ -57,3 +67,6 @@ Signed-off-by: Confiared <contact@confiared.com>
  	case PRID_IMP_R2000:
  		c->cputype = CPU_R2000;
  		__cpu_name[cpu] = "R2000";
+-- 
+2.43.0
+

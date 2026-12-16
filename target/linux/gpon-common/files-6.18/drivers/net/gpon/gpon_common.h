@@ -42,7 +42,7 @@ enum gpon_ostate {
 };
 
 /* A state held this many ticks without progress goes back to O1.  O3: a serial
- * nobody answers; O4: G.984.3 TO1, 10 s as stock. */
+ * nobody answers; O4: G.984.3 TO1, 10 s. */
 #define GPON_DWELL_TICK_MS	10
 #define GPON_DWELL_O3_TICKS	3000
 #define GPON_DWELL_TO1_TICKS	1000

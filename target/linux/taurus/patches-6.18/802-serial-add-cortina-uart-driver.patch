@@ -1,4 +1,6 @@
+From 769c59415faec32f5a4cd76c71744af92de2a686 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:21 +0530
 Subject: [PATCH] serial: add the Cortina Access UART driver to the build
 
 Add the Kconfig entries and Makefile line of the UART driver of Cortina
@@ -6,11 +8,15 @@ Access and Realtek RTL9607DQ SoCs.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/drivers/tty/serial/Kconfig
-===================================================================
---- linux-6.18.60.orig/drivers/tty/serial/Kconfig
-+++ linux-6.18.60/drivers/tty/serial/Kconfig
-@@ -1619,6 +1619,23 @@ config SERIAL_ESP32_ACM
+ drivers/tty/serial/Kconfig  | 17 +++++++++++++++++
+ drivers/tty/serial/Makefile |  1 +
+ 2 files changed, 18 insertions(+)
+
+diff --git a/drivers/tty/serial/Kconfig b/drivers/tty/serial/Kconfig
+index b75c7b9..8810602 100644
+--- a/drivers/tty/serial/Kconfig
++++ b/drivers/tty/serial/Kconfig
+@@ -1620,6 +1620,23 @@ config SERIAL_ESP32_ACM
  	  snippet may be used:
  	    earlycon=esp32s3acm,mmio32,0x60038000
  
@@ -34,11 +40,11 @@ Index: linux-6.18.60/drivers/tty/serial/Kconfig
  endmenu
  
  config SERIAL_MCTRL_GPIO
-Index: linux-6.18.60/drivers/tty/serial/Makefile
-===================================================================
---- linux-6.18.60.orig/drivers/tty/serial/Makefile
-+++ linux-6.18.60/drivers/tty/serial/Makefile
-@@ -9,6 +9,7 @@ serial_base-y := serial_core.o serial_ba
+diff --git a/drivers/tty/serial/Makefile b/drivers/tty/serial/Makefile
+index a2ccbc5..9378c4e 100644
+--- a/drivers/tty/serial/Makefile
++++ b/drivers/tty/serial/Makefile
+@@ -9,6 +9,7 @@ serial_base-y := serial_core.o serial_base_bus.o serial_ctrl.o serial_port.o
  obj-$(CONFIG_SERIAL_EARLYCON) += earlycon.o
  obj-$(CONFIG_SERIAL_EARLYCON_SEMIHOST) += earlycon-semihost.o
  obj-$(CONFIG_SERIAL_EARLYCON_RISCV_SBI) += earlycon-riscv-sbi.o
@@ -46,3 +52,6 @@ Index: linux-6.18.60/drivers/tty/serial/Makefile
  
  # These Sparc drivers have to appear before others such as 8250
  # which share ttySx minor node space.  Otherwise console device
+-- 
+2.43.0
+

@@ -171,10 +171,10 @@ void rtl9602c_eth_omci_selftest(void);
 
 /* Full PON US/DS-NIC + PBO bring-up (defined in luna_gpon.c). Non-__init: also
  * re-run from rtl9602c_eth_open() after the GMAC IP-block reset so the US-NIC RX
- * engine re-latches against the freshly-reset GMAC (stock order: GMAC reset -> NIC). */
+ * engine re-latches against the freshly-reset GMAC (order: GMAC reset -> NIC). */
 void gpon_pbo_init(void);
 
-/* Faithful port of the stock SDK rtk_all_module_init() GPON datapath bring-up,
+/* GPON datapath table bring-up,
  * run on the quiescent switch in the eth reset path (after the GMAC reset + swcore
  * resync, before the GMAC is programmed/armed). Defined in luna_gpon.c. */
 void rtl9602c_datapath_tables_init(void);

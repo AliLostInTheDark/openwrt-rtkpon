@@ -3,9 +3,9 @@
  * Realtek Luna (RTL960x) -- what every part of the family shares.
  *
  * ★★★ THE KERNEL COMMAND LINE IS FAMILY CONFIGURATION, NOT A BOARD FACT, AND
- * IT MUST NOT BE INHERITED FROM THE BOOTLOADER (measured 2026-08-27 on the
- * X111W).  `printenv bootargs` at that board's U-Boot prompt answers with an
- * EMPTY value -- the vendor bootloader passes the kernel NOTHING -- so
+ * IT MUST NOT BE INHERITED FROM THE BOOTLOADER (measured 2026-08-27).
+ * `printenv bootargs` at the U-Boot prompt answers with an
+ * EMPTY value -- the bootloader passes the kernel NOTHING -- so
  * everything the kernel gets has to come from here.  `uboot.py`'s own comment
  * assumed the opposite ("the existing line carries console=, mtdparts= and
  * root="); that assumption is refuted for this family.
@@ -17,7 +17,7 @@
  *     rtl9607c_engboard.dts  bootargs = "console=ttyS0,115200 earlycon
  *                                        ignore_loglevel keep_bootcon"
  *
- * With the first line the X111W's kernel prints NOTHING between "Starting
+ * With the first line the kernel prints NOTHING between "Starting
  * kernel ..." and OpenWrt's userspace preinit: no version banner, no memory
  * map, not one driver probe.  The UART works throughout -- the arch code's own
  * putchar markers come out and userspace reaches /dev/console -- so the board
