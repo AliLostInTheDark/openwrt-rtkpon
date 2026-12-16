@@ -597,8 +597,8 @@ static void omci_build_mib(struct omci_onu *o)
 				  OMCI_ATTR_BIT(3));
 
 	/*
-	 * ME 65530 (CTC LoID authentication) is answered on Get but, as on the
-	 * vendor firmware, kept out of the MIB upload as a whole class.
+	 * ME 65530 (CTC LoID authentication) is answered on Get but kept out of the MIB
+	 * upload as a whole class.
 	 * omci_inst_exists() accepts it as a vendor class.
 	 */
 

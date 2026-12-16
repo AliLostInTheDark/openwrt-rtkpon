@@ -1,4 +1,6 @@
+From 2db6e2001c76022d584375278667aff8726313d6 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:45:22 +0530
 Subject: [PATCH] ASoC: add the Realtek directory to the build
 
 Hook sound/soc/realtek into the ASoC Kconfig and Makefile for the
@@ -6,9 +8,15 @@ RTL9607DQ SSP driver.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ sound/soc/Kconfig  | 1 +
+ sound/soc/Makefile | 1 +
+ 2 files changed, 2 insertions(+)
+
+diff --git a/sound/soc/Kconfig b/sound/soc/Kconfig
+index ce74818..dbf9ed9 100644
 --- a/sound/soc/Kconfig
 +++ b/sound/soc/Kconfig
-@@ -123,6 +123,7 @@
+@@ -123,6 +123,7 @@ source "sound/soc/meson/Kconfig"
  source "sound/soc/mxs/Kconfig"
  source "sound/soc/pxa/Kconfig"
  source "sound/soc/qcom/Kconfig"
@@ -16,9 +24,11 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  source "sound/soc/renesas/Kconfig"
  source "sound/soc/rockchip/Kconfig"
  source "sound/soc/samsung/Kconfig"
+diff --git a/sound/soc/Makefile b/sound/soc/Makefile
+index 462322c..85333a7 100644
 --- a/sound/soc/Makefile
 +++ b/sound/soc/Makefile
-@@ -65,6 +65,7 @@
+@@ -65,6 +65,7 @@ obj-$(CONFIG_SND_SOC)	+= mxs/
  obj-$(CONFIG_SND_SOC)	+= kirkwood/
  obj-$(CONFIG_SND_SOC)	+= pxa/
  obj-$(CONFIG_SND_SOC)	+= qcom/
@@ -26,3 +36,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  obj-$(CONFIG_SND_SOC)	+= renesas/
  obj-$(CONFIG_SND_SOC)	+= rockchip/
  obj-$(CONFIG_SND_SOC)	+= samsung/
+-- 
+2.43.0
+

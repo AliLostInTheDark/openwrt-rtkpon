@@ -14,7 +14,7 @@ u32 luna_gmac_rxdesnum_pack(unsigned int ring_size, unsigned int th_on,
 }
 
 /* R_RxCDO field packing: RxRingSize[15:8] low byte + [7:4] the high nibble.
- * RxCDO[31:16] is left 0 — hardware-owned, and the vendor RMWs to preserve it.
+ * RxCDO[31:16] is left 0 — hardware-owned, so it is preserved by a read-modify-write.
  * That RMW is the SHELL's, because it needs a read. */
 u32 luna_gmac_rxcdo_pack(unsigned int ring_size)
 {

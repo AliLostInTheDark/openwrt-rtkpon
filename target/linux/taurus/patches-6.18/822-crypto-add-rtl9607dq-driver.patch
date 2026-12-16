@@ -1,14 +1,23 @@
+From e05e972e03af1084e9d89126e4f29c6c126632be Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] crypto: add the Realtek RTL9607DQ crypto engine driver to the build
+Date: Wed, 16 Dec 2026 19:45:23 +0530
+Subject: [PATCH] crypto: add the Realtek RTL9607DQ crypto engine driver to the
+ build
 
 Add the Kconfig entry and Makefile line of the crypto engine driver of
 the Realtek RTL9607DQ (Cortina Access) SoC.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/crypto/Kconfig  | 14 ++++++++++++++
+ drivers/crypto/Makefile |  1 +
+ 2 files changed, 15 insertions(+)
+
+diff --git a/drivers/crypto/Kconfig b/drivers/crypto/Kconfig
+index b8c379d..2d62077 100644
 --- a/drivers/crypto/Kconfig
 +++ b/drivers/crypto/Kconfig
-@@ -875,4 +875,18 @@
+@@ -875,4 +875,18 @@ source "drivers/crypto/starfive/Kconfig"
  source "drivers/crypto/inside-secure/eip93/Kconfig"
  source "drivers/crypto/ti/Kconfig"
  
@@ -27,10 +36,15 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 +	  will be called rtl9607dq-crypto.
 +
  endif # CRYPTO_HW
+diff --git a/drivers/crypto/Makefile b/drivers/crypto/Makefile
+index 170e10b..d2d1524 100644
 --- a/drivers/crypto/Makefile
 +++ b/drivers/crypto/Makefile
-@@ -49,3 +49,4 @@
+@@ -49,3 +49,4 @@ obj-y += intel/
  obj-y += starfive/
  obj-y += cavium/
  obj-y += ti/
 +obj-$(CONFIG_CRYPTO_DEV_RTL9607DQ) += rtl9607dq-crypto.o
+-- 
+2.43.0
+

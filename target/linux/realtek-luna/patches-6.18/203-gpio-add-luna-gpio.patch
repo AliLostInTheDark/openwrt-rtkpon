@@ -1,12 +1,20 @@
+From 5cb655e982faa9fd513742aea9071be791536e08 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 20:09:31 +0530
 Subject: [PATCH] gpio: add Realtek Luna GPIO driver
 
 Hook the target-local gpio-luna.c (files-6.18) into the GPIO Kconfig
 and Makefile.
+---
+ drivers/gpio/Kconfig  | 8 ++++++++
+ drivers/gpio/Makefile | 1 +
+ 2 files changed, 9 insertions(+)
 
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index 33ba7a0..29199bf 100644
 --- a/drivers/gpio/Kconfig
 +++ b/drivers/gpio/Kconfig
-@@ -599,6 +599,14 @@
+@@ -599,6 +599,14 @@ config GPIO_RDA
  	help
  	  Say Y here to support RDA Micro GPIO controller.
  
@@ -21,9 +29,11 @@ and Makefile.
  config GPIO_REALTEK_OTTO
  	tristate "Realtek Otto GPIO support"
  	depends on MACH_REALTEK_RTL
+diff --git a/drivers/gpio/Makefile b/drivers/gpio/Makefile
+index 206b69e..d0bc19d 100644
 --- a/drivers/gpio/Makefile
 +++ b/drivers/gpio/Makefile
-@@ -100,6 +100,7 @@
+@@ -100,6 +100,7 @@ obj-$(CONFIG_GPIO_LP873X)		+= gpio-lp873x.o
  obj-$(CONFIG_GPIO_LP87565)		+= gpio-lp87565.o
  obj-$(CONFIG_GPIO_LPC18XX)		+= gpio-lpc18xx.o
  obj-$(CONFIG_GPIO_LPC32XX)		+= gpio-lpc32xx.o
@@ -31,3 +41,6 @@ and Makefile.
  obj-$(CONFIG_GPIO_MACSMC)		+= gpio-macsmc.o
  obj-$(CONFIG_GPIO_MADERA)		+= gpio-madera.o
  obj-$(CONFIG_GPIO_MAX3191X)		+= gpio-max3191x.o
+-- 
+2.43.0
+

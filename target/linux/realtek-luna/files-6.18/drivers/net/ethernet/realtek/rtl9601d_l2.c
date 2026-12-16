@@ -278,7 +278,7 @@ static int v2802_l2_ungate_locked(void)
 	return 0;
 }
 
-/* Leaky traffic would bypass the withdrawal gate. Stock has these disabled. */
+/* Leaky traffic would bypass the withdrawal gate, so keep these disabled. */
 static bool v2802_l2_gate_supported(struct rtl9602c_eth *ep)
 {
 	unsigned int reg;
@@ -461,7 +461,7 @@ static int v2802_l2_rule_write(u32 data, u32 care, u32 *action, u32 enable)
 #define V2802_CF_CTAG_REWRITE(vid)	(BIT(1) | ((u32)(vid) << 3) | BIT(18) | (2 << 21))
 #define V2802_CF_CTAG_DELETE		(2 << 1)
 #define V2802_CF_STAG_ADD(vid)		(2 | ((u32)(vid) << 3) | (2 << 18) | BIT(21))
-#define V2802_CF_ENABLE_ALL		0x3f	/* stock's, on every rule */
+#define V2802_CF_ENABLE_ALL		0x3f	/* on every rule */
 
 /* Upstream on the LAN VID, downstream on the service's. The switch's VLAN rules
  * can't rewrite a VID, so the tag operation comes from the classifier. */
@@ -602,7 +602,7 @@ static int v2802_l2_install(const struct luna_l2_service *service, int count,
 		rc = -ENOSPC;
 		goto out;
 	}
-	/* Do not overwrite another classifier owner, including the stock firmware. */
+	/* Do not overwrite another classifier owner. */
 	for (i = 0; i < V2802_L2_RULES; i++) {
 		rc = v2802_l2_table(4, 256 + V2802_L2_FIRST + i, w, 2, false);
 		if (rc)
@@ -1033,8 +1033,8 @@ static bool v2802_l2_plan_unchanged(struct rtl9602c_eth *ep)
 #define V2802_ACL_RULE_BASE	128
 #define V2802_METER		0x25004
 #define V2802_METER_RATE_MASK	0x7ffff	/* [50:32], 8 kbit/s */
-#define V2802_METER_LAST	7	/* stock's storm controls hold 8-15 */
-#define V2802_METER_BUCKET	0x3fff	/* [16:1], stock's: at 0xffff the meter never limits */
+#define V2802_METER_LAST	7	/* 8-15 are held by the storm controls */
+#define V2802_METER_BUCKET	0x3fff	/* [16:1]: at 0xffff the meter never limits */
 #define V2802_METER_EXCEED	0x25084
 #define V2802_ACL_HIT		0x15000	/* last rule hit by each port */
 
@@ -1073,7 +1073,7 @@ static void v2802_meter_write(struct rtl9602c_eth *ep, unsigned int idx, u32 byt
 	iowrite32(rate_first ? bucket : rate, m + 4);
 }
 
-/* Template 0 as stock has it: DMAC, SMAC, the C-tag in field 6, which is bits
+/* Template 0: DMAC, SMAC, the C-tag in field 6, which is bits
  * [127:112] of a rule, and the S-tag in field 7. Active ports [15:10], tag flags [9:3], valid 144. The mask is
  * the rule's complement within what it cares about. Log mode [36:35], 0 polices, meter [34:30]. */
 static int v2802_ds_rule_write(struct rtl9602c_eth *ep, unsigned int idx,
@@ -1109,7 +1109,7 @@ static int v2802_ds_rule_write(struct rtl9602c_eth *ep, unsigned int idx,
 	rc = v2802_l2_table(V2802_ACL_MATCH_TYPE, V2802_ACL_RULE_BASE + idx, rule, 5, true);
 	if (rc)
 		return rc;
-	/* Rule then mask, as stock. A mask reads back with the rule's valid bit,
+	/* Rule then mask. A mask reads back with the rule's valid bit,
 	 * so it can't go through the checked write. */
 	spin_lock_irqsave(&ep->sw_table_lock, flags);
 	rc = v2802_l2_xact(V2802_ACL_MATCH_TYPE, idx, mask, 5, true);

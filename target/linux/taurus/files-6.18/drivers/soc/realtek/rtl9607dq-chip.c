@@ -33,7 +33,7 @@ struct taurus_chip_name {
 	const char *name;
 };
 
-/* chip mode & 0xfff0, from the Realtek SDK */
+/* chip mode & 0xfff0 */
 static const struct taurus_chip_name taurus_chip_names[] = {
 	{ 0x000, "CA8277C" },
 	{ 0x010, "RTL9617C-VW" },

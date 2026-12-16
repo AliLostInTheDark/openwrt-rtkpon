@@ -34,17 +34,17 @@
  *
  * Cross-checked two ways, and the two agree on every case:
  *
- *   - the vendor's own dispatchers read GISR word 0 from CP0 IP3 and GISR word
- *     1 from CP0 IP4, and take the SoC timer on IP7;
- *   - the vendor's own routing values (the tables below) give nibble 2 to every
- *     input in word 0 that it uses (switch core, GMAC0, PON NIC), nibble 3 to
- *     every input in word 1 that it uses (UART0, GPIO bank ABCD), and nibble 6
+ *   - GISR word 0 is dispatched from CP0 IP3 and GISR word
+ *     1 from CP0 IP4, and the SoC timer arrives on IP7;
+ *   - the routing values (the tables below) give nibble 2 to every
+ *     input in word 0 that is used (switch core, GMAC0, PON NIC), nibble 3 to
+ *     every input in word 1 that is used (UART0, GPIO bank ABCD), and nibble 6
  *     to the per-CPU system timer.
  *
  *   2 -> CP0 IRQ 3	3 -> CP0 IRQ 4		6 -> CP0 IRQ 7
  *
- * The strongest single check is the per-CPU one: the vendor loads a DIFFERENT
- * word 4 on each CPU, and the only nibbles that differ are the two system-timer
+ * The strongest single check is the per-CPU one: a DIFFERENT
+ * word 4 is loaded on each CPU, and the only nibbles that differ are the two system-timer
  * inputs -- TC0 enabled on CPU0 and disconnected on CPU1, TC1 the other way
  * round.  That is exactly what a per-CPU clockevent needs and nothing else in
  * the map would explain it.
@@ -52,7 +52,7 @@
  * INPUT NUMBERING IS THE NATIVE GISR BIT, and it is SHARED BY BOTH CHIPS --
  * which is the strongest evidence that this really is one block: the RTL9602C's
  * device tree in this same target independently uses 49 for UART0 and 43 for
- * the system timer, the same numbers the RTL9603CVD's vendor kernel uses.
+ * the system timer, the same numbers the RTL9603CVD uses.
  * Named inputs (a reserved input is omitted):
  *
  *	 4 ECC		 5 NAND		 8 switch core	14 USB host p2
@@ -68,11 +68,11 @@
  * so a reader checking a chip's `.hwirq` against this map found 16 confirmed
  * and 15 absent -- and on 2026-09-01 that is exactly what moved the RTL9602C
  * (which is on PORT 0) from its correct 15 to 16, leaving its radio deaf with
- * every source apparently agreeing.  MEASURED CAUSALLY on the X111W 2026-09-10
+ * every source apparently agreeing.  MEASURED CAUSALLY 2026-09-10
  * (`ONU-test-case/pcie_intx_bind.py`): masking the endpoint's own HIMR/HIMRE
  * clears GISR0 bit 15 and restoring it sets bit 15 again, twice, while bit 16
- * never sets.  The vendor's own map of this same register agrees
- * (BSP_PCIE0_IE = BIT(15), BSP_PCIE1_IE = BIT(16) at 0xB8003000).
+ * never sets.  The register map agrees
+ * (PCIE0_IE = BIT(15), PCIE1_IE = BIT(16) at 0xB8003000).
  *
  * ⇒ AN INPUT THIS LIST OMITS IS NOT AN INPUT THAT DOES NOT EXIST.  The list is
  * evidence of what HAS been named, never of what is absent; treat a gap as an
@@ -108,7 +108,7 @@
  */
 struct luna_intc_chip {
 	const char	*name;
-	/* The vendor's own routing values for CPU 0, word 0 first. */
+	/* Routing values for CPU 0, word 0 first. */
 	u32		irr[LUNA_INTC_IRR_WORDS];
 	/* Byte distance to the NEXT CPU's block, or 0 where this chip has only
 	 * one block for this driver to arrange. */
@@ -217,7 +217,7 @@ static int luna_intc_map(struct irq_domain *d, unsigned int irq,
 	irq_set_chip_and_handler(irq, &luna_intc_irqchip, handle_level_irq);
 	irq_set_chip_data(irq, ic);
 	irq_data_update_effective_affinity(irq_get_irq_data(irq), cpumask_of(0));
-	/* routing (GIRR) is pre-loaded with the stock-observed values in init */
+	/* routing (GIRR) is pre-loaded with the table values in init */
 
 	return 0;
 }

@@ -16,18 +16,12 @@
  *     an OLT that also accepts untagged IPoE, and it is the whole
  *     compatibility exposure on one that does not.
  *
- * ★★ THE ROW LAYOUT IS STOCK'S OWN, NOT A READING OF THE SPEC.  The X111W's
- *    /lib/omci/mib_ExtVlanTagOperCfgData.so carries debug_ExtVlan() and
- *    ExtVlanTagOperCfgDataDumpMib(), and the second one decomposes the 16-byte
- *    ME 171 table row field by field with its own shifts and masks.  Read off
- *    that disassembly (tier 2), and it AGREES with G.988 Table 9.3.13 — two
- *    independent sources, which is this project's bar for believing a value.
+ * ★★ THE ROW LAYOUT.  The 16-byte ME 171 table row is decomposed field by
+ *    field with the shifts and masks below.  They agree with G.988 Table
+ *    9.3.13 and with an independent decomposition of the row.
  *
- * ★ THE TRANSLATION IS PURE, WHICH IS THE POINT.  Stock's own ME 171
- *   translators (omci_SetExtValnClassifyRule, omci_SetClassifyUsRule/Act,
- *   omci_SetClassifyDsRule/Act, omci_SetDsTagActByUsFilter,
- *   omci_SetUsRuleInvert2Ds in pf_rg.ko) make NO SDK call at all — the vendor
- *   had drawn this core/family boundary five years before naming it `_dm_`.
+ * ★ THE TRANSLATION IS PURE, WHICH IS THE POINT.  It makes NO hardware call:
+ *   the core/family boundary sits here.
  *   So this file is x86-fuzzable model code, not driver code, and its host
  *   coverage is dev/rtl9607c-test/gpon_omci_vlan_test.c.
  *
@@ -77,35 +71,35 @@ struct gpon_ext_vlan_row {
 
 /* THE SENTINELS. */
 #define GPON_VLAN_PRI_ANY	8	/* filter: do not filter on priority.
-					 * Stock's own OMCI_PRI_FILTER_IGNORE */
+					 * (OMCI_PRI_FILTER_IGNORE) */
 #define GPON_VLAN_PRI_DEFAULT	14	/* filter: part of the default-rule
 					 * signature -- see _is_default() */
 #define GPON_VLAN_PRI_NONE	15	/* filter: this tag must be ABSENT
-					 * (stock emits NO_TAG for it) */
+					 * (a NO_TAG filter) */
 #define GPON_VLAN_VID_ANY	4096	/* filter: do not filter on VID.
-					 * Stock's own OMCI_VID_FILTER_IGNORE */
+					 * (OMCI_VID_FILTER_IGNORE) */
 #define GPON_VLAN_ETYPE_ANY	0	/* filter: do not filter on EtherType */
 
 /* The TPID/DE code, 3 bits. */
 #define GPON_VLAN_TPID_INPUT_MIN	5
 #define GPON_VLAN_TPID_C		0x8100
 
-/* Tags-to-remove == 3 is not a count.  It is DISCARD THE FRAME (stock's own
- * OMCI_EXTVLAN_REMOVE_TAG_DISCARD), and the decoder diverts on it before it
+/* Tags-to-remove == 3 is not a count.  It is DISCARD THE FRAME
+ * (OMCI_EXTVLAN_REMOVE_TAG_DISCARD), and the decoder diverts on it before it
  * emits any filter at all. */
 #define GPON_VLAN_REMOVE_DISCARD	3
 
 /* The EtherType filter codes, and the wire values they name. */
-#define GPON_VLAN_ETYPE_MAX	5	/* ⚠ AND CODES 6..15 ARE A STOCK DEFECT WE
-					 * DO NOT COPY: its table lookup falls
-					 * past the end, the EtherType field is
-					 * left UNWRITTEN, and the valid bit and
-					 * the 0xFFFF mask are set anyway -- so
-					 * the entry filters on a stale value,
-					 * silently.  Nothing clamps the code on
-					 * the way in either: the producer takes
-					 * word1 & 0xF and sets the ETHTYPE mode
-					 * bit for anything non-zero. */
+#define GPON_VLAN_ETYPE_MAX	5	/* ⚠ CODES 6..15 ARE INVALID: the table
+					 * lookup would fall past the end, the
+					 * EtherType field be left UNWRITTEN, and
+					 * the valid bit and the 0xFFFF mask be
+					 * set anyway -- so the entry would
+					 * filter on a stale value, silently.
+					 * Nothing clamps the code on the way in
+					 * either: the producer takes word1 & 0xF
+					 * and sets the ETHTYPE mode bit for
+					 * anything non-zero. */
 #define GPON_VLAN_ETYPE_IPV4	1	/* 0x0800 */
 #define GPON_VLAN_ETYPE_PPPOE_D	2	/* 0x8863 PPPoE discovery */
 #define GPON_VLAN_ETYPE_ARP	3	/* 0x0806 */
@@ -190,10 +184,8 @@ static inline void gpon_ext_vlan_row_encode(const struct gpon_ext_vlan_row *r,
 #define GPON_MAC_FILTER_ROW_LEN		8
 #define GPON_MAC_FILTER_MAC_OFF		2	/* where the address starts */
 
-/* The 2-bit operation, and its values are stock's own named constants
- * (MAC_FILTER_TABLE_OPER_{REMOVE,CLEAR_ALL,ADD} in the plugin's string pool,
- * bound to 0/1/2 by the switch that prints them).  3 is not an operation:
- * stock frees the row and does nothing at all. */
+/* The 2-bit operation: MAC_FILTER_TABLE_OPER_{REMOVE,CLEAR_ALL,ADD} are
+ * 0/1/2.  3 is not an operation: the row is freed and nothing else happens. */
 #define GPON_MAC_FILTER_REMOVE		0
 #define GPON_MAC_FILTER_CLEAR_ALL	1
 #define GPON_MAC_FILTER_ADD		2
@@ -275,12 +267,12 @@ struct gpon_vlan_filter {
 #define GPON_VLAN_TPRI_NONE		15	/* do not write this tag at all */
 
 /* The TREATMENT VID field.  11..14 on the priority field and every other value
- * here are ASSIGNED RAW: stock does not reject a reserved value, it uses it,
- * and refusing where stock assigns would drop a service an OLT provisioned. */
+ * here are ASSIGNED RAW: a reserved value is used, not rejected, since
+ * refusing it would drop a service an OLT provisioned. */
 #define GPON_VLAN_TVID_COPY_INNER	4096
 #define GPON_VLAN_TVID_COPY_OUTER	4097
 
-/* The 3-bit TPID/DE code, from stock's own name table (0xeb74).  It says BOTH
+/* The 3-bit TPID/DE code.  It says BOTH
  * where the TPID comes from and what happens to the DEI bit, which is why it
  * cannot be split into two smaller fields. */
 #define GPON_VLAN_TTPID_COPY_INNER	0	/* input TPID attr, DEI from inner */
@@ -288,11 +280,11 @@ struct gpon_vlan_filter {
 #define GPON_VLAN_TTPID_OUT_DEI_INNER	2	/* output TPID attr, DEI from inner */
 #define GPON_VLAN_TTPID_OUT_DEI_OUTER	3	/* output TPID attr, DEI from outer */
 #define GPON_VLAN_TTPID_8100		4	/* literal 0x8100, DEI 0 */
-#define GPON_VLAN_TTPID_RESERVED	5	/* stock writes NOTHING for it */
+#define GPON_VLAN_TTPID_RESERVED	5	/* nothing is written for it */
 #define GPON_VLAN_TTPID_OUT_DEI0	6
 #define GPON_VLAN_TTPID_OUT_DEI1	7
 
-/* Where one written tag's VID comes from.  Values are stock's own
+/* Where one written tag's VID comes from.  Values are
  * OMCI_VID_ACT_MODE_e. */
 enum gpon_vlan_vid_act {
 	GPON_VLAN_VID_ASSIGN = 0,	/* use .vid */
@@ -301,7 +293,7 @@ enum gpon_vlan_vid_act {
 	GPON_VLAN_VID_KEEP = 3,
 };
 
-/* ...and its priority.  Stock's own OMCI_PRI_ACT_MODE_e. */
+/* ...and its priority (OMCI_PRI_ACT_MODE_e). */
 enum gpon_vlan_pri_act {
 	GPON_VLAN_PRI_ASSIGN = 0,	/* use .pri */
 	GPON_VLAN_PRI_FROM_INNER = 1,
@@ -327,7 +319,7 @@ struct gpon_vlan_treat {
 	struct gpon_vlan_tag_treat	outer;	/* word2, the S tag */
 	struct gpon_vlan_tag_treat	inner;	/* word3, the C tag */
 };
-/* Which way the rule runs.  The values are the vendor's omci_rule_dir_e. */
+/* Which way the rule runs.  The values are omci_rule_dir_e. */
 enum gpon_vlan_dir {
 	GPON_VLAN_US_ONLY = 0,
 	GPON_VLAN_DS_ONLY = 1,
@@ -443,7 +435,7 @@ static inline bool gpon_ext_vlan_tag_treat(u8 pri, u16 vid, u8 tpid_code,
 		if (!tags_matched)
 			return false;
 		/* a single matched tag has no distinct inner, so copy-inner
-		 * collapses onto it -- stock's own fold, not a convenience */
+		 * collapses onto it */
 		o->pri_act = tags_matched >= 2 ? GPON_VLAN_PRI_FROM_INNER
 					       : GPON_VLAN_PRI_FROM_OUTER;
 	} else if (pri == GPON_VLAN_TPRI_COPY_OUTER) {
@@ -453,9 +445,9 @@ static inline bool gpon_ext_vlan_tag_treat(u8 pri, u16 vid, u8 tpid_code,
 	} else if (pri == GPON_VLAN_TPRI_DSCP) {
 		o->pri_act = GPON_VLAN_PRI_FROM_DSCP;
 	} else {
-		/* 0..7 AND 11..14: stock assigns a reserved value raw rather
-		 * than rejecting it, and refusing where stock assigns would
-		 * drop a service an OLT provisioned */
+		/* 0..7 AND 11..14: a reserved value is assigned raw rather
+		 * than rejected, since refusing it would drop a service
+		 * an OLT provisioned */
 		o->pri = pri;
 	}
 
@@ -502,8 +494,8 @@ static inline u8 gpon_vlan_tags_matched(const struct gpon_vlan_filter *f)
 }
 
 /* Decide a whole row: filter, then treatment.  @in_tpid is the ME's attribute
- * #3.  -> false when the row cannot be represented (an EtherType code stock
- * itself cannot resolve, or a copy-from-received with nothing to copy). */
+ * #3.  -> false when the row cannot be represented (an EtherType code that
+ * cannot be resolved, or a copy-from-received with nothing to copy). */
 static inline bool gpon_ext_vlan_decide(const struct gpon_ext_vlan_row *r,
 					u16 in_tpid, struct gpon_vlan_rule *out)
 {
@@ -576,8 +568,8 @@ struct gpon_vlan_model {
 	 * address tables.  Accepting them is what keeps the provisioning burst
 	 * alive; COUNTING them is what stops that acceptance being a silence. */
 	u16	attr_owed;
-	/* ME 49 rows carrying an operation code stock itself does not
-	 * implement (the reserved value 3).  Counted rather than ignored: an
+	/* ME 49 rows carrying the reserved operation code 3, which is
+	 * not implemented.  Counted rather than ignored: an
 	 * OLT sending one is telling us something about its service model, and
 	 * a silent drop is how that stops being visible. */
 	u16	mfilt_rejected;
@@ -923,8 +915,7 @@ static inline bool gpon_vlan_admit_lists_vid(const struct gpon_vlan_admit *a,
 }
 
 /* ME 79 — MAC bridge port filter pre-assign table: the per-protocol drop
- * matrix.  Ten one-octet leaves, in the order stock's own plugin registers
- * them, which is G.988's order too. */
+ * matrix.  Ten one-octet leaves, in G.988's order. */
 enum gpon_preassign_proto {
 	GPON_PREASSIGN_IPV4_MCAST = 0,
 	GPON_PREASSIGN_IPV6_MCAST,
@@ -997,9 +988,9 @@ static inline bool gpon_pbit_map_lookup(const struct gpon_pbit_map *m, u8 pbit,
 	return true;
 }
 
-/* ME 280 — GEM traffic descriptor: CIR/PIR per GEM.  Stock lands it on a
- * shared meter; ours has nowhere to put it yet, which is exactly why the
- * decision is counted rather than dropped. */
+/* ME 280 — GEM traffic descriptor: CIR/PIR per GEM.  It has no meter to land on
+ * yet, which is exactly why the decision is
+ * counted rather than dropped. */
 struct gpon_gem_td {
 	u32	cir;		/* #1, bytes/s */
 	u32	pir;		/* #2 */

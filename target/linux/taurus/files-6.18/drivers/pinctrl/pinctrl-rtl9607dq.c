@@ -7,7 +7,7 @@
  * enables of the multi-pin functions in GLB PIN_MUX and PIN_MUX_NEW. Each
  * pin is a group of its own, with the functions "gpio" and "multi-fn".
  *
- * Based on the pinctrl-taurus driver of the Realtek SDK, as published in
+ * Based on the pinctrl-taurus driver as published in
  * crysister/rtl9617c-immortalwrt.
  *
  * Copyright (C) 2026 Ifran Ali <khanu.i.i.k.2000@gmail.com>
@@ -133,8 +133,7 @@ static int rtl9607dq_set_mux(struct pinctrl_dev *pctldev, unsigned int func,
 }
 
 /*
- * Route a pin to the GPIO block. It stays routed when the line is freed, as
- * the stock firmware leaves it.
+ * Route a pin to the GPIO block. It stays routed when the line is freed.
  */
 static int rtl9607dq_gpio_request_enable(struct pinctrl_dev *pctldev,
 					 struct pinctrl_gpio_range *range,
@@ -174,7 +173,7 @@ static int rtl9607dq_pinctrl_probe(struct platform_device *pdev)
 	if (!pins)
 		return -ENOMEM;
 
-	/* GPIO_bnn and PMUX_bnn: bank and pin, as the Realtek SDK names them */
+	/* GPIO_bnn and PMUX_bnn: bank and pin */
 	for (i = 0; i < NUM_PINS; i++) {
 		bool gpio = i < GPIO_PINS;
 		unsigned int n = gpio ? i : i - GPIO_PINS;

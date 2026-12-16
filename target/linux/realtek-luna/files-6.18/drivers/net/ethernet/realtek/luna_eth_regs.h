@@ -38,21 +38,21 @@
 #define R_CONFIG		0x4C
 #define R_CPUTAG1CR		0x50
 /*
- * The re8686 NIC window has no chipdef, so these names are the driver's own
- * record.
+ * The re8686 NIC window has no published register names, so these names are the
+ * driver's own.
  */
 #define R_MAR0			0x08	/* multicast filter [31:0]      */
 #define R_MAR4			0x0C	/* multicast filter [63:32]     */
 #define R_CMD			0x3B	/* 8-bit CMD: RxChkSum|RxJumbo, bit0 = reset */
-#define R_IMR			0x3c	/* 16-bit RX/TX IRQ mask (stock operating = 0xf835) */
+#define R_IMR			0x3c	/* 16-bit RX/TX IRQ mask (operating value 0xf835) */
 #define R_ISR			0x3e	/* 16-bit RX/TX IRQ status, write-1-to-clear */
-#define R_IMR0			0xd0	/* 32-bit per-ring TX-completion mask (stock = 0x3f) */
+#define R_IMR0			0xd0	/* 32-bit per-ring TX-completion mask (operating value 0x3f) */
 #define R_ISR1			0xd8	/* 32-bit per-ring TX-completion status, W1C */
 #define R_RxDesNum		0x1430	/* RX ring0 size + flow-control thresholds */
 #define R_IO_CMD		0x1434	/* DMA enable + per-ring TX kick (bit0 = ring0) */
 #define R_IO_CMD1		0x1438
 
-/* Interrupt bit groups, as stock programs them. */
+/* Interrupt bit groups. */
 #define IMR_RX_BITS		0xf835	/* RX-OK + RX-error + ring descriptor-unavailable */
 #define IMR0_TX_BITS		0x3f	/* the 6 per-ring TX-completion IRQs */
 
@@ -64,18 +64,17 @@
 #define D_IPCS			BIT(27)	/* TX: insert IPv4 checksum */
 #define D_TXCRC			BIT(23)	/* TX: append FCS */
 #define RXD_CRCERR		BIT(27)	/* RX: CRC error */
-#define RXD_RCDF		BIT(24)	/* RX: DMA error (rcdf in the vendor's rx_info) */
+#define RXD_RCDF		BIT(24)	/* RX: DMA error (rcdf) */
 #define RXD_LEN_MASK		0x1fff	/* RX length, low bits of opts1 */
 #define TXD_LEN_MASK		0x1ffff	/* TX length */
 
 /*
- * RX ring size matches stock: the RTL9603CVD's vendor driver prints
- * RX_RING_SIZE[0]=1024 and the SDK's GMAC0_RX1_SIZE is 1024. A 64-entry ring
+ * RX ring size is 1024 entries. A 64-entry ring
  * filled, the switch sent PAUSE, and CPU-path IPv6 forwarding on the G24W fell
  * to about 40 Mb/s with the CPU 99% idle.
  */
 #define RX_RING_SIZE		1024
-/* TX is the SDK's GMAC0_TX1_SIZE: with 64 slots gpon0 (which drops rather than
+/* TX ring: with 64 slots gpon0 (which drops rather than
  * stops its queue on a full ring) discarded ~5% of a CPU-path v6 flow. */
 #define TX_RING_SIZE		2048
 #define RX_BUF_SIZE		2048
@@ -85,7 +84,7 @@
 #define TH_OFF_VAL		0x30
 
 /*
- * Switch-core registers both chipdefs place at the same address, so they are
+ * Switch-core registers that sit at the same address on both chips, so they are
  * family constants rather than table fields. They keep the silicon's own names.
  */
 /*
@@ -105,7 +104,7 @@
  * port uses is per chip and is decided by that chip's own driver. */
 #define GPHY_MII_PAGE		0xA400
 /*
- * 0x198, 0x1b8, 0x1d8 and 0x1f8 are not named here. The chipdef names three of
+ * 0x198, 0x1b8, 0x1d8 and 0x1f8 are not named here. The register list names three of
  * them P_ABLTY, BYPS_ABLTY_LOCK and MISCELLANEOUS_BONDING, but they are read as
  * one per-port array at stride 0x20 (p0, p1, p2 and CPU status), and the
  * ability word is reached through the per-chip table.
@@ -136,8 +135,8 @@
  * A family #define would give the RTL9602C its siblings' 0x32600, which on that
  * die is STAT_ACL_CNT and answers a normal read.
  *
- * The block layout is family-invariant (the chipdefs list the same 23 RX and 27
- * TX fields at the same offsets in the 0x80 window), so luna_eth_mib.c has one
+ * The block layout is family-invariant (the same 23 RX and 27
+ * TX fields exist on every die at the same offsets in the 0x80 window), so luna_eth_mib.c has one
  * field table and the bases are data.
  */
 
@@ -145,7 +144,7 @@
 /* Switch core: the VLAN block did NOT move between these two revisions. */
 /*
  * SWCORE registers rtl9602c_datapath_tables_init writes. Each address resolves
- * to the same register in the rtl9602c and rtl9603cvd chipdefs.
+ * to the same register on the rtl9602c and rtl9603cvd.
  */
 #define SW_VLAN_INGRESS			0x13004
 #define SW_LUT_CFG			0x17000
@@ -154,7 +153,7 @@
 #define SW_LUT_UNKN_SA_CTRL		0x1C004
 #define SW_PISO_PORT			0x27000
 /*
- * An array, not four registers. Only element 0 has a chipdef name; the two maps
+ * An array, not four registers. Only element 0 has a register name; the two maps
  * name different later elements (PISO_EXT at 0x27008 on the RTL9602C, 0x2700c
  * on the RTL9603CVD) because the array's extent differs, so the base is named
  * and elements are computed.
@@ -242,7 +241,7 @@ static inline u32 sw_packed_ins(u32 word, unsigned int port, unsigned int bits,
  * @unkn_uc_flood:    unknown-unicast flood, one bit per port
  * @omci_cpu_reason:  the CPU-tag RX `reason` code (rx opts2[28:21]) the switch
  *                    stamps on a downstream OMCI frame it traps to the CPU port.
- *                    Per chip: the vendor's NIC RX hook uses 246 for the RTL9602C
+ *                    Per chip: 246 for the RTL9602C
  *                    and 229 for the RTL9607C and RTL9603CVD.  The wrong value
  *                    matches nothing, so the trap stays silent and the log reads
  *                    as if the OLT sent no OMCI.
@@ -264,7 +263,7 @@ struct luna_sw_map {
 	/* Copper PHY ports, always 0..n_copper-1. */
 	u8  n_copper;
 	/*
-	 * Per-port register interval (the vendor's macPpInfo.interval): 0x400
+	 * Per-port register interval (the interval): 0x400
 	 * on the RTL9602C, 0x100 on the RTL9603CVD and RTL9607C.
 	 * RTL9602C-spaced writes on the RTL9603CVD land outside its per-port
 	 * block, leaving unset the CPU port's RX_SPC, which makes the switch
@@ -285,7 +284,7 @@ struct luna_sw_map {
 	 * faulting. 0 = this chip's bring-up does not touch it.
 	 */
 	/*
-	 * WRAP_GPHY_MISC, bit0 = "PHY patch done", the sticky the stock switch
+	 * WRAP_GPHY_MISC, bit0 = "PHY patch done", the sticky the switch
 	 * init asserts at completion. The address differs per chip (9602C
 	 * 0x110, 9607C 0x114, 9603CVD 0xEC).
 	 */
@@ -320,7 +319,7 @@ struct luna_sw_map {
 	/*
 	 * Offset from the MAC base, not the switch base, of the fourteen 16-bit
 	 * GMAC counters (TXOKCNT RXOKCNT TXERR RXERR MISSPKT FAE ...), named
-	 * and confirmed 16-bit by the RTL9602C's stock firmware. Not
+	 * and confirmed 16-bit on the RTL9602C. Not
 	 * established on the RTL9603CVD or RTL9607C, whose tables leave it 0 so
 	 * those boards publish no mac_* row.
 	 */
@@ -344,7 +343,7 @@ static const struct luna_sw_map rtl9602c_sw_map = {
 	.piso_base	= 0x27000,
 	.cpu_port	= 3,
 	.pon_port	= 2,
-	.n_copper	= 2,	/* 0 = FE, 1 = GE -- this board's own stock map,
+	.n_copper	= 2,	/* 0 = FE, 1 = GE -- this board's own map,
 				 * where ME 0x0101 (the GE UNI) is port 1, and
 				 * the boot loader's BMCR pair agrees: a 100M
 				 * value to phy 0, a 1G value to phy 1 */
@@ -359,10 +358,10 @@ static const struct luna_sw_map rtl9602c_sw_map = {
 	.bc_flood	= 0x1C020,
 	.unkn_mc_flood	= 0x1C024,
 	.unkn_uc_flood	= 0x1C028,
-	.rx_mib		= SW_STAT_PORT_RX_MIB_RTL9602C,	/* [tier 3, its chipdef] */
-	.n_mib_ports	= 4,		/* chipdef port index 0..3 */
-	.gmac_mib16	= 0x10,		/* the 16-bit MAC MIB array [tier 2, stock hw_reg] */
-	.omci_cpu_reason = 246,	/* RTL9602C_CHIP_ID -> omciRsn 246 [tier 3, gponapi.c] */
+	.rx_mib		= SW_STAT_PORT_RX_MIB_RTL9602C,
+	.n_mib_ports	= 4,		/* port index 0..3 */
+	.gmac_mib16	= 0x10,		/* the 16-bit MAC MIB array */
+	.omci_cpu_reason = 246,	/* RTL9602C_CHIP_ID -> omciRsn 246 */
 	.rx_layout	= &luna_rx_layout_rtl9602c,
 };
 
@@ -492,8 +491,8 @@ static inline void luna_rx_rearm(struct rx_desc *ring, unsigned int idx,
  * Power-cycle GMAC0's clock domain.
  *
  * Restore only the GMAC bit. The sibling IP_SEL bits gate other clock domains;
- * also or-ing the stock NIC bring-up mask 0x1805 here, from a
- * chip-id-0x6266-conditional stock path, coincided with a hard SoC hang on the
+ * also or-ing the NIC bring-up mask 0x1805 here, from a
+ * chip-id-0x6266-conditional path, coincided with a hard SoC hang on the
  * RTL9602C.
  */
 static inline void luna_ipsel_cycle_gmac0(void)
@@ -524,7 +523,7 @@ static_assert(SW_STAT_PORT_TX_MIB + 2 * SW_STAT_PORT_MIB_STRIDE == 0x32100u,
 static_assert(SW_STAT_PORT_TX_MIB + 3 * SW_STAT_PORT_MIB_STRIDE == 0x32180u,
 	      "p3 TX MIB moved");
 static_assert(SW_STAT_PORT_RX_MIB_RTL9602C == 0x32200,
-	      "the RX MIB base no longer matches the chipdef");
+	      "the RX MIB base no longer matches the register map");
 static_assert(SW_VLAN_EGRESS_TAG + 3 * 4 == 0x2a00cu,
 	      "the VLAN egress-tag array moved");
 static_assert(SW_PISO_PORT + 1 * SW_PISO_PORT_STRIDE == 0x27004u,

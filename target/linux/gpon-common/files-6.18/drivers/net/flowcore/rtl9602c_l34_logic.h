@@ -102,7 +102,7 @@ u16 l34_hash_in(bool is_tcp, u32 dip, u16 dport);
 #define L34_NH_NHIDX_W		11
 /* The two fields the ETHER path leaves at zero. A PPPoE egress is TYPE = 1 plus
  * an index into the PPPOE table; KEEPPPPOE says what happens to the session
- * header. Positions are the die's own (vendor chipdef NEXT_HOP_TABLE: TYPE 0/1,
+ * header. Positions are the die's own (NEXT_HOP_TABLE: TYPE 0/1,
  * IFIDX 1/4, PPPIDX 5/3, NXTHOPIDX 8/11, KEEPPPPOP 19/2 -- the first three of
  * which this header already carried). */
 #define L34_NH_PPPIDX_LSP	5	/* -> PPPOE table entry holding the session id */
@@ -225,9 +225,9 @@ bool l34_iface_blackholes(const u32 *netif, const u32 *cpu_rt, u32 own_ip,
 			  u8 netif_idx);
 
 /* hoisted from rtl9602c_eth.c */
-#define GMAC_PON_PORT		2	/* GMAC tx_portmask PON bit (stock = 1<<2 -> word3 0x02400000) */
+#define GMAC_PON_PORT		2	/* GMAC tx_portmask PON bit (1<<2 -> word3 0x02400000) */
 #define TXD2_OMCI_CPUTAG	0x80000000u	/* opts2 bit31 cputag */
-#define TXD2_OMCI_EFID		0x00080000u	/* opts2 bit19 efid (stock word2 = 0x80080000) */
+#define TXD2_OMCI_EFID		0x00080000u	/* opts2 bit19 efid (word2 = 0x80080000) */
 #define TXD3_9602C_PMASK(p)	(((p) & 0x3Fu) << 23)	/* opts3[28:23] tx_portmask */
 #define TXD3_9602C_DST_SID(s)	(((s) & 0x7Fu) << 16)	/* opts3[22:16] tx_dst_stream_id (the steering SID) */
 #define TXD3_OMCI_9602C(sid)	(TXD3_9602C_PMASK(1u << GMAC_PON_PORT) | \

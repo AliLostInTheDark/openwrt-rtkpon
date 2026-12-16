@@ -6,7 +6,7 @@
  *
  * The DWC3 host has two USB 2.0 ports and one USB 3.0 port.  The USB 3.0 port
  * runs on SerDes S2, which is muxed and powered from the global (GLB) block.
- * Sequence and parameter tables follow the vendor taurus-usb2phy/usb3phy
+ * Sequence and parameter tables are those of the taurus-usb2phy/usb3phy
  * drivers for chip revision B, the only revision this board ships with.
  */
 

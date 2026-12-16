@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 include $(INCLUDE_DIR)/image.mk
 
 # Realtek "Luna" U-Boot expects a legacy uImage: MIPS/Linux/kernel, LZMA
-# compressed, load+entry at 0x80000000 (per vendor fwu.sh / on-board uImage).
+# compressed, load+entry at 0x80000000 (as in the on-board uImage).
 # Bring-up is run-from-RAM: a uImage carrying an embedded initramfs is
 # TFTP'd into RAM and bootm'd; no flash write during bring-up.
 KERNEL_LOADADDR:=0x80000000
@@ -12,7 +12,7 @@ KERNEL_LOADADDR:=0x80000000
 define Device/Default
   PROFILES := Default
   KERNEL_NAME := vmlinux
-  # Legacy vendor U-Boot passes no DT, so append the board DTB to the kernel
+  # Legacy U-Boot passes no DT, so append the board DTB to the kernel
   # (CONFIG_MIPS_RAW_APPENDED_DTB); head.S finds it and sets fw_passed_dtb.
   KERNEL_INITRAMFS := kernel-bin | append-dtb | lzma | uImage lzma
   KERNEL := kernel-bin | append-dtb | lzma | uImage lzma

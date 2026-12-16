@@ -170,7 +170,7 @@ static int omci_normalize_string(const u8 *data, size_t len, u8 *output,
 	return 0;
 }
 
-/* LOID fields may be empty: an unset stock record reads back as zeros. */
+/* LOID fields may be empty: an unset record reads back as zeros. */
 static int omci_normalize_optional_string(const u8 *data, size_t len,
 					  u8 *output, size_t output_len)
 {
@@ -436,8 +436,8 @@ static int omci_identity_read_cell(struct device *dev,
 	if (IS_ERR(data))
 		return PTR_ERR(data);
 	/*
-	 * An unprovisioned flash cell reads back erased, or zeroed where the
-	 * stock firmware stores an empty value: treat both as absent.
+	 * An unprovisioned flash cell reads back erased, or zeroed where an
+	 * empty value is stored: treat both as absent.
 	 */
 	if (!memchr_inv(data, 0xff, len) || !memchr_inv(data, 0, len))
 		ret = 0;

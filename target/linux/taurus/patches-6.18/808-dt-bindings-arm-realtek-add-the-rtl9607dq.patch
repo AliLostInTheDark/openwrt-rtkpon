@@ -1,16 +1,22 @@
+From c820b119a70adaa747fc228bddc1079299e266de Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] dt-bindings: arm: realtek: add the RTL9607DQ and the VSOL HG325AX30
+Date: Wed, 16 Dec 2026 19:45:22 +0530
+Subject: [PATCH] dt-bindings: arm: realtek: add the RTL9607DQ and the VSOL
+ HG325AX30
 
 Document the Realtek RTL9607DQ ("Taurus") PON SoC and the VSOL HG325AX30
 GPON ONU built on it.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
-Index: linux-6.18.60/Documentation/devicetree/bindings/arm/realtek.yaml
-===================================================================
---- linux-6.18.60.orig/Documentation/devicetree/bindings/arm/realtek.yaml
-+++ linux-6.18.60/Documentation/devicetree/bindings/arm/realtek.yaml
-@@ -55,6 +55,13 @@
+ Documentation/devicetree/bindings/arm/realtek.yaml | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/arm/realtek.yaml b/Documentation/devicetree/bindings/arm/realtek.yaml
+index ddd9a85..9fa827d 100644
+--- a/Documentation/devicetree/bindings/arm/realtek.yaml
++++ b/Documentation/devicetree/bindings/arm/realtek.yaml
+@@ -55,6 +55,13 @@ properties:
                - realtek,mjolnir # Realtek Mjolnir EVB
            - const: realtek,rtd1619
  
@@ -24,3 +30,6 @@ Index: linux-6.18.60/Documentation/devicetree/bindings/arm/realtek.yaml
  additionalProperties: true
  
  ...
+-- 
+2.43.0
+

@@ -28,13 +28,13 @@
 #define  TMS_DATA_INT		GENMASK(17, 10)
 #define  TMS_DATA_NEG		BIT(18)
 
-/* Start values of the sensor, as programmed by the vendor kernel. */
+/* Start values of the sensor. */
 #define TMS_CTRL_A_INIT		0x07f80000
 #define TMS_CTRL_B_INIT		0x00374000
 #define TMS_CTRL_C_RESET	0x2102011e
 #define TMS_CTRL_C_RUN		0x2102011f
 
-/* The vendor device tree calibrates the readout 5 degrees down. */
+/* Calibrates the readout 5 degrees down. */
 #define TMS_DEVIATION_MC	5000
 #define TMS_SETTLE_MS		300
 

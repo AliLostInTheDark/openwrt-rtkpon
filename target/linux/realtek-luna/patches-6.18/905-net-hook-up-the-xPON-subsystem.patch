@@ -1,4 +1,4 @@
-From 8cf31c0aea99cbb9190437c9047e712797bbb3ef Mon Sep 17 00:00:00 2001
+From 15d84beb64e60386c493ab39b4a2a7876f371bec Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 12 Oct 2026 23:38:45 +0530
 Subject: [PATCH] net: hook up the xPON subsystem
@@ -13,7 +13,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  2 files changed, 2 insertions(+)
 
 diff --git a/net/Kconfig b/net/Kconfig
-index eef9cf905..64751c4b9 100644
+index eef9cf9..64751c4 100644
 --- a/net/Kconfig
 +++ b/net/Kconfig
 @@ -87,6 +87,7 @@ config NET_CRC32C
@@ -25,7 +25,7 @@ index eef9cf905..64751c4b9 100644
  source "net/psp/Kconfig"
  source "net/unix/Kconfig"
 diff --git a/net/Makefile b/net/Makefile
-index a6b206fcd..2bd714586 100644
+index a6b206f..2bd7145 100644
 --- a/net/Makefile
 +++ b/net/Makefile
 @@ -21,6 +21,7 @@ obj-$(CONFIG_UNIX)		+= unix/

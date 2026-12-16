@@ -154,7 +154,7 @@ static const struct { u32 off; u32 val; } c2_analog[] = {
 	{ C2_SDS_ANA_GPON_REG(52),    0x0000f162 }, { C2_SDS_ANA_GPON_REG(53),    0x00003026 },
 	{ C2_SDS_ANA_GPON_REG(54),    0x0000a780 }, { C2_SDS_ANA_GPON_REG(55),    0x0000f000 },
 
-	/* The other three line-rate pages, same REG34..REG55 layout. Stock's GPON
+	/* The other three line-rate pages, same REG34..REG55 layout. The GPON
 	 * bring-up never writes them; luna_c2_minimal_analog skips them through
 	 * c2_off_overconfig(). */
 	{ C2_SDS_ANA_SPD_REG(34),     0x00000f00 }, { C2_SDS_ANA_SPD_REG(35),     0x0000b8c6 },
@@ -242,7 +242,7 @@ static const struct { u32 off; u32 val; } c2_analog[] = {
  */
 static const struct r960_op c2_ponmac_init[] = {
 	/* REG01 (SDS_ANA_COM 0x22584) is handled in rtl9602c_ponmac_init() below: the
-	 * stock post-reset value 0x73a4 cannot be reached by a golden-table write
+	 * post-reset value 0x73a4 cannot be reached by a golden-table write
 	 * before the reset. See luna_c2_stock_analog. */
 	FLD(C2_DYNGASP_CTRL,  3,  3, 1),	/* DYNGASP_CMP_INV = 1              */
 	FLD(C2_PON_BW_THRES, 29, 16, 5),	/* last-grant threshold             */
@@ -265,16 +265,16 @@ static int rtl9602c_ponmac_init(const struct luna_ops *o)
 	if (ret)
 		return ret;
 	if (luna_c2_stock_analog) {
-		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),  14, 14, 1); /* REG_BEN_TTL_OUT = 1 (stock) */
-		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),   0,  0, 0); /* BENLA_LDOVREF[0] = 0 (stock) */
-		luna_rfwr(o, C2_SDS_ANA_COM_REG(11),  7,  0, 0); /* RX_FILT_CONFIG = 0 (stock) */
+		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),  14, 14, 1); /* REG_BEN_TTL_OUT = 1 */
+		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),   0,  0, 0); /* BENLA_LDOVREF[0] = 0 */
+		luna_rfwr(o, C2_SDS_ANA_COM_REG(11),  7,  0, 0); /* RX_FILT_CONFIG = 0 */
 	} else {
 		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),   0,  0, 1); /* legacy BENLA_LDOVREF[0] = 1 */
 	}
 	return 0;
 }
 
-/* SerDes CDR-lock pulse (the stock CDR-reset behaviour) */
+/* SerDes CDR-lock pulse (CDR reset) */
 static int rtl9602c_serdes_cdr_reset(const struct luna_ops *o)
 {
 	u32 cdr = o->rd(C2_SDS_ANA_COM_REG12);
@@ -293,13 +293,13 @@ static const struct r960_op c2_sds_pre[] = {
 };
 
 /*
- * Stock rev-A GPON ModeV1 pulses only CMD_SDS_RST_PS (bit0). The field-writes
+ * Rev-A GPON ModeV1 pulses only CMD_SDS_RST_PS (bit0). The field-writes
  * are RMW, so asserting CMD_SDS_CFG_RST_PS (bit7) here would leave a reset
  * domain latched through the whole bring-up; it is applied conditionally in
  * rtl9602c_ponmac_mode_set behind luna_c2_sds_cfgrst.
  */
 static const struct r960_op c2_sds_reset[] = {
-	FLD(C2_SW_SOFTWARE_RST, 0, 0, 1),	/* CMD_SDS_RST_PS (bit0 only, stock)  */
+	FLD(C2_SW_SOFTWARE_RST, 0, 0, 1),	/* CMD_SDS_RST_PS (bit0 only)  */
 	DLY(10),
 };
 
@@ -337,7 +337,7 @@ static const struct r960_op c2_sds_rx_arm[] = {
 
 /* Step 6b + TX drive */
 static const struct r960_op c2_sds_tx[] = {
-	FLD(C2_WSDS_DIG_1E,    5,  4, 0),	/* D2A interconnect = 0 (stock)   */
+	FLD(C2_WSDS_DIG_1E,    5,  4, 0),	/* D2A interconnect = 0           */
 	FLD(C2_SDS_REG7,      14, 14, 0),	/* SP_CFG_NEG_CLKWR_A2D = 0       */
 	FLD(C2_SDS_EXT_REG12,  8,  8, 0),	/* SEP_CFG_NEG_CLKRD_D2A = 0      */
 	FLD(C2_SDS_ANA_COM_REG22, 5, 3, 5),	/* REG_TX_AMP = 0x5               */
@@ -358,11 +358,11 @@ int luna_c2_clkgate_rstb;
 
 /* 1 = skip the c2_sds_rstb dance entirely. WSDS_DIG_1D is already 0x1c000
  * (interface reset-B released) before mode_set and the SDS reset does not clear
- * it, so the dance is a reset-B pulse on a running serializer that stock rev-A
- * never issues. 0 = legacy dance. */
+ * it, so the dance is a reset-B pulse on a running serializer that rev-A
+ * never needs. 0 = legacy dance. */
 int luna_c2_skip_rstb_dance;
 
-/* 0 = pulse ONLY CMD_SDS_RST_PS bit0 in the SerDes reset, like stock rev-A;
+/* 0 = pulse ONLY CMD_SDS_RST_PS bit0 in the SerDes reset, as on rev-A;
  * 1 = also assert CMD_SDS_CFG_RST_PS bit7, which then stays RMW-latched through
  * the bring-up. */
 int luna_c2_sds_cfgrst;
@@ -376,8 +376,8 @@ static const struct r960_op c2_sds_mode[] = {
 };
 
 /*
- * Post-GPON-mode TX-interface reset-B re-sync (DIG_1D[16] 0->1). Stock rev-A
- * omits this; gated by luna_c2_postmode_perturb.
+ * Post-GPON-mode TX-interface reset-B re-sync (DIG_1D[16] 0->1). Rev-A
+ * does not need this; gated by luna_c2_postmode_perturb.
  */
 static const struct r960_op c2_sds_txresync[] = {
 	FLD(C2_WSDS_DIG_1D, 16, 16, 0),		/* TX interface reset-B 0         */
@@ -386,7 +386,7 @@ static const struct r960_op c2_sds_txresync[] = {
 	DLY(10),
 };
 
-/* 1 = skip the golden-table writes stock rev-A does not make: the 3 other
+/* 1 = skip the golden-table writes rev-A does not need: the 3 other
  * line-rate pages (SPD / 1P25G / EPON) and the 4 FIB-bank bodies, 134 of the
  * table's 199 writes. The SDS_ANA_GPON page and the FIB PDOWN-clear are kept. */
 int luna_c2_minimal_analog;
@@ -399,7 +399,7 @@ static void c2_program_analog(const struct luna_ops *o)
 
 	for (i = 0; i < ARRAY_SIZE(c2_analog); i++) {
 		if (luna_c2_minimal_analog && c2_off_overconfig(c2_analog[i].off))
-			continue;	/* stock rev-A never writes these (over-configure) */
+			continue;	/* rev-A never needs these (over-configure) */
 		o->wr(c2_analog[i].off, c2_analog[i].val);
 	}
 	for (i = 0; i < ARRAY_SIZE(c2_fib_reg0_banks); i++)
@@ -425,7 +425,7 @@ static int rtl9602c_ponmac_mode_set(const struct luna_ops *o,
 	if (!luna_c2_analog_postreset)
 		c2_program_analog(o);
 
-	/* Step 3: pulse the SDS reset. Stock pulses ONLY bit0 (CMD_SDS_RST_PS);
+	/* Step 3: pulse the SDS reset. Pulse ONLY bit0 (CMD_SDS_RST_PS);
 	 * bit7 (CMD_SDS_CFG_RST_PS) stays RMW-latched through bring-up, so it is
 	 * applied only when explicitly enabled. */
 	if (luna_c2_sds_cfgrst)
@@ -434,7 +434,7 @@ static int rtl9602c_ponmac_mode_set(const struct luna_ops *o,
 	if (ret)
 		return ret;
 
-	/* Step 2 (STOCK rev-A placement, DEFAULT): program the analog golden table
+	/* Step 2 (rev-A placement, DEFAULT): program the analog golden table
 	 * and clear fiber power-down AFTER the reset, so the CMU and GPON CDR hold
 	 * their final operating point before the CMU re-locks and before the RX_EN
 	 * 0->1 start edge in c2_sds_rx_arm. */
@@ -480,14 +480,14 @@ static int rtl9602c_ponmac_mode_set(const struct luna_ops *o,
 	if (ret)
 		return ret;
 
-	/* Re-apply the live-stock post-reset SDS_ANA values the golden table set
+	/* Re-apply the post-reset SDS_ANA values the golden table set
 	 * before the SDS reset wiped them: REG01 = 0x73a4 and REG11 RX_FILT = 0.
 	 * Here, post-reset and BEFORE the CFG_SDS_MODE=GPON commit below, so the
-	 * serializer locks with the stock-good analog config. */
+	 * serializer locks with the good analog config. */
 	if (luna_c2_stock_analog) {
-		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),  14, 14, 1); /* REG_BEN_TTL_OUT = 1 (stock) */
-		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),   0,  0, 0); /* BENLA_LDOVREF[0] = 0 (stock) */
-		luna_rfwr(o, C2_SDS_ANA_COM_REG(11),  7,  0, 0); /* RX_FILT_CONFIG = 0 (stock) */
+		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),  14, 14, 1); /* REG_BEN_TTL_OUT = 1 */
+		luna_rfwr(o, C2_SDS_ANA_COM_REG(1),   0,  0, 0); /* BENLA_LDOVREF[0] = 0 */
+		luna_rfwr(o, C2_SDS_ANA_COM_REG(11),  7,  0, 0); /* RX_FILT_CONFIG = 0 */
 	}
 
 	/* Step 7a + 7b: force-SD + commit GPON mode. */
@@ -496,7 +496,7 @@ static int rtl9602c_ponmac_mode_set(const struct luna_ops *o,
 		return ret;
 
 	/* The TX reset-B re-sync + the post-mode serdesCdr_reset pulse are the two
-	 * perturbations stock rev-A omits; do them only when explicitly enabled. */
+	 * perturbations rev-A does not need; do them only when explicitly enabled. */
 	if (luna_c2_postmode_perturb) {
 		ret = r960_run(o, c2_sds_txresync, ARRAY_SIZE(c2_sds_txresync));
 		if (ret)
@@ -508,7 +508,7 @@ static int rtl9602c_ponmac_mode_set(const struct luna_ops *o,
 	luna_rfwr(o, C2_WSDS_DIG_00, 0, 0, 0);
 
 	/* Wait for the analog to report ready (FIB_EXT_REG21 bit13); ~200 ms cap.
-	 * Return the poll result, matching the stock SerDes-init final return. */
+	 * Return the poll result, matching the SerDes-init final return. */
 	return r960_run(o, (const struct r960_op[]){
 		POLL(C2_FIB_EXT_REG21, C2_SDS_ANALOG_READY, C2_SDS_LOCK_POLL_MAX),
 	}, 1);

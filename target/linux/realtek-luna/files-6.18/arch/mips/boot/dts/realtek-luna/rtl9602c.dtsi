@@ -110,8 +110,8 @@
 		 * reset mode).  It does not overlap the timer window above,
 		 * which ends at +0x1f.
 		 *
-		 * The block is family-wide, not chip-specific -- the vendor
-		 * BSP declares it once for every Luna part -- hence the
+		 * The block is family-wide, not chip-specific -- it is the
+		 * same on every Luna part -- hence the
 		 * generic compatible the driver actually binds on, with the
 		 * chip name in front so a future chip-specific quirk has
 		 * somewhere to go.
@@ -136,12 +136,12 @@
 		compatible = "realtek,rtl9602c-wdt", "realtek,rtl960x-wdt";
 		reg = <0x18003260 0xc>;
 		clocks = <&lx_clk>;
-		/* 42 s, the hardware maximum (scale 3, phase-1 31): stock's own
+		/* 42 s, the hardware maximum (scale 3, phase-1 31):
 		 * WDT_CTRL word 0xe7c00000. */
 		timeout-sec = <42>;
 
 		/* Enabled 2026-10-08: the August failure no longer reproduces. Armed
-		 * by devmem with stock's word on X111W and X100DG, 5 s kicks held it
+		 * with that word written by hand, 5 s kicks held it
 		 * for 102 s and 115 s and it bit 46-47 s after the last one: the kick
 		 * reloads. The driver arms it at probe; the core feeds it until procd
 		 * does. */
@@ -149,8 +149,8 @@
 
 	nic: ethernet@18012000 {
 		/* re8686-class GMAC0; base confirmed on silicon (IDR0-5 hold the
-		 * U-Boot MAC). INTC input 26 = GMAC0 TX/RX completion (matches live
-		 * stock GIMR0/GISR0 bit26 and /proc/interrupts "26: ... eth0"). The
+		 * U-Boot MAC). INTC input 26 = GMAC0 TX/RX completion (GIMR0/GISR0
+		 * bit 26). The
 		 * driver request_irq()s this for IRQ-driven NAPI TX/RX servicing. */
 		compatible = "realtek,rtl9602c-nic";
 		reg = <0x18012000 0x2000>;
@@ -185,7 +185,7 @@
 		 * 16 MB lands past the end of every partition and mtdpart.c
 		 * publishes the overlay as
 		 *     mtd: partition "rootfs_data" is out of reach -- disabled
-		 * with size 0. Measured on the X111W 2026-08-16: /proc/mtd
+		 * with size 0. Measured 2026-08-16: /proc/mtd
 		 * showed `rootfs_data` at size 0 with erasesize 0x01000000 --
 		 * the chip -- which is exactly what that code path prints.
 		 *
@@ -205,8 +205,7 @@
 	};
 };
 
-/* The GPON block raises the switch interrupt, aggregator input 8: stock's
- * "apl_sw" in /proc/interrupts on the X111W and the X100DG. */
+/* The GPON block raises the switch interrupt, aggregator input 8. */
 &gpon {
 	interrupt-parent = <&intc>;
 	interrupts = <8>;

@@ -34,7 +34,7 @@ struct gpon_flow_offload {
 	struct rhashtable		table;
 	/* Every entry the table holds, for flush: rhashtable's walker may MISS
 	 * objects removed between walk_stop and walk_start, which is exactly
-	 * what a flush does (X111W 2026-09-23: rc 0, flows left behind). */
+	 * what a flush does (rc 0, flows left behind). */
 	struct list_head		entries;
 	bool				table_ready;
 	GPON_FLOW_TALLY_FIELD

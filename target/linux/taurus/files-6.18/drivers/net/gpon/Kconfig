@@ -5,7 +5,7 @@
 #
 # WHAT THIS IS
 #   The Kconfig half of the build wiring for drivers/net/gpon/: the one symbol
-#   a vendor GPON driver selects to pull in the shared PLOAM / OMCI / GEM
+#   a GPON driver selects to pull in the shared PLOAM / OMCI / GEM
 #   protocol core.  It declares no driver of its own -- nothing here probes a
 #   device, and there is no hardware called "GPON core".
 #
@@ -52,7 +52,7 @@ config GPON_CORE
 	  in this tree: the PLOAM activation state machine, the ITU-T G.988 OMCI
 	  responder and the GEM/T-CONT provisioning lifecycle.
 
-	  There is nothing to choose here.  A vendor GPON driver that wants the
+	  There is nothing to choose here.  A GPON driver that wants the
 	  shared core selects this symbol; no target's config-<ver> mentions it,
 	  so the "enabled it for one target and forgot the other" failure mode
 	  cannot occur.
@@ -62,6 +62,6 @@ config GPON_CORE
 	  ONU has <=64 MB RAM and a small NAND, and a separate gpon_core.ko would
 	  cost module-loader overhead and a MODULE_LICENSE translation unit while
 	  buying nothing.  Built in also means the core's entry points are plain
-	  globals -- correct as long as every consumer is built in too.  A vendor
+	  globals -- correct as long as every consumer is built in too.  A GPON
 	  driver set to =m would fail modpost with "undefined!" on those symbols;
 	  the fix then is EXPORT_SYMBOL_GPL in the core, not a change here.

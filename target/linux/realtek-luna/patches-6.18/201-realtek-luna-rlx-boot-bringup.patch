@@ -1,13 +1,30 @@
-realtek-luna: RLX kernel bring-up to a running system tick + userspace
+From 62b7e1fd897d2e7265d6220ddc06b09dbae2ed11 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 20:10:59 +0530
+Subject: [PATCH] mips: bring up the RLX Taroko kernel to a system tick
 
-Clean-room RLX (RTL9602C "Taroko") fixes: -march=mips2 codegen (no SPECIAL2
-before trap_init), CPU_RLX_TAROKO cpu-type map, fixed primary-cache geometry
-(no Config0/1, no prefetch), R3000 (rfe) exception model on CPU_R3K_TLB, BUG_ON
-branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
+RLX (RTL9602C "Taroko") fixes: -march=mips2 codegen (no SPECIAL2 before
+trap_init), CPU_RLX_TAROKO cpu-type map, fixed primary-cache geometry (no
+Config0/1, no prefetch), R3000 (rfe) exception model on CPU_R3K_TLB, BUG_ON
+branch-to-break, cache-flush barriers, and module relocation, kexec and
+r4kcache support.
 
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ arch/mips/Makefile                 | 13 ++++++++
+ arch/mips/include/asm/bug.h        | 10 +++++-
+ arch/mips/include/asm/cpu-type.h   |  7 +++++
+ arch/mips/include/asm/stackframe.h |  6 ++--
+ arch/mips/kernel/entry.S           |  2 +-
+ arch/mips/kernel/genex.S           |  4 +--
+ arch/mips/mm/c-r4k.c               | 50 ++++++++++++++++++++++++++++++
+ 7 files changed, 85 insertions(+), 7 deletions(-)
+
+diff --git a/arch/mips/Makefile b/arch/mips/Makefile
+index 8b5c2c5..82d0feb 100644
 --- a/arch/mips/Makefile
 +++ b/arch/mips/Makefile
-@@ -158,7 +158,20 @@
+@@ -158,7 +158,20 @@ cflags-$(CONFIG_CPU_R3000)	+= $(call cc-option,-march=r3000,-march=mips1)
  cflags-$(CONFIG_CPU_R4300)	+= $(call cc-option,-march=r4300,-march=mips3) -Wa,--trap
  cflags-$(CONFIG_CPU_R4X00)	+= $(call cc-option,-march=r4600,-march=mips3) -Wa,--trap
  cflags-$(CONFIG_CPU_TX49XX)	+= $(call cc-option,-march=r4600,-march=mips3) -Wa,--trap
@@ -28,9 +45,11 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  cflags-$(CONFIG_CPU_MIPS32_R2)	+= -march=mips32r2 -mtune=24kc -Wa,--trap
  cflags-$(CONFIG_CPU_MIPS32_R5)	+= -march=mips32r5 -Wa,--trap -modd-spreg
  cflags-$(CONFIG_CPU_MIPS32_R6)	+= -march=mips32r6 -Wa,--trap -modd-spreg
+diff --git a/arch/mips/include/asm/bug.h b/arch/mips/include/asm/bug.h
+index 745dc16..fdfa6d8 100644
 --- a/arch/mips/include/asm/bug.h
 +++ b/arch/mips/include/asm/bug.h
-@@ -17,7 +17,15 @@
+@@ -17,7 +17,15 @@ static inline void __noreturn BUG(void)
  
  #define HAVE_ARCH_BUG
  
@@ -47,9 +66,11 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  
  static inline void  __BUG_ON(unsigned long condition)
  {
+diff --git a/arch/mips/include/asm/cpu-type.h b/arch/mips/include/asm/cpu-type.h
+index fd37a44..7cb7240 100644
 --- a/arch/mips/include/asm/cpu-type.h
 +++ b/arch/mips/include/asm/cpu-type.h
-@@ -32,6 +32,13 @@
+@@ -32,6 +32,13 @@ static inline int __pure __get_cpu_type(const int cpu_type)
  	case CPU_4KC:
  	case CPU_ALCHEMY:
  	case CPU_PR4450:
@@ -63,6 +84,8 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  #endif
  
  #if defined(CONFIG_SYS_HAS_CPU_MIPS32_R1) || \
+diff --git a/arch/mips/include/asm/stackframe.h b/arch/mips/include/asm/stackframe.h
+index a134313..93ce8ed 100644
 --- a/arch/mips/include/asm/stackframe.h
 +++ b/arch/mips/include/asm/stackframe.h
 @@ -42,7 +42,7 @@
@@ -92,9 +115,11 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  		andi	t2, t0, ST0_IEP
  		srl	t2, 2
  		or	t0, t2
+diff --git a/arch/mips/kernel/entry.S b/arch/mips/kernel/entry.S
+index 8913936..3526b58 100644
 --- a/arch/mips/kernel/entry.S
 +++ b/arch/mips/kernel/entry.S
-@@ -100,7 +100,7 @@
+@@ -100,7 +100,7 @@ restore_partial:		# restore partial frame
  	SAVE_AT
  	SAVE_TEMP
  	LONG_L	v0, PT_STATUS(sp)
@@ -103,9 +128,11 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  	and	v0, ST0_IEP
  #else
  	and	v0, ST0_IE
+diff --git a/arch/mips/kernel/genex.S b/arch/mips/kernel/genex.S
+index 08c0a01..47683c5 100644
 --- a/arch/mips/kernel/genex.S
 +++ b/arch/mips/kernel/genex.S
-@@ -173,7 +173,7 @@
+@@ -173,7 +173,7 @@ NESTED(handle_int, PT_SIZE, sp)
  	.set	push
  	.set	noat
  	mfc0	k0, CP0_STATUS
@@ -114,7 +141,7 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  	and	k0, ST0_IEP
  	bnez	k0, 1f
  
-@@ -655,7 +655,7 @@
+@@ -655,7 +655,7 @@ isrdhwr:
  	get_saved_sp	/* k1 := current_thread_info */
  	.set	noreorder
  	MFC0	k0, CP0_EPC
@@ -123,9 +150,11 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  	ori	k1, _THREAD_MASK
  	xori	k1, _THREAD_MASK
  	LONG_L	v1, TI_TP_VALUE(k1)
+diff --git a/arch/mips/mm/c-r4k.c b/arch/mips/mm/c-r4k.c
+index 3de410e..e9c83c4 100644
 --- a/arch/mips/mm/c-r4k.c
 +++ b/arch/mips/mm/c-r4k.c
-@@ -1174,6 +1174,48 @@
+@@ -1174,6 +1174,48 @@ static void probe_pcache(void)
  		c->options |= MIPS_CPU_PREFETCH;
  		break;
  
@@ -135,8 +164,8 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
 +		 * below refuses to probe), but it does implement the Config1
 +		 * cache-descriptor fields.  Decode them the same way; dump the
 +		 * raw words once so the geometry can be cross-checked against
-+		 * stock (which reports 64kB/32B I-cache, 32kB/32B D-cache, no
-+		 * L2).  Fall back to that stock geometry if Config1 reads bogus.
++		 * the fixed geometry (64kB/32B I-cache, 32kB/32B D-cache, no
++		 * L2).  Fall back to that geometry if Config1 reads bogus.
 +		 */
 +		config1 = read_c0_config1();
 +		pr_debug("RLX cache probe: Config0=%08x Config1=%08lx\n",
@@ -152,7 +181,7 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
 +		c->dcache.ways = 1 + ((config1 >> 7) & 7);
 +		dcache_size = c->dcache.sets * c->dcache.ways * c->dcache.linesz;
 +		if (icache_size != 0x10000 || dcache_size != 0x8000) {
-+			pr_debug("RLX: Config1 cache fields bogus (ic=%lu dc=%lu) -> stock geometry\n",
++			pr_debug("RLX: Config1 cache fields bogus (ic=%lu dc=%lu) -> fixed geometry\n",
 +				icache_size, dcache_size);
 +			c->icache.linesz = 32; c->icache.ways = 4; c->icache.sets = 512;
 +			icache_size = 0x10000;
@@ -174,13 +203,13 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  	default:
  		if (!(config & MIPS_CONF_M))
  			panic("Don't know how to probe P-caches on this cpu.");
-@@ -1551,6 +1593,14 @@
+@@ -1551,6 +1593,14 @@ static void setup_scache(void)
  		/* don't need to worry about L2, fully coherent */
  		return;
  
 +	case CPU_RLX_TAROKO:
 +		/*
-+		 * The RLX has no second-level cache (stock reports scache 0kB)
++		 * The RLX has no second-level cache (scache is 0kB)
 +		 * and exposes no Config2, so the generic MIPS32 probe below
 +		 * would wrongly panic.  Just record "no L2" and return.
 +		 */
@@ -189,3 +218,6 @@ branch-to-break, cache-flush barriers, module-reloc / kexec / r4kcache support.
  	default:
  		if (c->isa_level & (MIPS_CPU_ISA_M32R1 | MIPS_CPU_ISA_M64R1 |
  				    MIPS_CPU_ISA_M32R2 | MIPS_CPU_ISA_M64R2 |
+-- 
+2.43.0
+

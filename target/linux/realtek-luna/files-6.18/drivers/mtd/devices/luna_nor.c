@@ -5,7 +5,7 @@
  * Reads go through the controller's memory-mapped window, as map_rom did.
  * Erase and program go through its PIO registers, one command per chip-select
  * cycle: a 3-byte address, single I/O, standard JEDEC opcodes. Register
- * layout and the chip-select handshake as the vendor bootloader drives them.
+ * layout and the chip-select handshake are the controller's own.
  */
 #include <linux/bitfield.h>
 #include <linux/delay.h>

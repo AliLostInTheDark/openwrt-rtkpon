@@ -50,7 +50,7 @@
 #define SW_INTR_IMR		0x1d00c	/* SWCORE: switch interrupt enable, every Luna die */
 #define SW_INTR_IMS		0x1d010	/* SWCORE: its latched status, write 1 to clear */
 #define   SW_INTR_GPON		BIT(10)
-#define   SW_INTR_DYING_GASP	BIT(13)	/* stock's dying_gasp_isr, interrupt type 13 */
+#define   SW_INTR_DYING_GASP	BIT(13)	/* dying-gasp interrupt, type 13 */
 #define   GPON_INTR_GTC_DS	BIT(1)		/* GPON_INTR_MASK: GTC downstream events */
 #define GPON_GTC_DS_INTR_DLT	0x1000
 #define GPON_GTC_DS_INTR_MASK	0x1004
@@ -77,7 +77,7 @@
 #define GPON_GTC_US_CFG		0x5014		/* [11]LESS_RANDOM [10]IND_NRM_PLM
 						 * [9]PLM_DIS [4]ENA_AUTO_DG
 						 * [3]US_BEN_POLAR [0]SCRM_DIS */
-#define   GPON_US_CFG_BEN_POLAR	BIT(3)	/* burst enable active HIGH, as stock */
+#define   GPON_US_CFG_BEN_POLAR	BIT(3)	/* burst enable active HIGH */
 #define   GPON_US_CFG_VAL	0x0c18u		/* online operating value: BEN_POLAR=1,
 						 * scrambler on, PLOAM on (LESS_RANDOM|
 						 * IND_NRM_PLM|ENA_AUTO_DG|US_BEN_POLAR) */
@@ -108,7 +108,7 @@
 						 * sent */
 #define   GPON_US_PLM_CFG_REST	(GPON_US_PLM_ONUID_OVRD | \
 				 GPON_US_PLM_CRC_GEN_EN | \
-				 GPON_US_PLM_FLUSH_BUF)	/* = 0x13, stock's word */
+				 GPON_US_PLM_FLUSH_BUF)	/* = 0x13 */
 
 #define GPON_TEST_SCRATCH	0x12345678u
 #define GPON_RST_POLL_MAX	1000		/* bounded RST_DONE poll      */
@@ -141,8 +141,8 @@
 #define I2C_CONFIG0		0x23004		/* bus0, +I2C_BUS_STRIDE/bus   */
 /*
  * The CONFIG and IND registers are two-entry arrays with a 32-bit array offset
- * in the 9602C, 9603CVD and 9607C chipdefs, so bus 1 is the next word. Stock
- * X100DG (BOSA on bus 1) shows it live: 0xb4/0xbc/0xc4/0xcc carry its last
+ * on the 9602C, 9603CVD and 9607C, so bus 1 is the next word. On the
+ * X100DG (BOSA on bus 1): 0xb4/0xbc/0xc4/0xcc carry its last
  * transfer and 0x23008 = 0x0235001e (slave 0x54).
  */
 #define   I2C_BUS_STRIDE	0x4u		/* CONFIG/IND block, per bus   */
@@ -151,14 +151,13 @@
 #define   I2C_CFG_DW_LSB	10
 #define   I2C_CFG_CLKDIV_LSB	0
 /*
- * The parent clock is 31250, as loaded by the RTL9602C and RTL9603CVD stock
- * clock_set functions, which divide by the wanted kHz and subtract 1. So 0x270
+ * The parent clock is 31250 on the RTL9602C and RTL9603CVD; the divider is the wanted
+ * kHz divisor minus 1. So 0x270
  * = 624 gives 31250/625 = 50 kHz. The RTL9607C's formula is not verified.
  *
- * The value is deliberately unchanged. The X111W's RTL8290B is healthy at this
- * divisor, but that says nothing about other I2C slaves, and stock aims
- * elsewhere on each die: about 1000 kHz (div 30) on the X111W, about 99.2 kHz
- * (div 314) on the G24W.
+ * The value is deliberately unchanged. The RTL8290B is healthy at this
+ * divisor, but that says nothing about other I2C slaves, which may need other
+ * rates: about 1000 kHz (div 30) or about 99.2 kHz (div 314).
  */
 #define   I2C_CLKDIV_50K	0x270u		/* (31250/50)-1 = 624 -> 50 kHz */
 #define I2C_IND_WD		0x000b0		/* [31:0] write data           */
@@ -218,8 +217,7 @@
 #define BOSA_REG_W77		0x24d		/* APC max-enable strobes = the MCU command byte */
 /*
  * W77's fields, as the transceiver's own register definition lays them out
- * (europa_reg_definition.h, W77 = 0x24D; the stock europa_drv.ko ignition
- * disassembly strobes the same bits). BACKUP[3:0] is named there, but what the
+ * (W77 = 0x24D). BACKUP[3:0] is named there, but what the
  * MCU does with it is unknown: BOSA_W77_BACKUP_B3 is the field's name, not a
  * meaning.
  */
@@ -254,8 +252,8 @@
 #define   SDS_ANALOG_READY	BIT(13)
 #define SDS_LOCK_POLL_MAX	1000		/* x200us = up to 200 ms       */
 #define   SP_SDS_EN_RX		BIT(1)
-/* Stock link-state polling behavior: when GPON_GTC_DS_INTR_STS reads this
- * exact sentinel the DS CDR is wedged; stock recovers by toggling SP_SDS_EN_RX
+/* Link-state polling: when GPON_GTC_DS_INTR_STS reads this
+ * exact sentinel the DS CDR is wedged; recover by toggling SP_SDS_EN_RX
  * 1->0->1 (SDS_REG0[1]), waiting 10ms, then re-reading. */
 #define GTC_DS_CDR_STUCK	0xca0eca0fu
 
@@ -304,18 +302,18 @@
 
 
 /*
- * Registers gpon_proc_show() reads whose names both the rtl9602c and rtl9603cvd
- * chipdefs agree on. The PI_ prefix is this header's convention for the PON-IP
- * window. The rest stay bare hex: no source names them, or only one chipdef
- * does.
+ * Registers gpon_proc_show() reads whose names are the same on the rtl9602c and
+ * rtl9603cvd. The PI_ prefix is this header's convention for the PON-IP
+ * window. The rest stay bare hex: no register name is known, or only one die
+ * names them.
  */
 #define GPON_GTC_DS_CFG			0x01014
 #define GPON_GTC_DS_SUPERFRAME_CNT	0x01048
 #define   GPON_SUPERFRAME_MASK		GENMASK(29, 0)	/* one per 125 us DS frame */
 #define GPON_GTC_DS_TOD_SUPERFRAME_CTRL	0x0104c
 /*
- * The next GTC DS word, read by gpon_proc_show(). The RTL9603CVD chipdef names
- * it GPON_GTC_DS_PPS_CTRL at 0x701050; the RTL9602C chipdef does not name it,
+ * The next GTC DS word, read by gpon_proc_show(). The RTL9603CVD names
+ * it GPON_GTC_DS_PPS_CTRL at 0x701050; the RTL9602C does not name it,
  * but its neighbours 0x1048/0x104c carry the same names on both dies, so the
  * block is the same.
  */
@@ -346,7 +344,7 @@
 /*
  * The upstream half of the same counter group. All four are 5-word arrays at a
  * 4-byte stride, gated by the same CNT_MASK_US enrolment, at the same offsets
- * on both chipdefs:
+ * on both dies:
  *
  *   RX_SID_CNT_US    frames the PON-IP took from the switch for an enrolled SID
  *   RX_SID_GOOD/BAD  how the US-NIC classified them
@@ -362,7 +360,7 @@
 #define PI_RX_SID_GOOD_CNT_US		0x0203c	/* 5 groups, 4-byte stride */
 #define PI_RX_SID_BAD_CNT_US		0x02054	/* 5 groups, 4-byte stride */
 /*
- * Both chipdefs declare RX_SID_GOOD_CNT_US with stride 4 and 5 entries at
+ * Both dies declare RX_SID_GOOD_CNT_US with stride 4 and 5 entries at
  * 0x0203c; the next named register is RX_ERR_CNT_US at 0x02050. Groups are
  * spelled as base + n * stride so a relocated base carries its array and the
  * per-chip pi_x() relocation is not bypassed.
@@ -370,9 +368,9 @@
 #define PI_RX_SID_CNT_GROUPS		5u
 /*
  * CNT_MASK_US gates RX_SID_GOOD/BAD_CNT_US: one bit per SID, four groups of a
- * 128-bit mask (from the RTL9603CVD chipdef), so group g's word for SID s is
- * base + g*16 + (s/32)*4, bit s%32. Four 16-byte groups end where the chipdef
- * puts RX_DROP_CNT_US.
+ * 128-bit mask (from the RTL9603CVD), so group g's word for SID s is
+ * base + g*16 + (s/32)*4, bit s%32. Four 16-byte groups end where
+ * RX_DROP_CNT_US begins.
  */
 #define PI_CNT_MASK_US			0x020a8
 #define PI_CNT_MASK_US_GROUP_STRIDE	16u
@@ -380,13 +378,13 @@
 #define GPON_BWMAP_DATA			0x02400
 /*
  * GPON_BWMAP_DATA is an array of 256 32-bit words, identical on the RTL9602C
- * and RTL9603CVD (the chipdef's "array offset 32" is in bits). gpon_proc_show()
+ * and RTL9603CVD (the "array offset 32" in the register map is in bits). gpon_proc_show()
  * reads it as 128 captured allocations of two words each, 2i and 2i+1.
  */
-#define GPON_BWMAP_DATA_STRIDE	4u	/* bytes per word (chipdef array offset 32 bits) */
+#define GPON_BWMAP_DATA_STRIDE	4u	/* bytes per word (array offset 32 bits) */
 #define BWMAP_DATA(n)		(GPON_BWMAP_DATA + (u32)(n) * GPON_BWMAP_DATA_STRIDE)
 /*
- * The capture engine's controls. The vendor's reader arms it as: write 0, write
+ * The capture engine's controls. Arm it as: write 0, write
  * CAP_CLR|frames, write CAP_EN|frames.
  *
  * On the RTL9602C, CAP_FRAME_NUM=32 captures 32 frames and CAP_EN then
@@ -398,15 +396,15 @@
 #define GPON_BWMAP_CAP_CLR	BIT(14)
 #define GPON_BWMAP_CAP_FRAME_NUM_MASK	0xffu	/* [7:0] */
 #define GPON_BWMAP_CAP_OVERFL	BIT(8)		/* in GPON_BWMAP_STS */
-/* One captured allocation = 2 words (8-byte stride), layout per the vendor's
- * reader (the same one gpon_proc_show() decodes): word 0 [27:24] frame#,
+/* One captured allocation = 2 words (8-byte stride), layout as
+ * gpon_proc_show() decodes it: word 0 [27:24] frame#,
  * [23] VALID, [22] LST, [21] EoB, [20] SoB, [19] PLOAMu, [18] FEC,
  * [17:16] DBRu, [14:12] MF, [4:0] the T-CONT the alloc-CAM resolved it to;
  * word 1 [15:0] SStart, [31:16] SStop.  There is NO Alloc-ID in it. */
 #define GPON_BWMAP_ENT_VALID	BIT(23)
 #define GPON_BWMAP_ENT_PLOAMU	BIT(19)
 #define GPON_BWMAP_ENT_TCONT_MASK	0x1fu
-#define GPON_BWMAP_ENTRIES	32u		/* what the vendor's reader walks */
+#define GPON_BWMAP_ENTRIES	32u		/* entries read per capture */
 #define GPON_GEM_DS_FRM_TIMEOUT		0x04098
 #define GPON_GTC_US_INTR_DLT		0x05000
 #define GPON_GTC_US_INTR_MASK		0x05004
@@ -427,7 +425,7 @@
  * "array offset 64" counts bits.
  */
 /*
- * The chipdef's name, on the RTL9602C, RTL9603CVD and RTL9607C alike, has no
+ * The register name, on the RTL9602C, RTL9603CVD and RTL9607C alike, has no
  * GPON_ prefix.
  */
 #define TCONT_IDLE_BYTE_STAT		0x06c00
@@ -480,14 +478,14 @@
  * US PBO DRAM pool. The US-NIC RX path is a PBO that DMAs received US packets
  * into a DRAM pool at IP_MSTBASE_US. Without the pool every US OMCI frame is
  * dropped at descriptor fetch, before the MAC, leaving PKT_OK/ERR/MISS all 0.
- * Stock memory-usage init (usPageSize=128, us_mem_size=1MB): SRAM_NO=0x7f,
+ * Memory-usage init (usPageSize=128, us_mem_size=1MB): SRAM_NO=0x7f,
  * RAM_NO=min(size/128,0x1fff)=0x1fff, DRAM_RUNOUT=size/128-40-128=0x1f58.
  */
 #define PI_US_DRAM_PAGES	0x1fffu		/* RAM_NO: total US PBO pages-1 (SRAM+DRAM) */
 #define PI_US_DRAM_RUNOUT	0x1f58u		/* DSCRUNOUT_US DRAM portion (size/128-168) */
 #define PI_US_DRAM_ORDER	8		/* __get_free_pages order: 2^8 * 4KB = 1MB */
 /*
- * SRAM-only DS is an RTL9602C fact, not a family one. The G24W's stock gives
+ * SRAM-only DS is an RTL9602C fact, not a family one. The G24W gives
  * the downstream PBO the same 8192-page pool as the upstream one; with 31 SRAM
  * pages DS OMCI reached the GEM layer, found no descriptor page and was dropped
  * before the trap. The geometry is therefore a per-chip table entry
@@ -518,9 +516,9 @@
 #define PI_RX_CFG_US		0x04044		/* [5] accept-CRC-error          */
 #define PI_RX_CFG_DS		0x0c044
 #define PI_PROBE_SELECT_US	0x05400		/* [1] debug func select         */
-#define PI_PROBE_SELECT_DS	0x0d400		/* stock O5 = 0x40 (DS-NIC drain) */
-#define PI_DS_NIC_CFG_D404	0x0d404		/* stock O5 = 0x11100348          */
-#define PI_CONFIG_CLK_DS	0x0d42c		/* stock O5 = 0x40               */
+#define PI_PROBE_SELECT_DS	0x0d400		/* operating value 0x40 (DS-NIC drain) */
+#define PI_DS_NIC_CFG_D404	0x0d404		/* operating value 0x11100348    */
+#define PI_CONFIG_CLK_DS	0x0d42c		/* operating value 0x40          */
 
 #define GPON_GTC_DS_MISC_CNTR_LOM 0x1198	/* [31:16]=PLEND_FAIL [15:0]=SUPERFRAME_LOS(LOM); clear-on-read */
 
@@ -532,24 +530,23 @@
 
 /*
  * SWCORE registers written by rtl9602c_datapath_tables_init() and
- * rtl9602c_ponmac_modeset_gpon(), named after the RTL9602C chipdef.
- * SCH_WFQ_TKN_CTRL and LINE_RATE_2500M exist in that chipdef only, so they are
+ * rtl9602c_ponmac_modeset_gpon(), named after the RTL9602C register map.
+ * SCH_WFQ_TKN_CTRL and LINE_RATE_2500M exist on that die only, so they are
  * RTL9602C facts.
  */
 #define SW_SCH_WFQ_TKN_CTRL	0x2d89c		/* SCH_WFQ_TKN_CTRL (RTL9602C only) */
 #define SW_LINE_RATE_2500M	0x2d8b8		/* LINE_RATE_2500M  (RTL9602C only) */
 /*
  * P_MISC is the per-port MAC misc register: one word per switch port, at the
- * chip's per-port register interval. Base 0x20004 is P_MISC in all three
- * chipdefs. The interval is per chip (rtl9602c_macPpInfo 0x400, 0x100 on the
+ * chip's per-port register interval. Base 0x20004 is P_MISC on all three
+ * dies. The interval is per chip (rtl9602c_macPpInfo 0x400, 0x100 on the
  * 9603CVD and 9607C), so P_MISC[2] (PON) = 0x20804 and P_MISC[3] (CPU) =
  * 0x20c04 on the RTL9602C, and a literal 0x20804 would be P_MISC[8] on the
  * other two.
  */
 #define SW_P_MISC		0x20004		/* P_MISC[port 0] -- the BASE is family:
-						 * the chipdefs of the RTL9602C, the
-						 * RTL9603CVD and the RTL9607C all name
-						 * 0x20004 P_MISC (checked by address). */
+						 * the RTL9602C, RTL9603CVD and RTL9607C
+						 * all name 0x20004 P_MISC. */
 /*
  * The stride is not family-wide, hence the suffix: on the 9603CVD, base + 2 *
  * 0x400 is P_MISC[8].
@@ -603,7 +600,7 @@ static_assert(SW_P_MISC_PORT_9602C(2) == 0x20804u &&
 						 * in bits */
 #define   DS_TRAFFIC_CFG_STRIDE	4u
 #define   DS_TRAFFIC_IS_OMCI	BIT(2)
-#define   DS_TRAFFIC_AES	BIT(4)		/* decrypt (stock's dsGemPort aes_en) */
+#define   DS_TRAFFIC_AES	BIT(4)		/* decrypt */
 #define GPON_GEM_US_PORT_MAP	0x6400		/* array: base 0x6400, stride 4 (one 32-bit
 						 * word/entry), idx 0..127, [11:0] gemPortId.
 						 * Flow 64 (OMCC) = 0x6400 + 64*4 = 0x6500. */
@@ -616,24 +613,23 @@ static_assert(SW_P_MISC_PORT_9602C(2) == 0x20804u &&
 #define   GEM_US_PORT_MAP_IDX_MAX 127u
 
 /*
- * The two PTI registers beside the OMCI one. Both vendor chipdefs name them
+ * The two PTI registers beside the OMCI one. Both dies name them
  * GPON_GTC_DS_TDM_PTI and GPON_GTC_DS_ETH_PTI, each with four fields like
- * GPON_GTC_DS_OMCI_PTI. The driver writes stock's 0x11 into all three.
+ * GPON_GTC_DS_OMCI_PTI. The driver writes 0x11 into all three.
  */
-#define GPON_GTC_DS_TDM_PTI	0x1200		/* DS PTI config, TDM flows; stock O5 = 0x11 */
-#define GPON_GTC_DS_ETH_PTI	0x1208		/* DS PTI config, Ethernet flows; stock O5 = 0x11 */
+#define GPON_GTC_DS_TDM_PTI	0x1200		/* DS PTI config, TDM flows; operating value 0x11 */
+#define GPON_GTC_DS_ETH_PTI	0x1208		/* DS PTI config, Ethernet flows; operating value 0x11 */
 #define GPON_GTC_DS_OMCI_PTI	0x1204		/* [6:4] PTI_MASK [2:0] END_PTI */
 #define   DS_OMCI_PTI_VAL	((1u << 4) | 1u)	/* mask=1 ptn=1 -> 0x11 */
 #define GPON_GEM_DS_MC_CFG	0x4080		/* [6] BROADCAST_PASS [4] NON_MULTICAST_PASS [3] FCS_CHK_EN */
-#define   GEM_DS_MC_CFG_VAL	0x59u		/* stock O5 operating value, read live from an online stock ONU: BROADCAST_PASS(6)|NON_MULTICAST_PASS(4)|FCS_CHK_EN(3)|bit0. 0x18 (no broadcast/bit0) is wrong. */
+#define   GEM_DS_MC_CFG_VAL	0x59u		/* operating value: BROADCAST_PASS(6)|NON_MULTICAST_PASS(4)|FCS_CHK_EN(3)|bit0. 0x18 (no broadcast/bit0) is wrong. */
 
 /*
  * The RTL9602C's GTC offsets as data: the populated struct gpon_chip
  * (flowcore/regtable.h). Offsets are within the GTC block, as gpon_rd/gpon_wr
  * address it.
  *
- * Values are literals so external tooling can check each one against the vendor
- * chipdef. Each is also the value of the named #define above or beside it.
+ * Values are literals so external tooling can check each one against the register map. Each is also the value of the named #define above or beside it.
  *
  * Every offset is spelled REG_AT(...). C zero-fills any member a designated
  * initialiser omits, and offset 0 is a real register on these parts, so without
@@ -645,40 +641,40 @@ static_assert(SW_P_MISC_PORT_9602C(2) == 0x20804u &&
 static const struct gpon_chip luna_gpon_chip = {
 	.name = "RTL9602C",
 	.gtc = {
-		.ds_omci_pti		= REG_AT(0x1204),	/* = GPON_GTC_DS_OMCI_PTI; chipdef 0x701204 */
-		.gem_us_port_map	= REG_AT(0x6400),	/* = GPON_GEM_US_PORT_MAP; chipdef 0x706400 */
-		.gem_us_port_stride	= 4,		/* = GEM_US_PORT_MAP_STRIDE (luna_gpon.c); chipdef array-offset 32 bits */
-		.gem_ds_mc_cfg		= REG_AT(0x4080),	/* = GPON_GEM_DS_MC_CFG; chipdef 0x704080 */
-		.ds_traffic_cfg		= REG_AT(0x1400),	/* = GPON_GTC_DS_TRAFFIC_CFG; chipdef 0x701400 */
-		.ds_traffic_stride	= 4,		/* = DS_TRAFFIC_CFG_STRIDE; chipdef array-offset 32 bits */
+		.ds_omci_pti		= REG_AT(0x1204),	/* = GPON_GTC_DS_OMCI_PTI */
+		.gem_us_port_map	= REG_AT(0x6400),	/* = GPON_GEM_US_PORT_MAP */
+		.gem_us_port_stride	= 4,		/* = GEM_US_PORT_MAP_STRIDE (luna_gpon.c); array-offset 32 bits */
+		.gem_ds_mc_cfg		= REG_AT(0x4080),	/* = GPON_GEM_DS_MC_CFG */
+		.ds_traffic_cfg		= REG_AT(0x1400),	/* = GPON_GTC_DS_TRAFFIC_CFG */
+		.ds_traffic_stride	= 4,		/* = DS_TRAFFIC_CFG_STRIDE; array-offset 32 bits */
 		/*
 		 * The two indirect CAMs (gpon_gtc_cam_write). Addresses and bit
-		 * layout are identical in both vendor chipdefs. The idx masks
-		 * are each CAM's OP_IDX field width from those chipdefs
+		 * layout are identical on both dies. The idx masks
+		 * are each CAM's OP_IDX field width
 		 * (PORTID_OP_IDX len 7, ALLOCID_OP_IDX len 5): per-CAM facts,
 		 * not tuning.
 		 */
-		.ds_port_ind		= REG_AT(0x1100),	/* = GPON_GTC_DS_PORT_IND; chipdef 0x701100 */
-		.ds_port_wr		= REG_AT(0x1104),	/* = GPON_GTC_DS_PORT_WR; chipdef 0x701104 */
-		.ds_port_rd		= REG_AT(0x110c),	/* = GPON_GTC_DS_PORT_RD; chipdef 0x70110C */
+		.ds_port_ind		= REG_AT(0x1100),	/* = GPON_GTC_DS_PORT_IND */
+		.ds_port_wr		= REG_AT(0x1104),	/* = GPON_GTC_DS_PORT_WR */
+		.ds_port_rd		= REG_AT(0x110c),	/* = GPON_GTC_DS_PORT_RD */
 		.ds_port_idx_mask	= 0x7f,		/* 128 flows -- OP_IDX[6:0]; == GEM_US_PORT_MAP_IDX_MAX */
-		.ds_alloc_ind		= REG_AT(0x10c0),	/* = GPON_GTC_DS_ALLOC_IND; chipdef 0x7010C0 */
-		.ds_alloc_wr		= REG_AT(0x10c4),	/* = GPON_GTC_DS_ALLOC_WR; chipdef 0x7010C4 */
-		.ds_alloc_rd		= REG_AT(0x10cc),	/* = GPON_GTC_DS_ALLOC_RD; chipdef 0x7010CC */
+		.ds_alloc_ind		= REG_AT(0x10c0),	/* = GPON_GTC_DS_ALLOC_IND */
+		.ds_alloc_wr		= REG_AT(0x10c4),	/* = GPON_GTC_DS_ALLOC_WR */
+		.ds_alloc_rd		= REG_AT(0x10cc),	/* = GPON_GTC_DS_ALLOC_RD */
 		.ds_alloc_idx_mask	= 0x1f,		/* 32 T-CONTs -- OP_IDX[4:0] */
 		/*
 		 * The three flow-indexed indirect counter muxes
 		 * (gpon_gtc_cntr_read). Addresses and bit layout are identical
-		 * in both vendor chipdefs. The MISC mux is deliberately absent:
+		 * on both dies. The MISC mux is deliberately absent:
 		 * it has no ack field, and its idx width is the one counter
 		 * fact that differs per chip.
 		 */
-		.gem_ds_rx_cntr_ind	= REG_AT(0x4040),	/* = GPON_GEM_DS_RX_CNTR_IND; chipdef 0x704040 */
-		.gem_ds_rx_cntr_stat	= REG_AT(0x4044),	/* = GPON_GEM_DS_RX_CNTR_STAT; chipdef 0x704044 */
-		.gem_ds_fwd_cntr_ind	= REG_AT(0x404c),	/* = GPON_GEM_DS_FWD_CNTR_IND; chipdef 0x70404C */
-		.gem_ds_fwd_cntr_stat	= REG_AT(0x4050),	/* = GPON_GEM_DS_FWD_CNTR_STAT; chipdef 0x704050 */
-		.ds_port_cntr_ind	= REG_AT(0x1140),	/* = GPON_GTC_DS_PORT_CNTR_IND; chipdef 0x701140 */
-		.ds_port_cntr_stat	= REG_AT(0x1144),	/* = GPON_GTC_DS_PORT_CNTR_STAT; chipdef 0x701144 */
+		.gem_ds_rx_cntr_ind	= REG_AT(0x4040),	/* = GPON_GEM_DS_RX_CNTR_IND */
+		.gem_ds_rx_cntr_stat	= REG_AT(0x4044),	/* = GPON_GEM_DS_RX_CNTR_STAT */
+		.gem_ds_fwd_cntr_ind	= REG_AT(0x404c),	/* = GPON_GEM_DS_FWD_CNTR_IND */
+		.gem_ds_fwd_cntr_stat	= REG_AT(0x4050),	/* = GPON_GEM_DS_FWD_CNTR_STAT */
+		.ds_port_cntr_ind	= REG_AT(0x1140),	/* = GPON_GTC_DS_PORT_CNTR_IND */
+		.ds_port_cntr_stat	= REG_AT(0x1144),	/* = GPON_GTC_DS_PORT_CNTR_STAT */
 		.cntr_flow_idx_mask	= 0x7f,		/* IDX[6:0] on all three -- the 128-flow space */
 	},
 };
@@ -688,7 +684,7 @@ static const struct gpon_chip luna_gpon_chip = {
 /*
  * Each of these names a different register on the RTL9603CVD, so they must go
  * through PI_X(): a literal bypasses the per-chip translation. Names and 9602C
- * addresses are the vendor chipdef's own.
+ * addresses are the register map's own.
  */
 #define PI_DRN_CMD		0x020e4u	/* SW_PBO_DSCCTRL on the 9603CVD   */
 #define PI_PON_OLT_BW_MTR_FULL	0x0218cu	/* PON_SIDVALID on the 9603CVD     */
@@ -758,7 +754,7 @@ static const struct gpon_chip luna_gpon_chip = {
 
 /*
  * The three flow-indexed indirect counter muxes and the MISC mux. Names and
- * addresses are the vendor chipdef's own, identical on the RTL9602C and
+ * addresses are the register map's own, identical on the RTL9602C and
  * RTL9603CVD (GPON_GEM_DS_RX_CNTR_IND 0x704040 / _STAT 0x704044,
  * GPON_GEM_DS_FWD_CNTR_IND 0x70404C / _STAT 0x704050, GPON_GEM_DS_MISC_IND
  * 0x704064 / GPON_GEM_DS_MISC_CNTR_STAT 0x704068, GPON_GTC_DS_PORT_CNTR_IND
@@ -769,8 +765,8 @@ static const struct gpon_chip luna_gpon_chip = {
 #define GPON_GEM_DS_FWD_CNTR_IND	0x404c	/* IDX[6:0]=flow, R_ACK[15] */
 #define GPON_GEM_DS_FWD_CNTR_STAT	0x4050	/* [31:0] ETH_PKT_FWD */
 /*
- * MISC has no R_ACK: bit 15 is reserved on both chipdefs, the vendor DAL reads
- * it with no poll, and stock's resting value shows it clear (0x04064=0x6) while
+ * MISC has no R_ACK: bit 15 is reserved on both dies, it is read
+ * with no poll, and its resting value shows it clear (0x04064=0x6) while
  * the three counters above latch theirs set. Its IDX is also the one counter
  * field whose width differs between the chips: [3:0] on the RTL9602C, [2:0] on
  * the RTL9603CVD (both cover the 7 declared types).
@@ -800,7 +796,7 @@ static const struct gpon_chip luna_gpon_chip = {
  * the same register until the block clears it.  Only the bit differs
  * (SMI_CMD_EN is bit0, not the BIT(31) the GTC and NI blocks use), and
  * gpon_ind_poll() takes the busy bit as a parameter for exactly that reason.
- * The bound and the pace are the ones both vendor copies had. */
+ * The bound and the pace are 1000 tries at the luna_smi_pause() interval. */
 #define LUNA_SMI_TRIES		1000u
 
 static inline u32 luna_sw_hwio_rd(void *ctx, u32 off)
@@ -859,8 +855,8 @@ static inline void luna_smi_write(void __iomem *sw, u8 phy, u8 reg, u16 val)
 	iowrite32(val, sw + SMI_CTRL_3);
 	iowrite32((0x1FFFu << 11) | ((u32)reg << 6) | BIT(4) | SMI_CMD_EN,
 		  sw + SMI_CTRL_0);
-	/* the WRITE's completion is polled and the result deliberately unused,
-	 * exactly as both vendor copies had it: there is nothing to hand back,
+	/* the WRITE's completion is polled and the result deliberately unused:
+	 * there is nothing to hand back,
 	 * and the next transaction re-arms the bus regardless. */
 	gpon_ind_poll(&io, reg_make(SMI_CTRL_0), SMI_CMD_EN, LUNA_SMI_TRIES,
 		      luna_smi_pause);

@@ -4,7 +4,7 @@
  * each lit by software or by the traffic of an NI port, and two hardware
  * blink rates.
  *
- * Based on the leds-taurus driver of the Realtek SDK, as published in
+ * Based on the leds-taurus driver as published in
  * crysister/rtl9617c-immortalwrt.
  *
  * Copyright (C) 2026 Ifran Ali <khanu.i.i.k.2000@gmail.com>

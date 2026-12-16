@@ -1,5 +1,8 @@
+From bd2b5cc74822c49b98ce1264166d32dc64c06b25 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
-Subject: [PATCH] clk: add the Realtek RTL9607DQ GLB clock and reset driver to the build
+Date: Wed, 16 Dec 2026 19:45:22 +0530
+Subject: [PATCH] clk: add the Realtek RTL9607DQ GLB clock and reset driver to
+ the build
 
 Add the Kconfig entry and Makefile line for the driver of the GLB block of
 the Realtek RTL9607DQ (Cortina Access) SoC: the CPU clock and the block
@@ -7,6 +10,12 @@ reset lines.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
+ drivers/clk/Kconfig  | 12 ++++++++++++
+ drivers/clk/Makefile |  1 +
+ 2 files changed, 13 insertions(+)
+
+diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
+index 3a16110..fbfb8f9 100644
 --- a/drivers/clk/Kconfig
 +++ b/drivers/clk/Kconfig
 @@ -511,6 +511,18 @@ config COMMON_CLK_RPMI
@@ -28,6 +37,8 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  source "drivers/clk/actions/Kconfig"
  source "drivers/clk/analogbits/Kconfig"
  source "drivers/clk/baikal-t1/Kconfig"
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+index 61ec084..2cb2075 100644
 --- a/drivers/clk/Makefile
 +++ b/drivers/clk/Makefile
 @@ -87,6 +87,7 @@ obj-$(CONFIG_CLK_QORIQ)			+= clk-qoriq.o
@@ -38,3 +49,6 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  obj-$(CONFIG_COMMON_CLK_HI655X)		+= clk-hi655x.o
  obj-$(CONFIG_COMMON_CLK_S2MPS11)	+= clk-s2mps11.o
  obj-$(CONFIG_COMMON_CLK_SCMI)           += clk-scmi.o
+-- 
+2.43.0
+

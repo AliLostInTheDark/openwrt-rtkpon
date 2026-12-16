@@ -70,7 +70,7 @@
  * EXT_ACCESS: all three count fields are programmed as COUNT-1 and simply
  * wrap into their mask when the phase is absent (a 0-dummy op programs the
  * dummy field as 0x3f, a no-address op programs the address field as 7).
- * That wrap is the vendor-programmed, silicon-proven encoding for "phase
+ * That wrap is the silicon-proven encoding for "phase
  * absent" on this hardware — do not "fix" it to 0.
  */
 #define CA_QSPI_EXT_OPCODE(op)	((op) & GENMASK(7, 0))
@@ -187,7 +187,7 @@ static int ca_qspi_exec_extended(struct ca_qspi *qspi,
 	writel(CA_QSPI_ACC_CODE(CA_QSPI_AC_EXTENDED),
 	       qspi->base + CA_QSPI_ACCESS);
 
-	/* like the vendor driver, only ops with more than 6 data bytes
+	/* only ops with more than 6 data bytes
 	 * reprogram the multi-IO widths; shorter ones run single-bit
 	 */
 	if (op->data.nbytes > 6) {
@@ -273,7 +273,7 @@ static int ca_qspi_exec_simple(struct ca_qspi *qspi,
 	/* dataless ops kick as "write" (no data to clock in) */
 	ret = ca_qspi_kick(qspi, op->data.dir != SPI_MEM_DATA_IN);
 
-	/* the vendor driver waits after a command with an address */
+	/* wait after a command with an address */
 	if (op->addr.nbytes)
 		udelay(10);
 	return ret;
