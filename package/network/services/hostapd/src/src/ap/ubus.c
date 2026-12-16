@@ -1506,6 +1506,11 @@ hostapd_switch_chan(struct ubus_context *ctx, struct ubus_object *obj,
 	if (!css.freq_params.channel)
 		return UBUS_STATUS_NOT_SUPPORTED;
 
+	if (css.freq_params.center_freq1)
+		ieee80211_freq_to_chan(css.freq_params.center_freq1, &seg0);
+	if (css.freq_params.center_freq2)
+		ieee80211_freq_to_chan(css.freq_params.center_freq2, &seg1);
+
 	switch (css.freq_params.bandwidth) {
 	case 320:
 		chwidth = CONF_OPER_CHWIDTH_320MHZ;
