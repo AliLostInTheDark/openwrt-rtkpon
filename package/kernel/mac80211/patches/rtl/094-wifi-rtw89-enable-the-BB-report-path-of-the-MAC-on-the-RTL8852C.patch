@@ -1,0 +1,36 @@
+From 792094beb7f1dba7c5dc062d272354bf6ca5270b Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Wed, 16 Dec 2026 19:43:54 +0530
+Subject: [PATCH] wifi: rtw89: enable the BB report path of the MAC on the
+ RTL8852C
+
+rtw89 turns on the clock of the BB report block but never the block
+itself. The RTL8852C needs B_AX_BBRPT_EN set in R_AX_DMAC_FUNC_EN, and the
+firmware does not set it, so the baseband reports
+(radar pulses, channel info) can reach the host there. Without it the
+MAC never forwards them, and the radar report counters stay at zero.
+
+Set the bit together with the other DMAC functions on the RTL8852C.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index e01b42b..8189587 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -1661,7 +1661,8 @@ static int dmac_func_en_ax(struct rtw89_dev *rtwdev)
+ 			 B_AX_DMAC_TBL_EN | B_AX_PKT_BUF_EN |
+ 			 B_AX_STA_SCH_EN | B_AX_TXPKT_CTRL_EN |
+ 			 B_AX_WD_RLS_EN | B_AX_MPDU_PROC_EN |
+-			 B_AX_DMAC_CRPRT | B_AX_H_AXIDMA_EN);
++			 B_AX_DMAC_CRPRT | B_AX_H_AXIDMA_EN |
++			 B_AX_BBRPT_EN);
+ 	else
+ 		val32 = (B_AX_MAC_FUNC_EN | B_AX_DMAC_FUNC_EN |
+ 			 B_AX_MAC_SEC_EN | B_AX_DISPATCHER_EN |
+-- 
+2.43.0
+

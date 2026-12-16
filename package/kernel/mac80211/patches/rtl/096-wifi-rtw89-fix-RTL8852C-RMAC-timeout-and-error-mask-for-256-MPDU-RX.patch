@@ -1,0 +1,136 @@
+From 0f4bc1cbf61dff77ba80db208759543d24fe9b19 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Tue, 15 Dec 2026 05:26:18 +0530
+Subject: [PATCH] wifi: rtw89: fix RTL8852C RMAC timeout and error mask for
+ 256-MPDU RX
+
+Receiving large 256-MPDU A-MPDUs on RTL8852C triggers repeated L0
+CMAC0 error 0x40 (B_AX_WMAC_RX_ERR_IND) recoveries in AP firmware.
+
+Three RMAC settings differ from the RTL8852C/RTL8192XB SER configuration
+and cause this:
+* B_AX_RMAC_IMR_SET_V1 enables all 10 bits (0x3ff) in R_AX_RX_ERR_IMR
+  (0xCEF8), whereas the RTL8852C/RTL8192XB SER configuration masks
+  RX_ERR_CCA_TO, RX_ERR_DATA_TO, RX_ERR_DMA_TO, and
+  CSI_DATAON_ASSERT_TO (0x3d8).
+* rmac_init_ax() leaves R_AX_RX_TIME_MON (0xCEEC) INTF_TIMEOUT_THR
+  unconfigured instead of 0x30, sets R_AX_RCR (0xCE00) CH_EN to 0x1
+  instead of 0xff, and programs R_AX_DLK_PROTECT_CTL (0xCE02) with
+  CCA timeout 32 without B_AX_RX_DLK_RST_EN instead of CCA timeout 128
+  with deadlock auto-reset enabled.
+* CMAC RX error dumping omits R_AX_RMAC_ERR_ISR and R_AX_RX_ERR_IMR on
+  RTL8852C/RTL8192XB.
+
+Align RMAC initialization, error mask, and SER dump registers with that
+configuration for RTL8852C/RTL8192XB.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/mac.c | 24 ++++++++++++++++++++----
+ drivers/net/wireless/realtek/rtw89/reg.h | 11 ++++++-----
+ 2 files changed, 26 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac.c b/drivers/net/wireless/realtek/rtw89/mac.c
+index 8189587..39800ff 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac.c
++++ b/drivers/net/wireless/realtek/rtw89/mac.c
+@@ -715,6 +715,10 @@ static void rtw89_mac_dump_cmac_err_status_ax(struct rtw89_dev *rtwdev,
+ 				   rtw89_read32(rtwdev, R_AX_PHYINFO_ERR_ISR + offset));
+ 			rtw89_info(rtwdev, "R_AX_PHYINFO_ERR_IMR [%d]=0x%08x\n", band,
+ 				   rtw89_read32(rtwdev, R_AX_PHYINFO_ERR_IMR + offset));
++			rtw89_info(rtwdev, "R_AX_RMAC_ERR_ISR [%d]=0x%08x\n", band,
++				   rtw89_read32(rtwdev, R_AX_RMAC_ERR_ISR + offset));
++			rtw89_info(rtwdev, "R_AX_RX_ERR_IMR [%d]=0x%08x\n", band,
++				   rtw89_read32(rtwdev, R_AX_RX_ERR_IMR + offset));
+ 		} else {
+ 			rtw89_info(rtwdev, "R_AX_PHYINFO_ERR_IMR [%d]=0x%08x\n", band,
+ 				   rtw89_read32(rtwdev, R_AX_PHYINFO_ERR_IMR + offset));
+@@ -2954,14 +2958,16 @@ static void rst_bacam(struct rtw89_dev *rtwdev)
+ static int rmac_init_ax(struct rtw89_dev *rtwdev, u8 mac_idx)
+ {
+ #define TRXCFG_RMAC_CCA_TO	32
++#define TRXCFG_RMAC_CCA_TO_V1	128
+ #define TRXCFG_RMAC_DATA_TO	15
++#define TRXCFG_RMAC_INTF_TO_THR	0x30
+ #define RX_MAX_LEN_UNIT 512
+ #define PLD_RLS_MAX_PG 127
+ #define RX_SPEC_MAX_LEN (11454 + RX_MAX_LEN_UNIT)
+ 	enum rtw89_core_chip_id chip_id = rtwdev->chip->chip_id;
+ 	int ret;
+ 	u32 reg, rx_max_len, rx_qta;
+-	u16 val;
++	u16 val, cca_to;
+ 
+ 	ret = rtw89_mac_check_mac_en(rtwdev, mac_idx, RTW89_CMAC_SEL);
+ 	if (ret)
+@@ -2976,17 +2982,27 @@ static int rmac_init_ax(struct rtw89_dev *rtwdev, u8 mac_idx)
+ 	rtw89_write8_set(rtwdev, reg, B_AX_SSN_SEL);
+ 
+ 	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_DLK_PROTECT_CTL, mac_idx);
++	cca_to = rtw89_is_rtl8852cx(rtwdev) ? TRXCFG_RMAC_CCA_TO_V1 :
++					      TRXCFG_RMAC_CCA_TO;
+ 	val = rtw89_read16(rtwdev, reg);
+ 	val = u16_replace_bits(val, TRXCFG_RMAC_DATA_TO,
+ 			       B_AX_RX_DLK_DATA_TIME_MASK);
+-	val = u16_replace_bits(val, TRXCFG_RMAC_CCA_TO,
++	val = u16_replace_bits(val, cca_to,
+ 			       B_AX_RX_DLK_CCA_TIME_MASK);
+-	if (chip_id == RTL8852BT)
++	if (chip_id == RTL8852BT || rtw89_is_rtl8852cx(rtwdev))
+ 		val |= B_AX_RX_DLK_RST_EN;
+ 	rtw89_write16(rtwdev, reg, val);
+ 
+ 	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_RCR, mac_idx);
+-	rtw89_write8_mask(rtwdev, reg, B_AX_CH_EN_MASK, 0x1);
++	if (rtw89_is_rtl8852cx(rtwdev)) {
++		rtw89_write8_mask(rtwdev, reg, B_AX_CH_EN_V1_MASK, 0xff);
++
++		reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_RX_TIME_MON, mac_idx);
++		rtw89_write32_mask(rtwdev, reg, B_AX_INTF_TIMEOUT_THR_MASK,
++				   TRXCFG_RMAC_INTF_TO_THR);
++	} else {
++		rtw89_write8_mask(rtwdev, reg, B_AX_CH_EN_MASK, 0x1);
++	}
+ 
+ 	reg = rtw89_mac_reg_by_idx(rtwdev, R_AX_RX_FLTR_OPT, mac_idx);
+ 	if (mac_idx == RTW89_MAC_0)
+diff --git a/drivers/net/wireless/realtek/rtw89/reg.h b/drivers/net/wireless/realtek/rtw89/reg.h
+index 21d00e3..39dddaf 100644
+--- a/drivers/net/wireless/realtek/rtw89/reg.h
++++ b/drivers/net/wireless/realtek/rtw89/reg.h
+@@ -3354,6 +3354,7 @@
+ #define B_AX_STOP_RX_IN BIT(11)
+ #define B_AX_DRV_INFO_SIZE_MASK GENMASK(10, 8)
+ #define B_AX_CH_EN_MASK GENMASK(3, 0)
++#define B_AX_CH_EN_V1_MASK GENMASK(7, 0)
+ 
+ #define R_AX_DLK_PROTECT_CTL 0xCE02
+ #define R_AX_DLK_PROTECT_CTL_C1 0xEE02
+@@ -3484,6 +3485,10 @@
+ #define R_AX_BCN_PSR_RPT_P0_C1 0xEE84
+ #define B_AX_BCAID_P0_MASK GENMASK(10, 0)
+ 
++#define R_AX_RX_TIME_MON 0xCEEC
++#define R_AX_RX_TIME_MON_C1 0xEEEC
++#define B_AX_INTF_TIMEOUT_THR_MASK GENMASK(21, 16)
++
+ #define R_AX_RX_STATE_MONITOR 0xCEF0
+ #define R_AX_RX_STATE_MONITOR_C1 0xEEF0
+ #define B_AX_RX_STATE_MONITOR_MASK GENMASK(31, 0)
+@@ -3546,12 +3551,8 @@
+ 			      B_AX_RX_ERR_CSI_ACT_TO_MSK | \
+ 			      B_AX_RX_ERR_STS_ACT_TO_MSK | \
+ 			      B_AX_RX_ERR_TRIG_ACT_TO_MSK)
+-#define B_AX_RMAC_IMR_SET_V1 (B_AX_RX_ERR_CCA_TO_MSK | \
+-			      B_AX_RX_ERR_DATA_TO_MSK | \
+-			      B_AX_RX_ERR_DMA_TO_MSK | \
+-			      B_AX_CCA_ASSERT_TO_MSK | \
++#define B_AX_RMAC_IMR_SET_V1 (B_AX_CCA_ASSERT_TO_MSK | \
+ 			      B_AX_DATAON_ASSERT_TO_MSK | \
+-			      B_AX_CSI_DATAON_ASSERT_TO_MSK | \
+ 			      B_AX_RX_ERR_ACT_TO_MSK | \
+ 			      B_AX_RX_ERR_CSI_ACT_TO_MSK | \
+ 			      B_AX_RX_ERR_STS_ACT_TO_MSK | \
+-- 
+2.43.0
+

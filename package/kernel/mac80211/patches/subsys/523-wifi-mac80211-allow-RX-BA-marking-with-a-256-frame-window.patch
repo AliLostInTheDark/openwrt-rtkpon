@@ -1,0 +1,93 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] wifi: mac80211: allow RX BA marking with a 256 frame window
+
+ieee80211_mark_rx_ba_filtered_frames() keeps the filtered frames of the
+RX reorder buffer in a u64, so it warns and corrupts the bitmap when the
+driver offers an HE window of more than 64 frames.
+
+Keep the mask as a bitmap of IEEE80211_MAX_AMPDU_BUF_HE bits. The marker
+still takes a 64 bit mask from the driver, so frames past the first 64
+of a larger window are never marked.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/net/mac80211/rx.c
++++ b/net/mac80211/rx.c
+@@ -1198,8 +1198,7 @@
+ 	struct sk_buff *tail = skb_peek_tail(frames);
+ 	struct ieee80211_rx_status *status;
+ 
+-	if (tid_agg_rx->reorder_buf_filtered &&
+-	    tid_agg_rx->reorder_buf_filtered & BIT_ULL(index))
++	if (test_bit(index, tid_agg_rx->reorder_buf_filtered))
+ 		return true;
+ 
+ 	if (!tail)
+@@ -1240,8 +1239,7 @@
+ 	}
+ 
+ no_frame:
+-	if (tid_agg_rx->reorder_buf_filtered)
+-		tid_agg_rx->reorder_buf_filtered &= ~BIT_ULL(index);
++	__clear_bit(index, tid_agg_rx->reorder_buf_filtered);
+ 	tid_agg_rx->head_seq_num = ieee80211_sn_inc(tid_agg_rx->head_seq_num);
+ }
+ 
+@@ -4558,10 +4556,6 @@
+ 	sta = container_of(pubsta, struct sta_info, sta);
+ 
+ 	local = sta->sdata->local;
+-	WARN_ONCE(local->hw.max_rx_aggregation_subframes > 64,
+-		  "RX BA marker can't support max_rx_aggregation_subframes %u > 64\n",
+-		  local->hw.max_rx_aggregation_subframes);
+-
+ 	if (!ieee80211_rx_data_set_sta(&rx, sta, -1))
+ 		return;
+ 
+@@ -4591,19 +4585,19 @@
+ 	 * it can be tid_agg_rx->buf_size behind and still be valid */
+ 	diff = (tid_agg_rx->head_seq_num - ssn) & IEEE80211_SN_MASK;
+ 	if (diff >= tid_agg_rx->buf_size) {
+-		tid_agg_rx->reorder_buf_filtered = 0;
++		bitmap_zero(tid_agg_rx->reorder_buf_filtered,
++			    IEEE80211_MAX_AMPDU_BUF_HE);
+ 		goto release;
+ 	}
+-	filtered = filtered >> diff;
++	filtered = diff < 64 ? filtered >> diff : 0;
+ 	ssn += diff;
+ 
+ 	/* update bitmap */
+ 	for (i = 0; i < tid_agg_rx->buf_size; i++) {
+ 		int index = (ssn + i) % tid_agg_rx->buf_size;
+ 
+-		tid_agg_rx->reorder_buf_filtered &= ~BIT_ULL(index);
+-		if (filtered & BIT_ULL(i))
+-			tid_agg_rx->reorder_buf_filtered |= BIT_ULL(index);
++		__assign_bit(index, tid_agg_rx->reorder_buf_filtered,
++			     i < 64 && (filtered & BIT_ULL(i)));
+ 	}
+ 
+ 	/* now process also frames that the filter marking released */
+--- a/net/mac80211/agg-rx.c
++++ b/net/mac80211/agg-rx.c
+@@ -443,7 +443,7 @@
+ 	tid_agg_rx->stored_mpdu_num = 0;
+ 	tid_agg_rx->auto_seq = auto_seq;
+ 	tid_agg_rx->started = false;
+-	tid_agg_rx->reorder_buf_filtered = 0;
++	bitmap_zero(tid_agg_rx->reorder_buf_filtered, IEEE80211_MAX_AMPDU_BUF_HE);
+ 	tid_agg_rx->tid = tid;
+ 	tid_agg_rx->sta = sta;
+ 	status = WLAN_STATUS_SUCCESS;
+--- a/net/mac80211/sta_info.h
++++ b/net/mac80211/sta_info.h
+@@ -244,7 +244,7 @@
+ struct tid_ampdu_rx {
+ 	struct rcu_head rcu_head;
+ 	spinlock_t reorder_lock;
+-	u64 reorder_buf_filtered;
++	DECLARE_BITMAP(reorder_buf_filtered, IEEE80211_MAX_AMPDU_BUF_HE);
+ 	struct sta_info *sta;
+ 	struct timer_list session_timer;
+ 	struct timer_list reorder_timer;
