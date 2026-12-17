@@ -13,7 +13,7 @@
 #include "wfo.h"
 
 /* A-MSDU policy word in WFO_TX_PEER_AMSDU */
-#define WFO_AMSDU_LIMIT			GENMASK(31, 26)
+#define WFO_AMSDU_LIMIT			GENMASK(29, 26)
 
 #define WFO_EDCA(txop, cwmax, cwmin, aifs) \
 	((txop) << 16 | (cwmax) << 12 | (cwmin) << 8 | (aifs))
@@ -74,6 +74,9 @@ static u32 wfo_amsdu_policy(const struct wfo_traffic_peer *p,
 		 FIELD_PREP(WFO_AMSDU_LIMIT, limit);
 	if (p->bandwidth == CORTINA_WFO_BW_160 && tx > 1300)
 		policy |= WFO_AMSDU_BATCH;
+	/* An uploader's TCP ACKs: queue them and send only the newest per flow */
+	if (p->mode == WFO_TRAFFIC_RX)
+		policy |= WFO_AMSDU_ACK_DEDUP;
 	/* Light 5 GHz downlink: flush partial A-MSDUs sooner */
 	if (p->band5g && rx > 16 && rx < 680 && tx < 16)
 		policy |= WFO_AMSDU_SHORT_TIMER;

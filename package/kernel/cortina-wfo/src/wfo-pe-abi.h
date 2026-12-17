@@ -464,6 +464,8 @@ WFO_MBOX_WORD(wfo_rx_mbox, skip_hole, 252);
 #define  WFO_AMSDU_BATCH		WFO_BIT(24)
 #define  WFO_AMSDU_SHORT_TIMER		WFO_BIT(25)
 #define  WFO_AMSDU_MAX_SHIFT		26
+#define  WFO_AMSDU_MAX_MASK		15
+#define  WFO_AMSDU_ACK_DEDUP		WFO_BIT(30)	/* keep the newest TCP ACK of a flow */
 #define  WFO_AMSDU_MAX_DEFAULT		9
 #define WFO_TX_PEER_BSSID		0x39400	/* 8 bytes per macid */
 #define WFO_TX_PEER_AIRTIME		0x39800	/* per macid: 16 x ns per byte, 0 = off */
