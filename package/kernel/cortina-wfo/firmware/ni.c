@@ -48,6 +48,10 @@ static u32 ni_burst;
 #define EPP_LINE		32
 #define EPP_ENTRY		8
 #define INGEST_MAX		(TX_BURST * 8)
+/* An uploader's ACK queue waits for this many frames or this long, then thins. */
+#define ACK_DEDUP_QUEUE		16
+#define ACK_DEDUP_US		1000
+#define ACK_DEDUP_SCAN		32
 #define RETIRE_ALL		128
 
 /* Queue entry header in the BID headroom: link, length, admission time. */
@@ -91,7 +95,7 @@ static inline const u32 *peer_tmpl(u8 *mem, u32 macid)
 
 static inline u32 amsdu_max(u32 policy)
 {
-	u32 n = policy >> WFO_AMSDU_MAX_SHIFT;
+	u32 n = policy >> WFO_AMSDU_MAX_SHIFT & WFO_AMSDU_MAX_MASK;
 
 	return n ? n : WFO_AMSDU_MAX_DEFAULT;
 }
@@ -100,6 +104,8 @@ static inline u32 amsdu_timeout(volatile struct wfo_tx_mbox *mb, u32 policy)
 {
 	u32 v = mb->amsdu_timeout_us;
 
+	if (policy & WFO_AMSDU_ACK_DEDUP)
+		return v > ACK_DEDUP_US ? v : ACK_DEDUP_US;
 	return v ? v : (policy & WFO_AMSDU_SHORT_TIMER ? 500 : 1000);
 }
 
@@ -111,6 +117,8 @@ static inline u32 amsdu_ready(volatile struct wfo_tx_mbox *mb, u32 policy, u32 n
 
 	if (!num)
 		return 1;
+	if (policy & WFO_AMSDU_ACK_DEDUP)
+		return n >= (min_pkt > 1 ? min_pkt : ACK_DEDUP_QUEUE);
 	if (min_pkt > 1 && n < min_pkt)
 		return 0;
 	return n >= amsdu_max(policy) ||
@@ -616,19 +624,88 @@ static inline void ps_done(volatile struct wfo_tx_mbox *mb, u8 *mem, u32 macid, 
 	raise_event(mb);
 }
 
-/* Gather queued MSDUs behind the first into one A-MSDU request. */
+struct ack_flow {
+	u32 key[3], ack;
+};
+
+/* A pure IPv4 TCP ACK without SACK blocks: its flow key and ACK number. */
+static u32 ack_flow(const u8 *e, u32 len, struct ack_flow *f)
+{
+	u32 total, thl;
+
+	if (len < 54 || e[12] != 0x08 || e[13] != 0x00 || e[14] != 0x45 ||
+	    e[23] != 6)
+		return 0;
+	total = e[16] << 8 | e[17];
+	thl = (e[46] >> 4) * 4;
+	if (thl < 20 || thl > 32 || total != 20 + thl || len != 14 + total ||
+	    e[47] != 0x10)
+		return 0;
+	f->key[0] = e[26] | e[27] << 8 | e[28] << 16 | (u32)e[29] << 24;
+	f->key[1] = e[30] | e[31] << 8 | e[32] << 16 | (u32)e[33] << 24;
+	f->key[2] = e[34] | e[35] << 8 | e[36] << 16 | (u32)e[37] << 24;
+	f->ack = (u32)e[42] << 24 | e[43] << 16 | e[44] << 8 | e[45];
+	return 1;
+}
+
+/* Index of the queued ACK of the same flow that the new one supersedes. */
+static int ack_supersedes(const struct ack_flow *acks, const u8 *known, u32 n,
+			  const struct ack_flow *f)
+{
+	u32 i;
+
+	for (i = 0; i < n; i++)
+		if (known[i] && acks[i].key[0] == f->key[0] &&
+		    acks[i].key[1] == f->key[1] && acks[i].key[2] == f->key[2])
+			return (int)(f->ack - acks[i].ack) > 0 ? (int)i : -2;
+	return -1;
+}
+
+/*
+ * Gather queued MSDUs behind the first into one A-MSDU request. For an
+ * uploader a queued TCP ACK that a later ACK of its flow supersedes is not
+ * sent: the later frame takes its subframe slot and both stay in the chain
+ * to be released together. Returns the frames taken off the queue.
+ */
 static u32 gather(u32 *req, u32 len, u32 policy, u32 caps, u32 *next,
 		  u32 *tail, u32 *bytes)
 {
-	u32 body = len + 8, total = len, big = len > BIG_MSDU, n = 1;
-	u32 max = amsdu_max(policy), at = *next;
+	u32 body = len + 8, total = len, big = len > BIG_MSDU, n = 1, taken = 1;
+	u32 max = amsdu_max(policy), at = *next, scanned = 0;
+	u32 dedup = policy & WFO_AMSDU_ACK_DEDUP;
+	struct ack_flow acks[WFO_AMSDU_MAX_DEFAULT], f;
+	u8 known[WFO_AMSDU_MAX_DEFAULT] = {};
 	u32 *qe, meta, l, pad;
+	int j;
 
-	while (at && n < max) {
+	if (dedup && max > WFO_AMSDU_MAX_DEFAULT)
+		max = WFO_AMSDU_MAX_DEFAULT;
+	if (dedup)
+		known[0] = ack_flow(kseg1(req[8]), len, &acks[0]);
+	while (at && (n < max || dedup) && scanned++ < ACK_DEDUP_SCAN) {
 		qe = kseg1(at);
 		pad = (0U - body) & 3;
 		meta = qe[QE_META];
 		l = meta & QE_LEN;
+		if (dedup && ack_flow(kseg1(at + WFO_QM_HEADROOM + QE_HDR(meta)), l, &f)) {
+			j = ack_supersedes(acks, known, n, &f);
+			if (j >= 0 && (req[9 + j * 2] & QE_LEN) == l) {
+				req[8 + j * 2] = at + WFO_QM_HEADROOM + QE_HDR(meta);
+				req[9 + j * 2] = l | (meta & WFO_REQ9_PREFIXED);
+				acks[j].ack = f.ack;
+				*bytes += l;
+				*tail = at;
+				at = qe[QE_NEXT];
+				taken++;
+				continue;
+			}
+			if (n < max && j == -1) {
+				acks[n] = f;
+				known[n] = 1;
+			}
+		}
+		if (n >= max)
+			break;
 		if (total + l > WFO_GET(WFO_AMSDU_BYTES, policy) ||
 		    body + pad + l + 8 > (caps >> 18) ||
 		    (big == WFO_GET(WFO_AMSDU_NUM, policy) && l > BIG_MSDU))
@@ -642,13 +719,15 @@ static u32 gather(u32 *req, u32 len, u32 policy, u32 caps, u32 *next,
 		*tail = at;
 		at = qe[QE_NEXT];
 		n++;
+		taken++;
 	}
+	if (taken > 1)
+		*next = at;
 	if (n > 1) {
 		req[4] |= WFO_REQ4_AMSDU;
 		req[2] = n << 24 | 26 << 16 | (26 + body);
-		*next = at;
 	}
-	return n;
+	return taken;
 }
 
 /*

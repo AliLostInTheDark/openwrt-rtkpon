@@ -290,6 +290,13 @@ static void wfo_ni_program(struct wfo_radio *r)
 	dma_wmb();
 }
 
+static unsigned int ack_hold_us = WFO_AMSDU_TIMEOUT_US;
+module_param(ack_hold_us, uint, 0644);
+MODULE_PARM_DESC(ack_hold_us, "A-MSDU hold timeout in us (ACK dedup uses at least 1000)");
+static unsigned int ack_queue = WFO_AMSDU_MIN_PKT;
+module_param(ack_queue, uint, 0644);
+MODULE_PARM_DESC(ack_queue, "queued MSDUs before a flush (ACK dedup queue depth when above 1)");
+
 void wfo_ni_sync_tuning(struct wfo_radio *r)
 {
 	if (!r->ni.active || !r->pe1.memory)
@@ -298,9 +305,8 @@ void wfo_ni_sync_tuning(struct wfo_radio *r)
 	wfo_pe1_wr(r, ni_burst, WFO_NI_BURST);
 	wfo_pe1_wr(r, airtime_quantum,
 		   WFO_AIRTIME_QUANTUM_NS);
-	wfo_pe1_wr(r, amsdu_timeout_us,
-		   WFO_AMSDU_TIMEOUT_US);
-	wfo_pe1_wr(r, amsdu_min_pkt, WFO_AMSDU_MIN_PKT);
+	wfo_pe1_wr(r, amsdu_timeout_us, ack_hold_us);
+	wfo_pe1_wr(r, amsdu_min_pkt, ack_queue);
 }
 #else
 void wfo_ni_sync_tuning(struct wfo_radio *r)
