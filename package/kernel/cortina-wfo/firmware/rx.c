@@ -1115,7 +1115,11 @@ advance:
 	return 1;
 }
 
-/* Process up to RX_BATCH work items, then ring the VP doorbell once. */
+/*
+ * Process up to RX_BATCH work items, then ring the VP doorbell once. Stop
+ * early while the L2TM buffer pool is low: frames the NI has accepted still
+ * sit there until the egress port drains them, and a full pool drops them.
+ */
 void __hi rx_process(volatile struct wfo_rx_mbox *mb, const u32 *bufs)
 {
 	volatile u32 *vp;
@@ -1128,6 +1132,8 @@ void __hi rx_process(volatile struct wfo_rx_mbox *mb, const u32 *bufs)
 	submitted = mb->vp_write;
 #pragma clang loop unroll(disable)
 	for (n = 0; n < RX_BATCH; n++) {
+		if ((*ni_reg(NI_L2TM_FREECNT) & NI_L2TM_FREECNT_MASK) < UL_L2TM_FREE_MIN)
+			break;
 		if (!work_one(mb, &b, bufs))
 			break;
 	}
