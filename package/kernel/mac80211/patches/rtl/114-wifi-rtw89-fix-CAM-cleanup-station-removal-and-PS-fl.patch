@@ -1,0 +1,85 @@
+From: lyq1996 <lyq123233@163.com>
+Date: Fri, 18 Dec 2026 01:45:31 +0530
+Subject: [PATCH] wifi: rtw89: fix CAM cleanup, station removal and PS
+ flags under offload
+
+* cam.c: rtw89_cam_deinit_addr_cam() and rtw89_cam_deinit_bssid_cam()
+  cleared bit 0 of the CAM map for an entry that was never set up, which
+  freed the entry of another interface. Return early when the entry is
+  not valid.
+* mac80211.c: __rtw89_ops_sta_remove() returned at the first link whose
+  role removal H2C failed, so the links stayed set and the macid was never
+  released. Repeated auth and assoc cycles then ran out of macids. Remove
+  every link and release the macid whatever the H2C returns.
+* wfo.c: on disassociation clear the mac80211 buffered flag of all TIDs,
+  so the offload engine does not leave driver_buffered_tids set for a
+  station that is gone.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+
+diff --git a/drivers/net/wireless/realtek/rtw89/cam.c b/drivers/net/wireless/realtek/rtw89/cam.c
+index c07c586..065721a 100644
+--- a/drivers/net/wireless/realtek/rtw89/cam.c
++++ b/drivers/net/wireless/realtek/rtw89/cam.c
+@@ -583,6 +583,9 @@ void rtw89_cam_deinit_addr_cam(struct rtw89_dev *rtwdev,
+ {
+ 	struct rtw89_cam_info *cam_info = &rtwdev->cam_info;
+ 
++	if (!addr_cam->valid)
++		return;
++
+ 	addr_cam->valid = false;
+ 	clear_bit(addr_cam->addr_cam_idx, cam_info->addr_cam_map);
+ }
+@@ -592,6 +595,9 @@ void rtw89_cam_deinit_bssid_cam(struct rtw89_dev *rtwdev,
+ {
+ 	struct rtw89_cam_info *cam_info = &rtwdev->cam_info;
+ 
++	if (!bssid_cam->valid)
++		return;
++
+ 	bssid_cam->valid = false;
+ 	clear_bit(bssid_cam->bssid_cam_idx, cam_info->bssid_cam_map);
+ }
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index 7884cdf..2be81b2 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -668,13 +668,10 @@ static int __rtw89_ops_sta_remove(struct rtw89_dev *rtwdev,
+ 	struct rtw89_vif_link *rtwvif_link;
+ 	struct rtw89_sta_link *rtwsta_link;
+ 	unsigned int link_id;
+-	int ret;
+ 
+ 	rtw89_sta_for_each_link(rtwsta, rtwsta_link, link_id) {
+ 		rtwvif_link = rtwsta_link->rtwvif_link;
+-		ret = rtw89_core_sta_link_remove(rtwdev, rtwvif_link, rtwsta_link);
+-		if (ret)
+-			return ret;
++		rtw89_core_sta_link_remove(rtwdev, rtwvif_link, rtwsta_link);
+ 
+ 		rtw89_sta_unset_link(rtwsta, link_id);
+ 	}
+diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
+index bd815e2..cfcaf9a 100644
+--- a/drivers/net/wireless/realtek/rtw89/wfo.c
++++ b/drivers/net/wireless/realtek/rtw89/wfo.c
+@@ -1727,6 +1727,7 @@ void rtw89_wfo_sta_assoc(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
+ 	const struct cortina_wfo_backend_ops *ops;
+ 	struct cortina_wfo_sta_caps caps;
+ 	unsigned int macid;
++	int tid;
+ 
+ 	if (!wfo || !sta)
+ 		return;
+@@ -1745,6 +1746,10 @@ void rtw89_wfo_sta_assoc(struct rtw89_dev *rtwdev, struct ieee80211_vif *vif,
+ 	if (ops && wfo->wfo_ctx && READ_ONCE(wfo->tx_active) && ops->sta_assoc)
+ 		ops->sta_assoc(wfo->wfo_ctx, &caps, associated);
+ 	mutex_unlock(&wfo->ctrl_mutex);
++
++	if (!associated)
++		for (tid = 0; tid < IEEE80211_NUM_TIDS; tid++)
++			ieee80211_sta_set_buffered(sta, tid, false);
+ }
+ 
+ static u8 rtw89_wfo_sta_macid(struct rtw89_wfo *wfo, struct ieee80211_sta *sta)
