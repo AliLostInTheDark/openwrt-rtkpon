@@ -546,6 +546,8 @@ extern const u8 wfo_tid_to_ac[WFO_TIDS];
 
 /* PE1 queueing policy */
 #define WFO_PS_QUEUE_LIMIT		512	/* NI frames queued per sleeping peer */
+/* per TID of an awake peer: a quarter of the radio's NI pool (4096 and 1248 buffers) */
+#define WFO_AWAKE_QUEUE_LIMIT(slot)	((slot) ? 312 : 1024)
 #define WFO_NI_BURST			64	/* consecutive NI MPDUs per peer and TID */
 #define WFO_AIRTIME_QUANTUM_NS		2000000	/* airtime deficit quantum */
 #define WFO_AMSDU_TIMEOUT_US		300	/* A-MSDU aggregation flush timeout */

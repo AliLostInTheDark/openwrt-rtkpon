@@ -29,6 +29,13 @@ static inline u32 ps_queue_limit(volatile struct wfo_tx_mbox *mb)
 	return v ? v : PS_QUEUE_LIMIT;
 }
 
+static inline u32 awake_queue_limit(volatile struct wfo_tx_mbox *mb)
+{
+	u32 v = mb->awake_queue_limit;
+
+	return v ? v : 0xffff;
+}
+
 static inline u32 ni_burst_limit(volatile struct wfo_tx_mbox *mb)
 {
 	u32 v = mb->ni_burst;
@@ -510,9 +517,15 @@ u32 __hi ni_ingest(volatile struct wfo_tx_mbox *mb, u8 *mem)
 			queued += g.n;
 			ingest_flush(mb, mem, &g, now);
 		}
-		/* A sleeping peer holds at most ps_queue_limit() frames. */
-		if (macid && queued + g.n >= ps_queue_limit(mb) &&
-		    *tbl(mem, WFO_TX_PEER_PS + macid * 16)) {
+		/*
+		 * A sleeping peer holds at most ps_queue_limit() frames; a TID of
+		 * an awake peer at most awake_queue_limit(), so one stream cannot
+		 * empty the EQ pool for every peer.
+		 */
+		if (macid &&
+		    (*tbl(mem, WFO_TX_PEER_PS + macid * 16) ?
+		     queued + g.n >= ps_queue_limit(mb) :
+		     tbl(mem, WFO_TX_TID_QUEUED)[q] + g.n >= awake_queue_limit(mb))) {
 			if (g.n)
 				ingest_flush(mb, mem, &g, now);
 			drop_bid(mb, mem, bid);

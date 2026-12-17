@@ -260,6 +260,7 @@ static void wfo_ni_program(struct wfo_radio *r)
 	memset(wfo_pe1_tbl(r, WFO_TX_PEER_DROPS), 0, WFO_MACIDS * 4);
 
 	wfo_pe1_wr(r, ps_queue_limit, WFO_PS_QUEUE_LIMIT);
+	wfo_pe1_wr(r, awake_queue_limit, WFO_AWAKE_QUEUE_LIMIT(r->slot));
 	wfo_pe1_wr(r, ni_burst, WFO_NI_BURST);
 	wfo_pe1_wr(r, airtime_quantum, WFO_AIRTIME_QUANTUM_NS);
 	wfo_pe1_wr(r, amsdu_timeout_us, WFO_AMSDU_TIMEOUT_US);
@@ -293,6 +294,9 @@ static void wfo_ni_program(struct wfo_radio *r)
 static unsigned int ack_hold_us = WFO_AMSDU_TIMEOUT_US;
 module_param(ack_hold_us, uint, 0644);
 MODULE_PARM_DESC(ack_hold_us, "A-MSDU hold timeout in us (ACK dedup uses at least 1000)");
+static unsigned int awake_limit;
+module_param(awake_limit, uint, 0644);
+MODULE_PARM_DESC(awake_limit, "frames queued per TID of an awake peer (0 = per radio default)");
 static unsigned int ack_queue = WFO_AMSDU_MIN_PKT;
 module_param(ack_queue, uint, 0644);
 MODULE_PARM_DESC(ack_queue, "queued MSDUs before a flush (ACK dedup queue depth when above 1)");
@@ -302,6 +306,8 @@ void wfo_ni_sync_tuning(struct wfo_radio *r)
 	if (!r->ni.active || !r->pe1.memory)
 		return;
 	wfo_pe1_wr(r, ps_queue_limit, WFO_PS_QUEUE_LIMIT);
+	wfo_pe1_wr(r, awake_queue_limit,
+		   awake_limit ?: WFO_AWAKE_QUEUE_LIMIT(r->slot));
 	wfo_pe1_wr(r, ni_burst, WFO_NI_BURST);
 	wfo_pe1_wr(r, airtime_quantum,
 		   WFO_AIRTIME_QUANTUM_NS);

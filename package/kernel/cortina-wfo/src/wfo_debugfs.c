@@ -118,8 +118,9 @@ static void wfo_show_pe1(struct wfo_radio *r, struct seq_file *m)
 		   READ_ONCE(quota[0]), READ_ONCE(quota[1]),
 		   wfo_pe1_rd(r, ni_reported),
 		   wfo_pe1_rd(r, ni_failed));
-	seq_printf(m, "pe1_tune: ps_limit=%u ni_burst=%u airtime_quantum=%u amsdu_to=%u amsdu_min=%u\n",
+	seq_printf(m, "pe1_tune: ps_limit=%u awake_limit=%u ni_burst=%u airtime_quantum=%u amsdu_to=%u amsdu_min=%u\n",
 		   wfo_pe1_rd(r, ps_queue_limit),
+		   wfo_pe1_rd(r, awake_queue_limit),
 		   wfo_pe1_rd(r, ni_burst),
 		   wfo_pe1_rd(r, airtime_quantum),
 		   wfo_pe1_rd(r, amsdu_timeout_us),
