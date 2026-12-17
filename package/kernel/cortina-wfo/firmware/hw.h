@@ -43,6 +43,9 @@ typedef unsigned long long u64;
 #define NI_EQ_CREDIT(eq)	(0x6328 + (eq) * 4)
 #define  NI_EQ_CREDIT_MASK	0x3fff
 #define NI_EQ_PUSH_READY	BIT(31)
+#define NI_L2TM_FREECNT		0x2234	/* free cells of the L2TM buffer pool */
+#define NI_L2TM_FREECNT_MASK	0x7fff
+#define UL_L2TM_FREE_MIN	1500
 #define NI_EPP_STATUS		0x659c	/* 4 x 8 COS non-empty bits per CPU */
 #define NI_EPP_WRPTR		0x7000
 #define NI_EPP_RDPTR		0x7100
