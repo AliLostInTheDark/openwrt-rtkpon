@@ -176,7 +176,8 @@ struct wfo_tx_mbox {
 	u32 airtime_quantum;
 	u32 amsdu_timeout_us;
 	u32 amsdu_min_pkt;	/* PE0 (RX) mailbox words */
-	u32 rsvd245[11];
+	u32 awake_queue_limit;	/* frames queued per TID of an awake peer */
+	u32 rsvd246[10];
 };
 
 _Static_assert(sizeof(struct wfo_tx_mbox) == WFO_MBOX_BYTES, "mailbox size");
@@ -251,6 +252,7 @@ WFO_MBOX_WORD(wfo_tx_mbox, ni_burst, 241);
 WFO_MBOX_WORD(wfo_tx_mbox, airtime_quantum, 242);
 WFO_MBOX_WORD(wfo_tx_mbox, amsdu_timeout_us, 243);
 WFO_MBOX_WORD(wfo_tx_mbox, amsdu_min_pkt, 244);
+WFO_MBOX_WORD(wfo_tx_mbox, awake_queue_limit, 245);
 
 struct wfo_rx_mbox {
 	u32 magic;
