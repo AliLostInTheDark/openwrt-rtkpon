@@ -26,7 +26,7 @@ static inline u32 us_since(u32 t0)
 }
 
 #define OOO_BUDGET		32
-#define REORDER_HOLD_US		4000
+#define REORDER_HOLD_US		20000
 #define WORK_TAG(rd)		((rd) & RING_MASK)
 #define VP_MASK			(WFO_NI_UL_ENTRIES - 1)
 #define MAX_PLAN		63
