@@ -24,6 +24,7 @@
 #include <linux/bitfield.h>
 #include <linux/crc32.h>
 #include <linux/ip.h>
+#include <linux/ipv6.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/etherdevice.h>
@@ -624,8 +625,13 @@ static bool cortina_ni_pon_wan_foreign_vlan(struct net_device *wan,
 #endif
 }
 
-static void cortina_ni_pon_wan_rx(struct napi_struct *napi,
-				  struct net_device *wan, struct sk_buff *skb)
+static void cortina_ni_rx_csum(struct cortina_ni_rx *rx, struct sk_buff *skb,
+			       bool csum_err);
+
+static void cortina_ni_pon_wan_rx(struct cortina_ni_rx *rx,
+				  struct napi_struct *napi,
+				  struct net_device *wan, struct sk_buff *skb,
+				  bool csum_err)
 {
 	bool (*fixup)(struct sk_buff *skb) = READ_ONCE(cortina_ni_pon_wan_rx_fixup);
 
@@ -635,6 +641,7 @@ static void cortina_ni_pon_wan_rx(struct napi_struct *napi,
 		return;
 	}
 	skb->protocol = eth_type_trans(skb, wan);
+	cortina_ni_rx_csum(rx, skb, csum_err);
 	napi_gro_receive(napi, skb);
 }
 EXPORT_SYMBOL_GPL(cortina_ni_pon_wan_ndev_set);
@@ -903,23 +910,91 @@ static inline void cortina_ni_dsa_rx_tag(struct cortina_ni *ni,
 static void cortina_ni_rx_csum(struct cortina_ni_rx *rx, struct sk_buff *skb,
 			       bool csum_err)
 {
-	const struct iphdr *iph;
+	unsigned int off = 0, tags = 0;
+	__be16 proto = skb->protocol;
+	struct iphdr _iph, *iph;
 
-	if (!(skb->dev->features & NETIF_F_RXCSUM) || csum_err ||
-	    eth_hdr(skb)->h_proto != htons(ETH_P_IP) ||
-	    !pskb_may_pull(skb, sizeof(*iph)) ||
-	    skb->len < sizeof(*iph) + sizeof(struct udphdr))
+	if (!(skb->dev->features & NETIF_F_RXCSUM) || csum_err)
 		return;
 
-	iph = (const struct iphdr *)skb->data;
-	if (iph->ihl != 5 || ip_is_fragment(iph))
+	while ((proto == htons(ETH_P_8021Q) || proto == htons(ETH_P_8021AD)) &&
+	       tags++ < 2) {
+		struct vlan_hdr _vh, *vh;
+
+		vh = skb_header_pointer(skb, off, sizeof(_vh), &_vh);
+		if (!vh)
+			return;
+		proto = vh->h_vlan_encapsulated_proto;
+		off += VLAN_HLEN;
+	}
+
+	if (proto != htons(ETH_P_IP) ||
+	    skb->len < off + sizeof(*iph) + sizeof(struct udphdr))
+		return;
+
+	iph = skb_header_pointer(skb, off, sizeof(*iph), &_iph);
+	if (!iph || iph->ihl != 5 || ip_is_fragment(iph))
 		return;
 
 	if ((iph->protocol == IPPROTO_TCP &&
-	     skb->len >= sizeof(*iph) + sizeof(struct tcphdr)) ||
+	     skb->len >= off + sizeof(*iph) + sizeof(struct tcphdr)) ||
 	    iph->protocol == IPPROTO_UDP) {
 		skb->ip_summed = CHECKSUM_UNNECESSARY;
 		rx->csum_ok++;
+	}
+}
+
+/*
+ * The QM can append another frame's continuation behind a frame that already
+ * ends at its own IP length.  GRO on such an oversized skb stalls the TCP
+ * stream, so trim an IPv4 or IPv6 frame (with optional 802.1Q/802.1AD tags)
+ * to its own L2 + IP length.
+ */
+static void cortina_ni_rx_chain_trim(struct sk_buff *skb)
+{
+	unsigned int off = ETH_HLEN, tags = 0;
+	__be16 proto, *tp;
+	__be16 _t;
+
+	if (skb->len < ETH_HLEN + sizeof(struct iphdr))
+		return;
+
+	tp = skb_header_pointer(skb, ETH_ALEN * 2, sizeof(_t), &_t);
+	if (!tp)
+		return;
+	proto = *tp;
+
+	while ((proto == htons(ETH_P_8021Q) || proto == htons(ETH_P_8021AD)) &&
+	       tags++ < 2) {
+		struct vlan_hdr _vh, *vh;
+
+		vh = skb_header_pointer(skb, off, sizeof(_vh), &_vh);
+		if (!vh)
+			return;
+		proto = vh->h_vlan_encapsulated_proto;
+		off += VLAN_HLEN;
+	}
+
+	if (proto == htons(ETH_P_IP)) {
+		struct iphdr _iph, *iph;
+		u32 iptot;
+
+		iph = skb_header_pointer(skb, off, sizeof(_iph), &_iph);
+		if (!iph)
+			return;
+		iptot = ntohs(iph->tot_len);
+		if (iptot >= sizeof(*iph) && off + iptot < skb->len)
+			skb_trim(skb, off + iptot);
+	} else if (proto == htons(ETH_P_IPV6)) {
+		struct ipv6hdr _ip6h, *ip6h;
+		u32 plen;
+
+		ip6h = skb_header_pointer(skb, off, sizeof(_ip6h), &_ip6h);
+		if (!ip6h)
+			return;
+		plen = ntohs(ip6h->payload_len);
+		if (plen && off + sizeof(*ip6h) + plen < skb->len)
+			skb_trim(skb, off + sizeof(*ip6h) + plen);
 	}
 }
 
@@ -1073,26 +1148,8 @@ static noinline u32 cortina_ni_rx_chain_seg(struct cortina_ni *ni,
 		 */
 		u32 flen = ch->st.total;
 
-		/*
-		 * The QM can append another frame's continuation behind a frame
-		 * that already ends at its own IP length.  GRO on such an
-		 * oversized skb stalls the TCP stream, so trim an IPv4 frame to
-		 * its own L2 + IP length.  This only ever shrinks the skb; a
-		 * genuine multi-buffer frame has skb->len == 14 + ip_tot.
-		 */
-		if (skb->len >= 34) {
-			const u8 *dd = skb->data;
-
-			if (dd[12] == 0x08 && dd[13] == 0x00) {
-				u32 iptot = ((u32)dd[16] << 8) | dd[17];
-
-				if (iptot >= (u32)(sizeof(struct iphdr)) &&
-				    14u + iptot < skb->len) {
-					skb_trim(skb, 14u + iptot);
-					flen = skb->len;
-				}
-			}
-		}
+		cortina_ni_rx_chain_trim(skb);
+		flen = skb->len;
 
 		ch->skb = NULL;
 		memset(&ch->st, 0, sizeof(ch->st));
@@ -1108,7 +1165,7 @@ static noinline u32 cortina_ni_rx_chain_seg(struct cortina_ni *ni,
 				rx->wan_frames++;
 			wan->stats.rx_packets++;
 			wan->stats.rx_bytes += flen;
-			cortina_ni_pon_wan_rx(napi, wan, skb);
+			cortina_ni_pon_wan_rx(rx, napi, wan, skb, ch->csum_err);
 			return rpa;
 		}
 		/*
@@ -1368,7 +1425,9 @@ have_buf:
 				wan->stats.rx_dropped++;
 				return rpa;
 			}
-			cortina_ni_pon_wan_rx(napi, wan, skb);
+			cortina_ni_pon_wan_rx(rx, napi, wan, skb,
+					      lower_32_bits(desc) &
+					      CA_NI_RX_DESC_CSUM_ERR);
 			wan->stats.rx_packets++;
 			wan->stats.rx_bytes += len;
 			return rpa;

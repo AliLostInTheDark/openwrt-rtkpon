@@ -19,6 +19,7 @@
 #include <linux/dma-mapping.h>
 #include <linux/etherdevice.h>
 #include <linux/if_arp.h>
+#include <linux/if_pppox.h>
 #include <linux/if_vlan.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
@@ -30,6 +31,7 @@
 #include <linux/of.h>
 #include <linux/of_net.h>
 #include <linux/phy.h>
+#include <linux/ppp_defs.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
 #include <linux/skbuff.h>
@@ -867,65 +869,179 @@ static void cortina_ni_tx_doorbell(struct cortina_ni *ni,
 	writel(q->wptr, dma + CA_DMA_LSO_VP_TXQ_WPTR(q->vp, q->txq));
 }
 
-static int cortina_ni_lso_para0(struct sk_buff *skb, u32 *lso0_out)
+static int cortina_ni_tx_l3_info(struct sk_buff *skb, unsigned int *l3_off_out,
+				 __be16 *proto_out)
 {
-	const struct skb_shared_info *shinfo = skb_shinfo(skb);
-	u32 lso0 = 0;
+	unsigned int off = ETH_HLEN, tags = 0;
+	__be16 proto, *tp;
+	__be16 _t;
 
-	if (skb_is_gso(skb)) {
-		unsigned int hdr_len = skb_tcp_all_headers(skb);
-		unsigned int seg_size = min_t(unsigned int,
-					      shinfo->gso_size + hdr_len,
-					      FIELD_MAX(CA_NI_LSO_PARA0_SEG_SIZE));
+	if (skb->len < ETH_HLEN)
+		return -EINVAL;
 
-		if (shinfo->gso_type & SKB_GSO_TCPV4)
-			lso0 = CA_NI_LSO_PARA0_IPV4_EN | CA_NI_LSO_PARA0_TCP_EN;
-		else if (shinfo->gso_type & SKB_GSO_TCPV6)
-			lso0 = CA_NI_LSO_PARA0_IPV6_EN | CA_NI_LSO_PARA0_TCP_EN;
-		else
-			return -EOPNOTSUPP;
+	tp = skb_header_pointer(skb, ETH_ALEN * 2, sizeof(_t), &_t);
+	if (!tp)
+		return -EINVAL;
+	proto = *tp;
 
-		lso0 |= CA_NI_LSO_PARA0_SEGMENT_EN |
-			FIELD_PREP(CA_NI_LSO_PARA0_SEG_SIZE, seg_size);
-		*lso0_out = lso0;
-		return 0;
+	while ((proto == htons(ETH_P_8021Q) || proto == htons(ETH_P_8021AD)) &&
+	       tags++ < 2) {
+		struct vlan_hdr _vh, *vh;
+
+		vh = skb_header_pointer(skb, off, sizeof(_vh), &_vh);
+		if (!vh)
+			return -EINVAL;
+		proto = vh->h_vlan_encapsulated_proto;
+		off += VLAN_HLEN;
 	}
 
-	if (skb->ip_summed != CHECKSUM_PARTIAL) {
+	if (proto == htons(ETH_P_PPP_SES)) {
+		struct {
+			struct pppoe_hdr hdr;
+			__be16 proto;
+		} __packed _pppoe, *p;
+
+		p = skb_header_pointer(skb, off, sizeof(_pppoe), &_pppoe);
+		if (!p || p->hdr.ver != 1 || p->hdr.type != 1 || p->hdr.code)
+			return -EINVAL;
+		if (p->proto == htons(PPP_IP))
+			proto = htons(ETH_P_IP);
+		else if (p->proto == htons(PPP_IPV6))
+			proto = htons(ETH_P_IPV6);
+		else
+			return -EOPNOTSUPP;
+		off += sizeof(_pppoe);
+	}
+
+	*l3_off_out = off;
+	*proto_out = proto;
+	return 0;
+}
+
+static int cortina_ni_lso_para0(struct sk_buff *skb, unsigned int tx_len,
+				u32 *lso0_out)
+{
+	const struct skb_shared_info *shinfo = skb_shinfo(skb);
+	unsigned int l3_off, thoff, ip_len;
+	__be16 l3_proto = 0, frag_off = 0;
+	u32 lso0 = 0;
+
+	if (!skb_is_gso(skb) && skb->ip_summed != CHECKSUM_PARTIAL) {
 		*lso0_out = 0;
 		return 0;
 	}
 
-	if (vlan_get_protocol(skb) == htons(ETH_P_IP) &&
-	    skb_network_header_len(skb) >= sizeof(struct iphdr)) {
-		const struct iphdr *iph = ip_hdr(skb);
+	if (cortina_ni_tx_l3_info(skb, &l3_off, &l3_proto)) {
+		if (skb_is_gso(skb) || skb_checksum_help(skb))
+			return -EINVAL;
+		*lso0_out = 0;
+		return 0;
+	}
 
-		if (!ip_is_fragment(iph)) {
-			if (iph->protocol == IPPROTO_TCP) {
-				*lso0_out = CA_NI_LSO_PARA0_IPV4_EN |
-					    CA_NI_LSO_PARA0_TCP_EN;
-				return 0;
-			}
-			if (iph->protocol == IPPROTO_UDP && udp_hdr(skb)->check) {
-				*lso0_out = CA_NI_LSO_PARA0_IPV4_EN |
-					    CA_NI_LSO_PARA0_UDP_EN;
-				return 0;
-			}
-		}
-	} else if (vlan_get_protocol(skb) == htons(ETH_P_IPV6) &&
-		   skb_network_header_len(skb) >= sizeof(struct ipv6hdr)) {
-		const struct ipv6hdr *ip6h = ipv6_hdr(skb);
+	if (skb_is_gso(skb)) {
+		unsigned int hdr_len = 0, seg_size;
+		struct tcphdr _th, *th;
 
-		if (ip6h->nexthdr == NEXTHDR_TCP) {
-			*lso0_out = CA_NI_LSO_PARA0_IPV6_EN |
-				    CA_NI_LSO_PARA0_TCP_EN;
-			return 0;
+		if (shinfo->gso_type & SKB_GSO_TCPV4) {
+			struct iphdr _iph, *iph;
+
+			if (l3_proto != htons(ETH_P_IP))
+				return -EOPNOTSUPP;
+			iph = skb_header_pointer(skb, l3_off, sizeof(_iph),
+						 &_iph);
+			if (!iph || iph->ihl < 5)
+				return -EINVAL;
+			thoff = l3_off + iph->ihl * 4;
+			th = skb_header_pointer(skb, thoff, sizeof(_th), &_th);
+			if (!th || th->doff < 5)
+				return -EINVAL;
+			hdr_len = thoff + th->doff * 4;
+			lso0 = CA_NI_LSO_PARA0_IPV4_EN | CA_NI_LSO_PARA0_TCP_EN;
+		} else if (shinfo->gso_type & SKB_GSO_TCPV6) {
+			int nexthdr;
+
+			if (l3_proto != htons(ETH_P_IPV6))
+				return -EOPNOTSUPP;
+			thoff = l3_off;
+			nexthdr = ipv6_find_hdr(skb, &thoff, -1, &frag_off, NULL);
+			if (nexthdr != NEXTHDR_TCP ||
+			    (frag_off & htons(IP6_OFFSET | IP6_MF)))
+				return -EOPNOTSUPP;
+			th = skb_header_pointer(skb, thoff, sizeof(_th), &_th);
+			if (!th || th->doff < 5)
+				return -EINVAL;
+			hdr_len = thoff + th->doff * 4;
+			lso0 = CA_NI_LSO_PARA0_IPV6_EN | CA_NI_LSO_PARA0_TCP_EN;
+		} else {
+			return -EOPNOTSUPP;
 		}
-		if (ip6h->nexthdr == NEXTHDR_UDP && udp_hdr(skb)->check) {
-			*lso0_out = CA_NI_LSO_PARA0_IPV6_EN |
-				    CA_NI_LSO_PARA0_UDP_EN;
-			return 0;
+
+		seg_size = min_t(unsigned int, shinfo->gso_size + hdr_len,
+				 FIELD_MAX(CA_NI_LSO_PARA0_SEG_SIZE));
+		*lso0_out = lso0 | CA_NI_LSO_PARA0_SEGMENT_EN |
+			    FIELD_PREP(CA_NI_LSO_PARA0_SEG_SIZE, seg_size);
+		return 0;
+	}
+
+	if (l3_proto == htons(ETH_P_IP)) {
+		struct iphdr _iph, *iph;
+
+		iph = skb_header_pointer(skb, l3_off, sizeof(_iph), &_iph);
+		if (iph && iph->ihl >= 5 && !ip_is_fragment(iph) &&
+		    skb->len >= l3_off + iph->ihl * 4) {
+			thoff = l3_off + iph->ihl * 4;
+			ip_len = ntohs(iph->tot_len);
+			if (iph->protocol == IPPROTO_TCP &&
+			    skb->len >= thoff + sizeof(struct tcphdr)) {
+				lso0 = CA_NI_LSO_PARA0_IPV4_EN |
+				       CA_NI_LSO_PARA0_TCP_EN;
+			} else if (iph->protocol == IPPROTO_UDP) {
+				struct udphdr _uh, *uh;
+
+				uh = skb_header_pointer(skb, thoff, sizeof(_uh),
+							&_uh);
+				if (uh && uh->check)
+					lso0 = CA_NI_LSO_PARA0_IPV4_EN |
+					       CA_NI_LSO_PARA0_UDP_EN;
+			}
+			if (lso0 && ip_len >= iph->ihl * 4 &&
+			    tx_len > l3_off + ip_len)
+				lso0 |= CA_NI_LSO_PARA0_LENFIX_EN;
 		}
+	} else if (l3_proto == htons(ETH_P_IPV6)) {
+		struct ipv6hdr _ip6h, *ip6h;
+
+		ip6h = skb_header_pointer(skb, l3_off, sizeof(_ip6h), &_ip6h);
+		if (ip6h && skb->len >= l3_off + sizeof(*ip6h)) {
+			int nexthdr;
+
+			ip_len = sizeof(*ip6h) + ntohs(ip6h->payload_len);
+			thoff = l3_off;
+			nexthdr = ipv6_find_hdr(skb, &thoff, -1, &frag_off, NULL);
+			if (!(frag_off & htons(IP6_OFFSET | IP6_MF))) {
+				if (nexthdr == NEXTHDR_TCP &&
+				    skb->len >= thoff + sizeof(struct tcphdr)) {
+					lso0 = CA_NI_LSO_PARA0_IPV6_EN |
+					       CA_NI_LSO_PARA0_TCP_EN;
+				} else if (nexthdr == NEXTHDR_UDP) {
+					struct udphdr _uh, *uh;
+
+					uh = skb_header_pointer(skb, thoff,
+								sizeof(_uh),
+								&_uh);
+					if (uh && uh->check)
+						lso0 = CA_NI_LSO_PARA0_IPV6_EN |
+						       CA_NI_LSO_PARA0_UDP_EN;
+				}
+			}
+			if (lso0 && tx_len > l3_off + ip_len)
+				lso0 |= CA_NI_LSO_PARA0_LENFIX_EN;
+		}
+	}
+
+	if (lso0) {
+		*lso0_out = lso0;
+		return 0;
 	}
 
 	if (skb_checksum_help(skb))
@@ -934,65 +1050,20 @@ static int cortina_ni_lso_para0(struct sk_buff *skb, u32 *lso0_out)
 	return 0;
 }
 
-/*
- * Header-mode multi-descriptor TX for jumbo frames, scatter-gather skbs, and
- * TCP TSO segments toward one LAN port: SOF points at the per-slot 16-byte
- * coherent block {LSO para0, LSO para1, HEADER_A}, followed by one descriptor
- * for the linear head and one per paged fragment (last marked EOF).
- */
-static netdev_tx_t cortina_ni_lan_hdr_tx(struct cortina_ni *ni,
-					 struct sk_buff *skb,
-					 struct net_device *ndev,
-					 unsigned int port,
-					 const u8 *dsa_tag)
+static int cortina_ni_hdr_tx_queue(struct cortina_ni *ni,
+				   struct cortina_ni_txq *q,
+				   struct sk_buff *skb, void *hdr_blk,
+				   dma_addr_t hdr_dma, u32 lso0, u32 len,
+				   u32 hi, u32 lo, u8 hdr_pon, u8 eof_pon)
 {
-	struct cortina_ni_tx *tx = ni->tx;
-	struct cortina_ni_txq *q = &tx->txq[CA_NI_TX_ETH_RING];
 	unsigned int headlen = skb_headlen(skb);
 	unsigned int nr_frags = skb_shinfo(skb)->nr_frags;
-	unsigned int nr_descs = 1 + (headlen ? 1 : 0) + nr_frags;
-	unsigned int len = skb->len, start, idx;
-	dma_addr_t daddr, hdr_dma;
-	__le32 *desc, *w;
-	u32 lso0, lo, hi;
-	u8 cos = READ_ONCE(tx->prio_cos[port][dsa_tag[CA_NI_DSA_TAG_PRIO_OFF] &
-					      TC_PRIO_MAX]);
+	unsigned int first_len = nr_frags ? headlen : len;
+	unsigned int start = q->wptr, idx;
+	dma_addr_t daddr;
+	__le32 *desc, *w = hdr_blk;
 	int i;
 
-	if (len > FIELD_MAX(CA_NI_PON_HDRA_LO_PKT_SIZE) ||
-	    nr_descs > CA_NI_TX_RING_SIZE - CA_NI_TX_RESERVE_DESC) {
-		tx->drop_oversize++;
-		goto drop;
-	}
-	if (cortina_ni_lso_para0(skb, &lso0))
-		goto drop;
-
-	spin_lock(&q->lock);
-	if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + nr_descs) {
-		cortina_ni_tx_reclaim_q(ni, q);
-		if (cortina_ni_txq_free_desc(q) <
-		    CA_NI_TX_RESERVE_DESC + nr_descs) {
-			tx->tx_busy++;
-			netif_tx_stop_all_queues(ndev);
-			mod_timer(&tx->reclaim_timer,
-				  jiffies + CA_NI_RECLAIM_INTERVAL);
-			spin_unlock(&q->lock);
-			memcpy(skb_push(skb, CA_NI_DSA_TAG_LEN), dsa_tag,
-			       CA_NI_DSA_TAG_LEN);
-			return NETDEV_TX_BUSY;
-		}
-	}
-
-	skb_orphan(skb);
-	start = q->wptr;
-	w = q->hdr + start * (CA_NI_PON_HDR_BLK_LEN / 4);
-	hdr_dma = q->hdr_dma + start * CA_NI_PON_HDR_BLK_LEN;
-	lo = FIELD_PREP(CA_NI_PON_HDRA_LO_COS, cos) |
-	     FIELD_PREP(CA_NI_PON_HDRA_LO_LDPID, port) |
-	     FIELD_PREP(CA_NI_PON_HDRA_LO_LSPID, CA_NI_PON_TX_LSPID) |
-	     FIELD_PREP(CA_NI_PON_HDRA_LO_PKT_SIZE, len) |
-	     CA_NI_PON_HDRA_LO_FE_BYPASS;
-	hi = CA_NI_PON_HDRA_HI_NO_DROP;
 	w[0] = cpu_to_le32(lso0);
 	w[1] = cpu_to_le32(len);
 	w[2] = cpu_to_le32(hi);
@@ -1006,12 +1077,12 @@ static netdev_tx_t cortina_ni_lan_hdr_tx(struct cortina_ni *ni,
 	q->slot[q->wptr].skb = NULL;
 	q->slot[q->wptr].addr = 0;
 	q->slot[q->wptr].len = 0;
-	q->slot[q->wptr].pon = 1;
+	q->slot[q->wptr].pon = hdr_pon;
 	q->slot[q->wptr].map_type = CA_NI_TX_MAP_NONE;
 	q->wptr = (q->wptr + 1) % CA_NI_TX_RING_SIZE;
 
-	if (headlen) {
-		daddr = dma_map_single(ni->dev, skb->data, headlen,
+	if (first_len) {
+		daddr = dma_map_single(ni->dev, skb->data, first_len,
 				       DMA_TO_DEVICE);
 		if (dma_mapping_error(ni->dev, daddr))
 			goto err_unmap;
@@ -1021,11 +1092,11 @@ static netdev_tx_t cortina_ni_lan_hdr_tx(struct cortina_ni *ni,
 		desc[0] = cpu_to_le32(lower_32_bits(daddr));
 		desc[1] = cpu_to_le32((!nr_frags ? CA_NI_TX_DESC1_EOF : 0) |
 				      FIELD_PREP(CA_NI_TX_DESC1_HDR_LEN,
-						 headlen));
+						 first_len));
 		q->slot[q->wptr].skb = !nr_frags ? skb : NULL;
 		q->slot[q->wptr].addr = daddr;
-		q->slot[q->wptr].len = headlen;
-		q->slot[q->wptr].pon = 0;
+		q->slot[q->wptr].len = first_len;
+		q->slot[q->wptr].pon = !nr_frags ? eof_pon : 0;
 		q->slot[q->wptr].map_type = CA_NI_TX_MAP_SINGLE;
 		q->wptr = (q->wptr + 1) % CA_NI_TX_RING_SIZE;
 	}
@@ -1047,18 +1118,12 @@ static netdev_tx_t cortina_ni_lan_hdr_tx(struct cortina_ni *ni,
 		q->slot[q->wptr].skb = last ? skb : NULL;
 		q->slot[q->wptr].addr = daddr;
 		q->slot[q->wptr].len = flen;
-		q->slot[q->wptr].pon = 0;
+		q->slot[q->wptr].pon = last ? eof_pon : 0;
 		q->slot[q->wptr].map_type = CA_NI_TX_MAP_PAGE;
 		q->wptr = (q->wptr + 1) % CA_NI_TX_RING_SIZE;
 	}
 
-	q->enq++;
-	skb_tx_timestamp(skb);
-	cortina_ni_tx_doorbell(ni, q);
-	spin_unlock(&q->lock);
-
-	mod_timer(&tx->reclaim_timer, jiffies + CA_NI_RECLAIM_INTERVAL);
-	return NETDEV_TX_OK;
+	return 0;
 
 err_unmap:
 	for (idx = (start + 1) % CA_NI_TX_RING_SIZE; idx != q->wptr;
@@ -1072,12 +1137,86 @@ err_unmap:
 		q->slot[idx].map_type = CA_NI_TX_MAP_NONE;
 		q->slot[idx].addr = 0;
 		q->slot[idx].len = 0;
+		q->slot[idx].pon = 0;
 		q->slot[idx].skb = NULL;
 	}
 	q->slot[start].pon = 0;
 	q->wptr = start;
+	return -ENOMEM;
+}
+
+/*
+ * Header-mode multi-descriptor TX for jumbo frames, scatter-gather skbs, and
+ * TCP TSO segments toward one LAN port: SOF points at the per-slot 16-byte
+ * coherent block {LSO para0, LSO para1, HEADER_A}, followed by one descriptor
+ * for the linear head and one per paged fragment (last marked EOF).
+ */
+static netdev_tx_t cortina_ni_lan_hdr_tx(struct cortina_ni *ni,
+					 struct sk_buff *skb,
+					 struct net_device *ndev,
+					 unsigned int port,
+					 const u8 *dsa_tag)
+{
+	struct cortina_ni_tx *tx = ni->tx;
+	struct cortina_ni_txq *q = &tx->txq[CA_NI_TX_ETH_RING];
+	unsigned int headlen = skb_headlen(skb);
+	unsigned int nr_frags = skb_shinfo(skb)->nr_frags;
+	unsigned int nr_descs = 1 + (headlen || !nr_frags ? 1 : 0) + nr_frags;
+	unsigned int len = skb->len;
+	dma_addr_t hdr_dma;
+	void *blk;
+	u32 lso0, lo, hi;
+	u8 cos = READ_ONCE(tx->prio_cos[port][dsa_tag[CA_NI_DSA_TAG_PRIO_OFF] &
+					      TC_PRIO_MAX]);
+
+	if (len > FIELD_MAX(CA_NI_PON_HDRA_LO_PKT_SIZE) ||
+	    nr_descs > CA_NI_TX_RING_SIZE - CA_NI_TX_RESERVE_DESC) {
+		tx->drop_oversize++;
+		goto drop;
+	}
+	if (cortina_ni_lso_para0(skb, len, &lso0))
+		goto drop;
+
+	spin_lock(&q->lock);
+	if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + nr_descs) {
+		cortina_ni_tx_reclaim_q(ni, q);
+		if (cortina_ni_txq_free_desc(q) <
+		    CA_NI_TX_RESERVE_DESC + nr_descs) {
+			tx->tx_busy++;
+			netif_tx_stop_all_queues(ndev);
+			mod_timer(&tx->reclaim_timer,
+				  jiffies + CA_NI_RECLAIM_INTERVAL);
+			spin_unlock(&q->lock);
+			memcpy(skb_push(skb, CA_NI_DSA_TAG_LEN), dsa_tag,
+			       CA_NI_DSA_TAG_LEN);
+			return NETDEV_TX_BUSY;
+		}
+	}
+
+	skb_orphan(skb);
+	blk = q->hdr + q->wptr * (CA_NI_PON_HDR_BLK_LEN / 4);
+	hdr_dma = q->hdr_dma + q->wptr * CA_NI_PON_HDR_BLK_LEN;
+	lo = FIELD_PREP(CA_NI_PON_HDRA_LO_COS, cos) |
+	     FIELD_PREP(CA_NI_PON_HDRA_LO_LDPID, port) |
+	     FIELD_PREP(CA_NI_PON_HDRA_LO_LSPID, CA_NI_PON_TX_LSPID) |
+	     FIELD_PREP(CA_NI_PON_HDRA_LO_PKT_SIZE, len) |
+	     CA_NI_PON_HDRA_LO_FE_BYPASS;
+	hi = CA_NI_PON_HDRA_HI_NO_DROP;
+	if (cortina_ni_hdr_tx_queue(ni, q, skb, blk, hdr_dma, lso0, len,
+				    hi, lo, 1, 0)) {
+		spin_unlock(&q->lock);
+		tx->drop_nomap++;
+		goto drop;
+	}
+
+	q->enq++;
+	skb_tx_timestamp(skb);
+	cortina_ni_tx_doorbell(ni, q);
 	spin_unlock(&q->lock);
-	tx->drop_nomap++;
+
+	mod_timer(&tx->reclaim_timer, jiffies + CA_NI_RECLAIM_INTERVAL);
+	return NETDEV_TX_OK;
+
 drop:
 	ndev->stats.tx_dropped++;
 	dev_kfree_skb_any(skb);
@@ -1595,11 +1734,10 @@ netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 	struct cortina_ni *ni = READ_ONCE(cortina_ni_pon_tx_ni);
 	struct cortina_ni_tx *tx;
 	struct cortina_ni_txq *q;
-	unsigned int len, slot;
+	unsigned int headlen, nr_frags, nr_descs, len, segs, slot;
 	unsigned long free_slots;
-	dma_addr_t blk_dma, daddr;
-	__le32 *desc, *w;
-	u32 lo, hi;
+	dma_addr_t blk_dma;
+	u32 lso0, lo, hi;
 	u8 *blk;
 
 	if (!ni || !ni->tx || !ni->tx->pon_buf) {
@@ -1609,10 +1747,20 @@ netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 	}
 	tx = ni->tx;
 
-	if (skb_padto(skb, ETH_ZLEN))	/* freed by the helper on failure */
+	if (!skb_is_gso(skb) && skb_padto(skb, ETH_ZLEN))	/* freed by the helper on failure */
 		return NETDEV_TX_OK;
-	len = max_t(unsigned int, skb->len, ETH_ZLEN);
-	if (unlikely(len > CA_NI_TX_MAX_FRAME || skb_linearize(skb))) {
+	len = skb_is_gso(skb) ? skb->len : max_t(unsigned int, skb->len, ETH_ZLEN);
+	headlen = skb_headlen(skb);
+	nr_frags = skb_shinfo(skb)->nr_frags;
+	nr_descs = 1 + (headlen || !nr_frags ? 1 : 0) + nr_frags;
+	if (unlikely(len > FIELD_MAX(CA_NI_PON_HDRA_LO_PKT_SIZE) ||
+		     nr_descs > CA_NI_TX_RING_SIZE - CA_NI_TX_RESERVE_DESC)) {
+		tx->drop_oversize++;
+		ndev->stats.tx_dropped++;
+		dev_kfree_skb_any(skb);
+		return NETDEV_TX_OK;
+	}
+	if (cortina_ni_lso_para0(skb, len, &lso0)) {
 		ndev->stats.tx_dropped++;
 		dev_kfree_skb_any(skb);
 		return NETDEV_TX_OK;
@@ -1629,7 +1777,7 @@ netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 	/* same masked allocation as the OMCI path */
 	free_slots = ~(unsigned long)tx->pon_busy &
 		     GENMASK(CA_NI_PON_TX_SLOTS - 1, 0);
-	if (cortina_ni_txq_free_desc(q) <= CA_NI_TX_RESERVE_DESC + 2 ||
+	if (cortina_ni_txq_free_desc(q) < CA_NI_TX_RESERVE_DESC + nr_descs ||
 	    !free_slots) {
 		tx->pon_fail++;
 		ndev->stats.tx_dropped++;
@@ -1638,23 +1786,14 @@ netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 		return NETDEV_TX_OK;
 	}
 	slot = __ffs(free_slots);
-
-	daddr = dma_map_single(ni->dev, skb->data, len, DMA_TO_DEVICE);
-	if (unlikely(dma_mapping_error(ni->dev, daddr))) {
-		tx->drop_nomap++;
-		ndev->stats.tx_dropped++;
-		spin_unlock(&q->lock);
-		dev_kfree_skb_any(skb);
-		return NETDEV_TX_OK;
-	}
-	WARN_ON_ONCE(upper_32_bits(daddr));
 	tx->pon_busy |= BIT(slot);
+	skb_orphan(skb);
 
 	blk = (u8 *)tx->pon_buf + slot * CA_NI_PON_TX_SLOT_SZ;
 	blk_dma = tx->pon_buf_dma + slot * CA_NI_PON_TX_SLOT_SZ;
 
 	/*
-	 * header block {LSO para0 = 0, LSO para1 = pkt_size, HEADER_A} in the
+	 * header block {LSO para0, LSO para1 = pkt_size, HEADER_A} in the
 	 * same word order as the OMCI path
 	 */
 	lo = FIELD_PREP(CA_NI_PON_HDRA_LO_COS, voq % 8) |
@@ -1665,43 +1804,20 @@ netdev_tx_t cortina_ni_pon_data_tx(struct sk_buff *skb,
 	hi = CA_NI_PON_HDRA_HI_NO_DROP |
 	     FIELD_PREP(CA_NI_PON_HDRA_HI_POL_EN, 1) |
 	     FIELD_PREP(CA_NI_PON_HDRA_HI_POL_ID, voq);
-	w = (__le32 *)blk;
-	w[0] = 0;
-	w[1] = cpu_to_le32(len);
-	w[2] = cpu_to_le32(hi);
-	w[3] = cpu_to_le32(lo);
+	if (unlikely(cortina_ni_hdr_tx_queue(ni, q, skb, blk, blk_dma, lso0,
+					     len, hi, lo, 2 + slot, 1))) {
+		tx->pon_busy &= ~BIT(slot);
+		tx->drop_nomap++;
+		ndev->stats.tx_dropped++;
+		spin_unlock(&q->lock);
+		dev_kfree_skb_any(skb);
+		return NETDEV_TX_OK;
+	}
 
-	/* SOF + HP=01 header block (releases scratch slot on reclaim) */
-	desc = q->desc + q->wptr * CA_NI_TX_DESC_WORDS;
-	desc[0] = cpu_to_le32(lower_32_bits(blk_dma));
-	desc[1] = cpu_to_le32(CA_NI_TX_DESC1_SOF | CA_NI_TX_DESC1_HP0 |
-			      FIELD_PREP(CA_NI_TX_DESC1_HDR_LEN,
-					 CA_NI_PON_HDR_BLK_LEN));
-	q->slot[q->wptr].skb = NULL;
-	q->slot[q->wptr].addr = 0;
-	q->slot[q->wptr].len = 0;
-	q->slot[q->wptr].pon = 2 + slot;
-	q->slot[q->wptr].map_type = CA_NI_TX_MAP_NONE;
-	q->wptr = (q->wptr + 1) % CA_NI_TX_RING_SIZE;
-
-	/*
-	 * EOF = the frame (pon=1 with an skb: stats are counted here, not on
-	 * eth0)
-	 */
-	desc = q->desc + q->wptr * CA_NI_TX_DESC_WORDS;
-	desc[0] = cpu_to_le32(lower_32_bits(daddr));
-	desc[1] = cpu_to_le32(CA_NI_TX_DESC1_EOF |
-			      FIELD_PREP(CA_NI_TX_DESC1_HDR_LEN, len));
-	q->slot[q->wptr].skb = skb;
-	q->slot[q->wptr].addr = daddr;
-	q->slot[q->wptr].len = len;
-	q->slot[q->wptr].pon = 1;
-	q->slot[q->wptr].map_type = CA_NI_TX_MAP_SINGLE;
-	q->wptr = (q->wptr + 1) % CA_NI_TX_RING_SIZE;
-
+	segs = max_t(unsigned int, skb_shinfo(skb)->gso_segs, 1);
 	q->enq++;
 	tx->pon_data_enq++;
-	ndev->stats.tx_packets++;
+	ndev->stats.tx_packets += segs;
 	ndev->stats.tx_bytes += len;
 
 	skb_tx_timestamp(skb);	/* before the doorbell */
@@ -2151,6 +2267,8 @@ int cortina_ni_tx_probe(struct cortina_ni *ni)
 	ndev->features |= NETIF_F_RXCSUM | NETIF_F_IP_CSUM |
 			  NETIF_F_IPV6_CSUM | NETIF_F_SG | NETIF_F_TSO |
 			  NETIF_F_TSO6;
+	ndev->vlan_features |= NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM |
+			       NETIF_F_SG | NETIF_F_TSO | NETIF_F_TSO6;
 	netif_set_tso_max_size(ndev, FIELD_MAX(CA_NI_PON_HDRA_LO_PKT_SIZE));
 	netif_set_tso_max_segs(ndev, 16);
 	cortina_ni_tx_set_mac(ni, ndev);

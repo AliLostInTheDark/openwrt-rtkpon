@@ -1,4 +1,4 @@
-From c61a0f5330b2e9ade3884acd9f4d8c105cad9864 Mon Sep 17 00:00:00 2001
+From 3ae2c3717a7f9eb241513c373cec80040bedcebc Mon Sep 17 00:00:00 2001
 From: crysister <37686966+crysister@users.noreply.github.com>
 Date: Wed, 25 Nov 2026 19:11:44 +0000
 Subject: [PATCH] netfilter: flowtable: offload L2TPv2 and PPTP tunnels
@@ -27,12 +27,12 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  net/l2tp/l2tp_ppp.c                   | 139 ++++++++++++++++++++++++++
  net/netfilter/nf_flow_table_core.c    |   2 +
  net/netfilter/nf_flow_table_ip.c      |  18 ++--
- net/netfilter/nf_flow_table_offload.c | 122 ++++++++++++++++++++--
+ net/netfilter/nf_flow_table_offload.c | 110 +++++++++++++++++++-
  net/netfilter/nf_flow_table_path.c    |  19 ++++
- 9 files changed, 437 insertions(+), 14 deletions(-)
+ 9 files changed, 427 insertions(+), 12 deletions(-)
 
 diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
-index 3148e1a..ce890da 100644
+index 3148e1aff..ce890da3c 100644
 --- a/drivers/net/ppp/ppp_generic.c
 +++ b/drivers/net/ppp/ppp_generic.c
 @@ -1607,6 +1607,12 @@ static int ppp_fill_forward_path(struct net_device_path_ctx *ctx,
@@ -49,7 +49,7 @@ index 3148e1a..ce890da 100644
  	if (!pch)
  		return -ENODEV;
 diff --git a/drivers/net/ppp/pptp.c b/drivers/net/ppp/pptp.c
-index 90737cb..b45e647 100644
+index 90737cb71..b45e64710 100644
 --- a/drivers/net/ppp/pptp.c
 +++ b/drivers/net/ppp/pptp.c
 @@ -11,6 +11,7 @@
@@ -178,7 +178,7 @@ index 90737cb..b45e647 100644
  
  static struct proto pptp_sk_proto __read_mostly = {
 diff --git a/include/linux/netdevice.h b/include/linux/netdevice.h
-index 8725d04..a971dca 100644
+index 8725d04dd..a971dcac3 100644
 --- a/include/linux/netdevice.h
 +++ b/include/linux/netdevice.h
 @@ -881,6 +881,43 @@ enum net_device_path_type {
@@ -234,7 +234,7 @@ index 8725d04..a971dca 100644
  };
  
 diff --git a/include/net/netfilter/nf_flow_table.h b/include/net/netfilter/nf_flow_table.h
-index 0701801..0c68ee9 100644
+index 070180167..0c68ee9e5 100644
 --- a/include/net/netfilter/nf_flow_table.h
 +++ b/include/net/netfilter/nf_flow_table.h
 @@ -8,6 +8,7 @@
@@ -298,7 +298,7 @@ index 0701801..0c68ee9 100644
  		struct {
  			u32			ifindex;
 diff --git a/net/l2tp/l2tp_ppp.c b/net/l2tp/l2tp_ppp.c
-index dda3d12..f9a9517 100644
+index dda3d1233..f9a9517d2 100644
 --- a/net/l2tp/l2tp_ppp.c
 +++ b/net/l2tp/l2tp_ppp.c
 @@ -68,6 +68,8 @@
@@ -464,7 +464,7 @@ index dda3d12..f9a9517 100644
  
  static const struct proto_ops pppol2tp_ops;
 diff --git a/net/netfilter/nf_flow_table_core.c b/net/netfilter/nf_flow_table_core.c
-index 3ccd801..60ca25f 100644
+index 3ccd80144..60ca25fe4 100644
 --- a/net/netfilter/nf_flow_table_core.c
 +++ b/net/netfilter/nf_flow_table_core.c
 @@ -119,6 +119,8 @@ static int flow_offload_fill_route(struct flow_offload *flow,
@@ -477,7 +477,7 @@ index 3ccd801..60ca25f 100644
  	switch (route->tuple[dir].xmit_type) {
  	case FLOW_OFFLOAD_XMIT_DIRECT:
 diff --git a/net/netfilter/nf_flow_table_ip.c b/net/netfilter/nf_flow_table_ip.c
-index c986748..b04df04 100644
+index c986748f3..b04df04bc 100644
 --- a/net/netfilter/nf_flow_table_ip.c
 +++ b/net/netfilter/nf_flow_table_ip.c
 @@ -450,6 +450,12 @@ nf_flow_offload_ip_hook(void *priv, struct sk_buff *skb,
@@ -527,7 +527,7 @@ index c986748..b04df04 100644
  	case FLOW_OFFLOAD_XMIT_NEIGH:
  		rt = dst_rt6_info(tuplehash->tuple.dst_cache);
 diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
-index c5d5e26..5700cc9 100644
+index c5d5e2607..70c86e905 100644
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
 @@ -113,6 +113,59 @@ static int nf_flow_rule_match(struct nf_flow_match *match,
@@ -679,31 +679,8 @@ index c5d5e26..5700cc9 100644
  	other_tuple = &flow->tuplehash[!dir].tuple;
  	if (other_tuple->xmit_type == FLOW_OFFLOAD_XMIT_DIRECT)
  		return 0;
-@@ -1009,12 +1111,20 @@ static void flow_offload_work_add(struct flow_offload_work *offload)
- 	int err;
- 
- 	err = nf_flow_offload_alloc(offload, flow_rule);
--	if (err < 0)
-+	if (err < 0) {
-+		if (offload->flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.has_ppp_tun ||
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ppp_tun)
-+			flow_offload_teardown(offload->flow);
- 		return;
-+	}
- 
- 	err = flow_offload_rule_add(offload, flow_rule);
--	if (err < 0)
-+	if (err < 0) {
-+		if (offload->flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.has_ppp_tun ||
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ppp_tun)
-+			flow_offload_teardown(offload->flow);
- 		goto out;
-+	}
- 
- 	set_bit(IPS_HW_OFFLOAD_BIT, &offload->flow->ct->status);
- 
 diff --git a/net/netfilter/nf_flow_table_path.c b/net/netfilter/nf_flow_table_path.c
-index a510b7b..885e15a 100644
+index a510b7b60..885e15a20 100644
 --- a/net/netfilter/nf_flow_table_path.c
 +++ b/net/netfilter/nf_flow_table_path.c
 @@ -95,6 +95,8 @@ struct nft_forward_info {

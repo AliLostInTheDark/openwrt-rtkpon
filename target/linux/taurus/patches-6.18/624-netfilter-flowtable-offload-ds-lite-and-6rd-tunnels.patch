@@ -1,4 +1,4 @@
-From 61323bb13536ec367716c0f0a9cf15ad69d9aa08 Mon Sep 17 00:00:00 2001
+From d4e0e32257b6ddddbff08a5750de581a120a5113 Mon Sep 17 00:00:00 2001
 From: crysister <37686966+crysister@users.noreply.github.com>
 Date: Wed, 25 Nov 2026 19:11:44 +0000
 Subject: [PATCH] netfilter: flowtable: offload DS-Lite and 6RD tunnels
@@ -22,12 +22,12 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  net/ipv6/sit.c                        | 84 +++++++++++++++++++++++++++
  net/netfilter/nf_flow_table_core.c    |  6 +-
  net/netfilter/nf_flow_table_ip.c      |  8 ++-
- net/netfilter/nf_flow_table_offload.c | 76 +++++++++++++++++++++++-
+ net/netfilter/nf_flow_table_offload.c | 68 +++++++++++++++++++++-
  net/netfilter/nf_flow_table_path.c    | 25 +++++++-
- 8 files changed, 303 insertions(+), 12 deletions(-)
+ 8 files changed, 297 insertions(+), 10 deletions(-)
 
 diff --git a/include/linux/netdevice.h b/include/linux/netdevice.h
-index a971dca..5672b16 100644
+index a971dcac3..5672b168d 100644
 --- a/include/linux/netdevice.h
 +++ b/include/linux/netdevice.h
 @@ -882,6 +882,7 @@ enum net_device_path_type {
@@ -70,7 +70,7 @@ index a971dca..5672b16 100644
  };
  
 diff --git a/include/net/netfilter/nf_flow_table.h b/include/net/netfilter/nf_flow_table.h
-index 0c68ee9..8cb06bd 100644
+index 0c68ee9e5..8cb06bd58 100644
 --- a/include/net/netfilter/nf_flow_table.h
 +++ b/include/net/netfilter/nf_flow_table.h
 @@ -146,7 +146,8 @@ struct flow_offload_tuple {
@@ -109,7 +109,7 @@ index 0c68ee9..8cb06bd 100644
  		struct {
  			u32			ifindex;
 diff --git a/net/ipv6/ip6_tunnel.c b/net/ipv6/ip6_tunnel.c
-index e9a2fdb..ce7cff5 100644
+index e9a2fdbe4..ce7cff587 100644
 --- a/net/ipv6/ip6_tunnel.c
 +++ b/net/ipv6/ip6_tunnel.c
 @@ -48,6 +48,8 @@
@@ -218,7 +218,7 @@ index e9a2fdb..ce7cff5 100644
  
  #define IPXIPX_FEATURES (NETIF_F_SG |		\
 diff --git a/net/ipv6/sit.c b/net/ipv6/sit.c
-index d7d166c..e4101d7 100644
+index d7d166cd5..e4101d74e 100644
 --- a/net/ipv6/sit.c
 +++ b/net/ipv6/sit.c
 @@ -31,6 +31,7 @@
@@ -334,7 +334,7 @@ index d7d166c..e4101d7 100644
  
  static void ipip6_dev_free(struct net_device *dev)
 diff --git a/net/netfilter/nf_flow_table_core.c b/net/netfilter/nf_flow_table_core.c
-index 60ca25f..fc65be3 100644
+index 60ca25fe4..fc65be375 100644
 --- a/net/netfilter/nf_flow_table_core.c
 +++ b/net/netfilter/nf_flow_table_core.c
 @@ -120,7 +120,11 @@ static int flow_offload_fill_route(struct flow_offload *flow,
@@ -351,7 +351,7 @@ index 60ca25f..fc65be3 100644
  	switch (route->tuple[dir].xmit_type) {
  	case FLOW_OFFLOAD_XMIT_DIRECT:
 diff --git a/net/netfilter/nf_flow_table_ip.c b/net/netfilter/nf_flow_table_ip.c
-index b04df04..7dd78a1 100644
+index b04df04bc..7dd78a1a0 100644
 --- a/net/netfilter/nf_flow_table_ip.c
 +++ b/net/netfilter/nf_flow_table_ip.c
 @@ -453,7 +453,9 @@ nf_flow_offload_ip_hook(void *priv, struct sk_buff *skb,
@@ -377,7 +377,7 @@ index b04df04..7dd78a1 100644
  
  	ret = nf_flow_offload_ipv6_forward(&ctx, flow_table, tuplehash, skb);
 diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
-index 5700cc9..5cb41be 100644
+index 70c86e905..ccdd1616c 100644
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
 @@ -166,6 +166,40 @@ static int nf_flow_rule_match(struct nf_flow_match *match,
@@ -483,30 +483,8 @@ index 5700cc9..5cb41be 100644
  		entry = flow_action_entry_next(flow_rule);
  		if (!entry)
  			return -E2BIG;
-@@ -1113,7 +1179,9 @@ static void flow_offload_work_add(struct flow_offload_work *offload)
- 	err = nf_flow_offload_alloc(offload, flow_rule);
- 	if (err < 0) {
- 		if (offload->flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.has_ppp_tun ||
--		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ppp_tun)
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ppp_tun ||
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.has_ip_tun ||
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ip_tun)
- 			flow_offload_teardown(offload->flow);
- 		return;
- 	}
-@@ -1121,7 +1189,9 @@ static void flow_offload_work_add(struct flow_offload_work *offload)
- 	err = flow_offload_rule_add(offload, flow_rule);
- 	if (err < 0) {
- 		if (offload->flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.has_ppp_tun ||
--		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ppp_tun)
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ppp_tun ||
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_ORIGINAL].tuple.has_ip_tun ||
-+		    offload->flow->tuplehash[FLOW_OFFLOAD_DIR_REPLY].tuple.has_ip_tun)
- 			flow_offload_teardown(offload->flow);
- 		goto out;
- 	}
 diff --git a/net/netfilter/nf_flow_table_path.c b/net/netfilter/nf_flow_table_path.c
-index 885e15a..39a5ea9 100644
+index 885e15a20..39a5ea9a0 100644
 --- a/net/netfilter/nf_flow_table_path.c
 +++ b/net/netfilter/nf_flow_table_path.c
 @@ -96,7 +96,11 @@ struct nft_forward_info {

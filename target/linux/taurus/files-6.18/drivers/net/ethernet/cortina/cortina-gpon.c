@@ -3819,8 +3819,16 @@ static void cg_wan_create(struct cortina_gpon *cg)
 	ndev->netdev_ops = &cg_wan_ops;
 	ndev->ethtool_ops = &cg_wan_ethtool_ops;
 	/* sch_tbf offloads to ndo_setup_tc only with this set */
-	ndev->hw_features |= NETIF_F_HW_TC;
-	ndev->features |= NETIF_F_HW_TC;
+	ndev->hw_features |= NETIF_F_HW_TC | NETIF_F_RXCSUM | NETIF_F_IP_CSUM |
+			     NETIF_F_IPV6_CSUM | NETIF_F_SG | NETIF_F_TSO |
+			     NETIF_F_TSO6;
+	ndev->features |= NETIF_F_HW_TC | NETIF_F_RXCSUM | NETIF_F_IP_CSUM |
+			  NETIF_F_IPV6_CSUM | NETIF_F_SG | NETIF_F_TSO |
+			  NETIF_F_TSO6;
+	ndev->vlan_features |= NETIF_F_IP_CSUM | NETIF_F_IPV6_CSUM |
+			       NETIF_F_SG | NETIF_F_TSO | NETIF_F_TSO6;
+	netif_set_tso_max_size(ndev, FIELD_MAX(CA_NI_PON_HDRA_LO_PKT_SIZE));
+	netif_set_tso_max_segs(ndev, 16);
 	if (is_valid_ether_addr(cg->wan_addr))
 		eth_hw_addr_set(ndev, cg->wan_addr);
 	else

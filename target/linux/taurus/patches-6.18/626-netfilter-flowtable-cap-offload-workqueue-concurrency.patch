@@ -1,4 +1,4 @@
-From 57b6ad4eb97e83b31f9ab8eb57d41e5972ce0b96 Mon Sep 17 00:00:00 2001
+From fdefc9c1617e8cb33caaa842a10642c3e758fbe6 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Wed, 16 Dec 2026 19:45:19 +0530
 Subject: [PATCH] netfilter: flowtable: cap hardware offload workqueue
@@ -23,10 +23,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/net/netfilter/nf_flow_table_offload.c b/net/netfilter/nf_flow_table_offload.c
-index 5cb41be..9db381f 100644
+index ccdd1616c..eebf47b42 100644
 --- a/net/netfilter/nf_flow_table_offload.c
 +++ b/net/netfilter/nf_flow_table_offload.c
-@@ -1499,17 +1499,17 @@ EXPORT_SYMBOL_GPL(nf_flow_table_offload_setup);
+@@ -1487,17 +1487,17 @@ EXPORT_SYMBOL_GPL(nf_flow_table_offload_setup);
  int nf_flow_table_offload_init(void)
  {
  	nf_flow_offload_add_wq  = alloc_workqueue("nf_ft_offload_add",

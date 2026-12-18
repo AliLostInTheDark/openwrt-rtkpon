@@ -1328,10 +1328,8 @@ static int cortina_ppe_flow_parse_match(struct flow_rule *rule,
 		if (idev) {
 			lan_ingress = netif_is_any_bridge_port(idev) ||
 				      netif_is_bridge_master(idev);
-			if (lan_ingress && d->tuple.ipv6 && idev->ieee80211_ptr)
-				ret = -EOPNOTSUPP;
 			/* a downstream flow arriving on a tagged WAN */
-			if (!ret && !lan_ingress) {
+			if (!lan_ingress) {
 				d->wan_vid = cortina_ppe_wan_vid(idev);
 				if (d->wan_vid &&
 				    !cortina_ppe_wan_vlan_ok(idev, d->wan_vid,
