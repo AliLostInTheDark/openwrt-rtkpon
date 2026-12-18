@@ -1,4 +1,4 @@
-From a8cc13a0fd01f8f710904ce192c573a154da12cb Mon Sep 17 00:00:00 2001
+From e4e25795e6ec9b587d5a2320d5824de8953b7764 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 14 Dec 2026 22:00:00 +0530
 Subject: [PATCH] wifi: rtw89: send the station RSSI to the AP firmware rate
@@ -8,11 +8,12 @@ The vendor driver pushes the per-station RSSI to the firmware's rate
 adaptation from its BB watchdog (halbb_ra_rssi_setting_watchdog(),
 RA class, RSSI_SETTING function, one 8-byte entry per station, the last
 one flagged and the rest of the 128-entry array marked unused). The AP
-firmware of the RTL8852C selects rates with it. rtw89 never sent it.
+firmware of the RTL8852C and RTL8192XB selects rates with it. rtw89 never
+sent it.
 
 Send the list from the track work, next to the RA mask update. The fixed
 rate fields stay clear, as the MACID config already carries the rate
-mask. Limited to the RTL8852C, which runs the AP firmware.
+mask. Limited to RTL8852C and RTL8192XB, which run the AP firmware.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
@@ -24,7 +25,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  5 files changed, 115 insertions(+)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index d6e99d6..177ad73 100644
+index ad99360..642314f 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -5882,6 +5882,7 @@ static void rtw89_track_work(struct wiphy *wiphy, struct wiphy_work *work)
@@ -119,7 +120,7 @@ index a39dd09..bf0e3ad 100644
  int rtw89_fw_h2c_cxdrv_init(struct rtw89_dev *rtwdev, u8 type);
  int rtw89_fw_h2c_cxdrv_init_v7(struct rtw89_dev *rtwdev, u8 type);
 diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
-index e0825db..60b5a21 100644
+index e0825db..05cd2d1 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
 @@ -745,6 +745,72 @@ static void rtw89_phy_ra_update_sta_iter(void *data, struct ieee80211_sta *sta)
@@ -169,7 +170,7 @@ index e0825db..60b5a21 100644
 +	struct rtw89_ra_rssi_iter_data iter = {};
 +	unsigned int i;
 +
-+	if (rtwdev->chip->chip_id != RTL8852C)
++	if (!rtw89_is_rtl8852cx(rtwdev))
 +		return;
 +
 +	iter.stas = kcalloc(RTW89_H2C_RA_RSSI_MAX_STA, sizeof(*iter.stas),

@@ -1,4 +1,4 @@
-From b3b91788eb4b183157773534728c4cf519451b1b Mon Sep 17 00:00:00 2001
+From 82149938ea4c06b2eb9a3c7d81e5e14e591a616c Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 14 Dec 2026 18:00:00 +0530
 Subject: [PATCH] wifi: rtw89: complete the AP TWT responder
@@ -31,7 +31,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  7 files changed, 130 insertions(+)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index f6ebb57..49b4bd7 100644
+index f7128fe..4676bd6 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -4502,6 +4502,17 @@ static void rtw89_core_flush_ppdu_rx_queue(struct rtw89_dev *rtwdev,
@@ -66,7 +66,7 @@ index f6ebb57..49b4bd7 100644
  	rcu_read_lock();
  
  	rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev, macid);
-@@ -6947,6 +6965,7 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
+@@ -6946,6 +6964,7 @@ void rtw89_core_stop(struct rtw89_dev *rtwdev)
  	synchronize_rcu();
  
  	wiphy_work_cancel(wiphy, &rtwdev->c2h_work);
@@ -74,7 +74,7 @@ index f6ebb57..49b4bd7 100644
  	wiphy_work_cancel(wiphy, &rtwdev->cancel_6ghz_probe_work);
  	wiphy_work_cancel(wiphy, &btc->eapol_notify_work);
  	wiphy_work_cancel(wiphy, &btc->arp_notify_work);
-@@ -7227,6 +7246,7 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
+@@ -7226,6 +7245,7 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
  	rtw89_init_wait(&rtwdev->mac.ps_wait);
  
  	wiphy_work_init(&rtwdev->c2h_work, rtw89_fw_c2h_work);
@@ -82,7 +82,7 @@ index f6ebb57..49b4bd7 100644
  	wiphy_work_init(&rtwdev->ips_work, rtw89_ips_work);
  	wiphy_work_init(&rtwdev->cancel_6ghz_probe_work, rtw89_cancel_6ghz_probe_work);
  	INIT_WORK(&rtwdev->load_firmware_work, rtw89_load_firmware_work);
-@@ -8158,6 +8178,22 @@ void rtw89_core_twt_teardown_flow(struct rtw89_dev *rtwdev,
+@@ -8157,6 +8177,22 @@ void rtw89_core_twt_teardown_flow(struct rtw89_dev *rtwdev,
  
  	rtwsta_link->twt_flowid_mask &= ~BIT(flowid);
  	rtwdev->twt_table_mask &= ~BIT(flow->table_id);

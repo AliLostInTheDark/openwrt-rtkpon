@@ -1,4 +1,4 @@
-From f29a2e9ca0344c3785292299a4087dc7931922f3 Mon Sep 17 00:00:00 2001
+From 9483c2819dda6f4fc366732461db47aa6c6d8f43 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Wed, 16 Dec 2026 19:43:53 +0530
 Subject: [PATCH] wifi: rtw89: group busy HE clients for DL OFDMA in FW TX mode
@@ -28,7 +28,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  4 files changed, 147 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index efe5ef6..e26d432 100644
+index c4363b3..a2862da 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -5474,6 +5474,143 @@ static void rtw89_track_ps_work(struct wiphy *wiphy, struct wiphy_work *work)
@@ -191,7 +191,7 @@ index efe5ef6..e26d432 100644
  
  	if (vif->type == NL80211_IFTYPE_STATION) {
  		rtw89_fw_h2c_set_bcn_fltr_cfg(rtwdev, rtwvif_link, false);
-@@ -6682,6 +6821,8 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
+@@ -6681,6 +6820,8 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
  	bool no_bbmcu = !rtwdev->chip->bbmcu_nr;
  	int ret;
  

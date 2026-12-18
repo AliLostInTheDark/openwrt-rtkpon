@@ -1,4 +1,4 @@
-From 3357b9e0abb8d589857d8ab0f791762de1c69f8f Mon Sep 17 00:00:00 2001
+From 599ae7cd62032cd5477456badef5f6fe96397f6e Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 14 Dec 2026 23:00:00 +0530
 Subject: [PATCH] wifi: rtw89: send the channel and TX power table offload to
@@ -11,9 +11,9 @@ turns on the firmware's TX power table offload. The RU scheduler of the
 AP firmware depends on both to place resource units and to set the power
 of OFDMA frames.
 
-Send them from start_ap on the RTL8852C when fw_tx_mode is on, the only
-case where the firmware schedules OFDMA. The power table body stays zero
-as in the vendor driver, which only enables the offload.
+Send them from start_ap on RTL8852C and RTL8192XB when fw_tx_mode is on,
+the cases where the firmware schedules OFDMA. The power table body stays
+zero as in the vendor driver, which only enables the offload.
 
 Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 ---
@@ -179,14 +179,14 @@ index bf0e3ad..74fae08 100644
  int rtw89_fw_h2c_cxdrv_init(struct rtw89_dev *rtwdev, u8 type);
  int rtw89_fw_h2c_cxdrv_init_v7(struct rtw89_dev *rtwdev, u8 type);
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index 79d44f0..ec2ea7f 100644
+index 79d44f0..e77a081 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
 @@ -855,6 +855,10 @@ static int rtw89_ops_start_ap(struct ieee80211_hw *hw,
  	}
  
  	rtw89_mac_bfer_init(rtwdev, rtwvif_link);
-+	if (rtw89_fw_tx_mode && rtwdev->chip->chip_id == RTL8852C) {
++	if (rtw89_fw_tx_mode && rtw89_is_rtl8852cx(rtwdev)) {
 +		rtw89_fw_h2c_ru_chan_info(rtwdev, chan, rtwvif_link->phy_idx);
 +		rtw89_fw_h2c_ru_pwr_tbl_ofld(rtwdev, rtwvif_link->phy_idx);
 +	}

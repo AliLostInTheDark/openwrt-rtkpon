@@ -1,0 +1,79 @@
+From 42670aa331ac99b6b0da835c13b1ccd8fb2738e3 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 18 Dec 2026 12:48:31 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: fix eFEM RX_DCK retries, AP CFO filter,
+ and PD_BOOST_EN
+
+- Pass retry_limit=3 to _rx_dck() on eFEM boards (RFE 54) so _rx_dck_rek_check() runs and retries like vendor halrf_8852c.c instead of skipping straight to recovery.
+- Skip macid 0 broadcast/OBSS frames in rtw89_phy_cfo_parse() when macid 0 is not an associated peer (AP mode), matching vendor halbb_cfo_trk.c, under rcu_read_lock().
+- Enable R_PD_BOOST_EN (0x49e8[7]) on RTL8852C only for 160 MHz when pri_ch_idx is not in {1, 2, 7, 8} (matching halbb_8852c_api.c), while preserving PD_BOOST_EN=1 on RTL8192XB (which does not clear it on 20/40 MHz).
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/phy.c             | 10 ++++++++++
+ drivers/net/wireless/realtek/rtw89/rtw8852c_common.c | 12 ++++++++++--
+ drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c    |  2 +-
+ 3 files changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 3e56e54..2d2a34a 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -5551,6 +5551,16 @@ void rtw89_phy_cfo_parse(struct rtw89_dev *rtwdev, s16 cfo_val,
+ 		return;
+ 	}
+ 
++	if (macid == 0 && rtwdev->total_sta_assoc > 0) {
++		bool assoc;
++
++		rcu_read_lock();
++		assoc = !!rtw89_assoc_link_rcu_dereference(rtwdev, 0);
++		rcu_read_unlock();
++		if (!assoc)
++			return;
++	}
++
+ 	cfo->cfo_tail[macid] += cfo_val;
+ 	cfo->cfo_cnt[macid]++;
+ 	cfo->packet_count++;
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+index cd3575f..cc7b0ae 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_common.c
+@@ -446,10 +446,18 @@ static void __rtw8852cx_spur_elimination(struct rtw89_dev *rtwdev,
+ 	if (!rtw89_rfe_has_efem(rtwdev))
+ 		rtw8852cx_spur_suppress(rtwdev, chan, pri_ch_idx, phy_idx);
+ 
+-	if (pri_ch_idx == RTW89_SC_20_UP3X || pri_ch_idx == RTW89_SC_20_LOW3X)
++	if (rtwdev->chip->chip_id == RTL8852C) {
++		if (chan->band_width == RTW89_CHANNEL_WIDTH_160 &&
++		    pri_ch_idx != RTW89_SC_20_UPPER && pri_ch_idx != RTW89_SC_20_LOWER &&
++		    pri_ch_idx != RTW89_SC_20_UP3X && pri_ch_idx != RTW89_SC_20_LOW3X)
++			rtw89_phy_write32_idx(rtwdev, R_PD_BOOST_EN, B_PD_BOOST_EN, 1, phy_idx);
++		else
++			rtw89_phy_write32_idx(rtwdev, R_PD_BOOST_EN, B_PD_BOOST_EN, 0, phy_idx);
++	} else if (pri_ch_idx == RTW89_SC_20_UP3X || pri_ch_idx == RTW89_SC_20_LOW3X) {
+ 		rtw89_phy_write32_idx(rtwdev, R_PD_BOOST_EN, B_PD_BOOST_EN, 0, phy_idx);
+-	else
++	} else {
+ 		rtw89_phy_write32_idx(rtwdev, R_PD_BOOST_EN, B_PD_BOOST_EN, 1, phy_idx);
++	}
+ }
+ 
+ static
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+index b967b88..3f59124 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+@@ -4412,7 +4412,7 @@ static void _rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy,
+ 
+ void rtw8852c_rx_dck(struct rtw89_dev *rtwdev, enum rtw89_phy_idx phy, bool is_afe)
+ {
+-	_rx_dck(rtwdev, phy, is_afe, 1);
++	_rx_dck(rtwdev, phy, is_afe, rtw89_rfe_has_efem(rtwdev) ? 3 : 1);
+ }
+ 
+ #define RTW8852C_RX_DCK_TH 12
+-- 
+2.43.0
+

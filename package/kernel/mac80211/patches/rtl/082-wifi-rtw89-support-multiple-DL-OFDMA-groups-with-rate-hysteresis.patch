@@ -1,4 +1,4 @@
-From a0374b9d1cb594869575f33a13ceafb762862e1d Mon Sep 17 00:00:00 2001
+From b5d66937173f032141a8524632b6f3d90b269027 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 14 Dec 2026 10:47:56 +0530
 Subject: [PATCH] wifi: rtw89: support multiple DL OFDMA groups with rate
@@ -12,7 +12,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  3 files changed, 155 insertions(+), 65 deletions(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index 9ac07b1..dac2fec 100644
+index ab68508..6c6c174 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -5501,7 +5501,7 @@ struct rtw89_ofdma_cand {
@@ -287,7 +287,7 @@ index 9ac07b1..dac2fec 100644
  }
  
  static void rtw89_track_work(struct wiphy *wiphy, struct wiphy_work *work)
-@@ -6883,7 +6957,7 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
+@@ -6882,7 +6956,7 @@ int rtw89_core_start(struct rtw89_dev *rtwdev)
  	bool no_bbmcu = !rtwdev->chip->bbmcu_nr;
  	int ret;
  

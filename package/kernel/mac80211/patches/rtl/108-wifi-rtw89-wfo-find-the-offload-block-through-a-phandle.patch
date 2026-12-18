@@ -1,4 +1,4 @@
-From 3f378aebbb4bfec4a601319704536a5892df8feb Mon Sep 17 00:00:00 2001
+From e1356eb3dcc577a269ef590c5c9a835c30eded68 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Wed, 16 Dec 2026 19:43:54 +0530
 Subject: [PATCH] wifi: rtw89: wfo: find the offload block through a phandle
@@ -22,10 +22,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  3 files changed, 36 insertions(+), 149 deletions(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index db53f00..f7e5988 100644
+index 36430dd..2ba911e 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -8151,8 +8151,9 @@ static int rtw89_core_register_hw(struct rtw89_dev *rtwdev)
+@@ -8155,8 +8155,9 @@ static int rtw89_core_register_hw(struct rtw89_dev *rtwdev)
  
  	hw->wiphy->sar_capa = &rtw89_sar_capa;
  

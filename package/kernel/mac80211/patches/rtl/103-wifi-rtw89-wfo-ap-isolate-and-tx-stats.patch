@@ -1,4 +1,4 @@
-From 164c7d80713b87121221349a03fc086130d8921d Mon Sep 17 00:00:00 2001
+From f8b855264a1c0a8935a419dd3c2630764f651c6c Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 14 Dec 2026 03:48:06 +0530
 Subject: [PATCH] wifi: rtw89: wire ap_isolate and TX shortcut stats to WFO
@@ -14,10 +14,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  2 files changed, 23 insertions(+)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index 7673679..2e4ec82 100644
+index aa9dfef..a2d4f07 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
-@@ -773,6 +773,9 @@ static void rtw89_ops_vif_cfg_changed(struct ieee80211_hw *hw,
+@@ -774,6 +774,9 @@ static void rtw89_ops_vif_cfg_changed(struct ieee80211_hw *hw,
  
  		rtw89_fw_h2c_tx_history(rtwdev, mac_id);
  	}

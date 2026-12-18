@@ -1,4 +1,4 @@
-From 098296c44890680eb9eb46c72dcc7edd63210818 Mon Sep 17 00:00:00 2001
+From c815541d4f942532ff5fab303410cb7ed9a524ba Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Mon, 14 Dec 2026 04:43:42 +0530
 Subject: [PATCH] wifi: rtw89: wire 4-address WDS/STA offload to Cortina WFO
@@ -16,10 +16,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  3 files changed, 48 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index 2e4ec82..67e92ce 100644
+index a2d4f07..a38c107 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
-@@ -1108,6 +1108,17 @@ static int rtw89_ops_sta_state(struct ieee80211_hw *hw,
+@@ -1112,6 +1112,17 @@ static int rtw89_ops_sta_state(struct ieee80211_hw *hw,
  	return __rtw89_ops_sta_state(hw, vif, sta, old_state, new_state);
  }
  
@@ -37,7 +37,7 @@ index 2e4ec82..67e92ce 100644
  static int rtw89_ops_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
  			     struct ieee80211_vif *vif,
  			     struct ieee80211_sta *sta,
-@@ -2446,6 +2457,7 @@ const struct ieee80211_ops rtw89_ops = {
+@@ -2450,6 +2461,7 @@ const struct ieee80211_ops rtw89_ops = {
  	.conf_tx		= rtw89_ops_conf_tx,
  	.get_txpower		= rtw89_ops_get_txpower,
  	.sta_state		= rtw89_ops_sta_state,

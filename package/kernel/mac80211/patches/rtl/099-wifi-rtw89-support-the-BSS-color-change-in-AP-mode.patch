@@ -1,4 +1,4 @@
-From b5733f62c4aa2097692d06401fe3a3fb49284c10 Mon Sep 17 00:00:00 2001
+From ce0384c3afede38c664800b755b6fea28abaf466 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Wed, 16 Dec 2026 22:46:47 +0530
 Subject: [PATCH] wifi: rtw89: support the BSS color change in AP mode
@@ -19,10 +19,10 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  2 files changed, 10 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index 04fc881..61361de 100644
+index 5aa88f3..4a7fc99 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
-@@ -6946,6 +6946,7 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
+@@ -6945,6 +6945,7 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
  	struct ieee80211_vif *vif = rtwvif_to_vif(rtwvif);
  	struct rtw89_dev *rtwdev = rtwvif->rtwdev;
  	struct ieee80211_bss_conf *bss_conf;
@@ -30,7 +30,7 @@ index 04fc881..61361de 100644
  	unsigned int delay;
  
  	lockdep_assert_wiphy(wiphy);
-@@ -6956,7 +6957,8 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
+@@ -6955,7 +6956,8 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
  	rcu_read_lock();
  
  	bss_conf = rtw89_vif_rcu_dereference_link(rtwvif_link, true);
@@ -40,7 +40,7 @@ index 04fc881..61361de 100644
  		rcu_read_unlock();
  		return;
  	}
-@@ -6970,6 +6972,8 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
+@@ -6969,6 +6971,8 @@ void rtw89_core_csa_beacon_work(struct wiphy *wiphy, struct wiphy_work *work)
  
  		wiphy_delayed_work_queue(wiphy, &rtwvif_link->csa_beacon_work,
  					 usecs_to_jiffies(delay));
@@ -49,7 +49,7 @@ index 04fc881..61361de 100644
  	} else {
  		ieee80211_csa_finish(vif, rtwvif_link->link_id);
  	}
-@@ -8064,6 +8068,7 @@ static int rtw89_core_register_hw(struct rtw89_dev *rtwdev)
+@@ -8063,6 +8067,7 @@ static int rtw89_core_register_hw(struct rtw89_dev *rtwdev)
  	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_CAN_REPLACE_PTK0);
  	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_SCAN_RANDOM_SN);
  	wiphy_ext_feature_set(hw->wiphy, NL80211_EXT_FEATURE_SET_SCAN_DWELL);
@@ -58,7 +58,7 @@ index 04fc881..61361de 100644
  	ret = rtw89_core_set_supported_band(rtwdev);
  	if (ret) {
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index 59c1d7e..c13921d 100644
+index 0618c84..0db4ebf 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
 @@ -791,8 +791,11 @@ static void rtw89_ops_link_info_changed(struct ieee80211_hw *hw,

@@ -1,4 +1,4 @@
-From e95e39bd8fd98cfee0dff82eca101607f336a135 Mon Sep 17 00:00:00 2001
+From 65696116ee2346a685cba38383f985ac519eec20 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Wed, 16 Dec 2026 03:15:14 +0530
 Subject: [PATCH] wifi: rtw89: support DFS radar detection on the RTL8852C
@@ -93,7 +93,7 @@ index c0ef358..2fb382b 100644
  
  int rtw89_chanctx_ops_assign_vif(struct rtw89_dev *rtwdev,
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index 177ad73..04fc881 100644
+index 642314f..5aa88f3 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -217,6 +217,27 @@ static const struct ieee80211_iface_combination rtw89_iface_combs[] = {
@@ -170,7 +170,7 @@ index 177ad73..04fc881 100644
  	default:
  		rtw89_debug(rtwdev, RTW89_DBG_TXRX, "unhandled pkt_type=%d\n",
  			    desc_info->pkt_type);
-@@ -7384,6 +7437,7 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
+@@ -7383,6 +7436,7 @@ int rtw89_core_init(struct rtw89_dev *rtwdev)
  	INIT_LIST_HEAD(&rtwdev->ba_list);
  	INIT_LIST_HEAD(&rtwdev->forbid_ba_list);
  	INIT_LIST_HEAD(&rtwdev->rtwvifs_list);
@@ -178,7 +178,7 @@ index 177ad73..04fc881 100644
  	INIT_LIST_HEAD(&rtwdev->early_h2c_list);
  	for (band = NL80211_BAND_2GHZ; band < NUM_NL80211_BANDS; band++) {
  		if (!(rtwdev->chip->support_bands & BIT(band)))
-@@ -8299,7 +8353,10 @@ struct rtw89_dev *rtw89_alloc_ieee80211_hw(struct device *device,
+@@ -8298,7 +8352,10 @@ struct rtw89_dev *rtw89_alloc_ieee80211_hw(struct device *device,
  		      RTW89_CHK_FW_FEATURE(NOTIFY_AP_INFO, &early_fw) &&
  		      RTW89_MLD_NON_STA_LINK_NUM == 1;
  
@@ -954,7 +954,7 @@ index 807536a..1b8ca25 100644
  int rtw89_mac_cfg_ppdu_status(struct rtw89_dev *rtwdev, u8 mac_idx, bool enable)
  {
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index ec2ea7f..59c1d7e 100644
+index e77a081..0618c84 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
 @@ -98,12 +98,19 @@ static int rtw89_ops_config(struct ieee80211_hw *hw, int radio_idx, u32 changed)

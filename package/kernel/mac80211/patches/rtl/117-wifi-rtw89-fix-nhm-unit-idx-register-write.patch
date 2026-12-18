@@ -1,0 +1,31 @@
+From aa2ee85ce9aa85e6a41a0c88be2588a36026635a Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 18 Dec 2026 12:48:32 +0530
+Subject: [PATCH] wifi: rtw89: phy: fix NHM time unit register write in
+ rtw89_phy_nhm_set()
+
+rtw89_phy_nhm_set() wrote period instead of unit_idx to the
+ccx->nhm_unit_mask field when configuring the NHM monitor interval.
+Pass unit_idx so the hardware programs the intended NHM time unit.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/phy.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index cfcdd18..1dda292 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -7101,7 +7101,7 @@ static int rtw89_phy_nhm_set(struct rtw89_dev *rtwdev,
+ 		rtw89_phy_write32_idx(rtwdev, ccx->nhm_config,
+ 				      ccx->nhm_period_mask, period, bb->phy_idx);
+ 		rtw89_phy_write32_idx(rtwdev, ccx->nhm_config,
+-				      ccx->nhm_unit_mask, period, bb->phy_idx);
++				      ccx->nhm_unit_mask, unit_idx, bb->phy_idx);
+ 
+ 		env->nhm_mntr_time = para->mntr_time;
+ 		env->ccx_period = period;
+-- 
+2.43.0
+

@@ -1,0 +1,250 @@
+From 244c88e9f1ca97500a570861610575907c07a467 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Thu, 17 Dec 2026 14:05:00 +0530
+Subject: [PATCH] wifi: rtw89: fix multi-STA CFO throughput weighting
+
+The multi-STA CFO tracker never accumulated cfo_khz_all_tp_wgt, so the
+weighted average was always zero, and it iterated the first macids
+instead of the associated links (including macid 0 and skipping stations
+at higher macids). It also left sta_cfo_tolerance at zero, and the CFO
+watchdog looked only at TX throughput, so RX-heavy traffic never enabled
+enhanced tracking.
+
+Accumulate each macid's RX PHY rate per packet like vendor
+halbb_cfo_trk.c, weight the per-STA CFO averages by it over the
+associated links, default the 2G/5G tolerance to vendor values, and use
+TX+RX throughput in rtw89_phy_cfo_track().
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.h |  1 +
+ drivers/net/wireless/realtek/rtw89/phy.c  | 91 ++++++++++++++++++-----
+ drivers/net/wireless/realtek/rtw89/phy.h  |  2 +
+ 3 files changed, 76 insertions(+), 18 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index db623ce..c08cbf4 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -5829,6 +5829,7 @@ struct rtw89_cfo_tracking_info {
+ 	u32 sta_cfo_tolerance;
+ 	s32 cfo_tail[CFO_TRACK_MAX_USER];
+ 	u16 cfo_cnt[CFO_TRACK_MAX_USER];
++	u32 cfo_tp[CFO_TRACK_MAX_USER];
+ 	s32 cfo_avg_pre;
+ 	s32 cfo_avg[CFO_TRACK_MAX_USER];
+ 	s32 pre_cfo_avg[CFO_TRACK_MAX_USER];
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 2d2a34a..54e6ef0 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -2,6 +2,8 @@
+ /* Copyright(c) 2019-2020  Realtek Corporation
+  */
+ 
++#include <linux/math64.h>
++
+ #include "acpi.h"
+ #include "chan.h"
+ #include "coex.h"
+@@ -5287,10 +5289,10 @@ static s32 rtw89_phy_average_cfo_calc(struct rtw89_dev *rtwdev)
+ static s32 rtw89_phy_multi_sta_cfo_calc(struct rtw89_dev *rtwdev)
+ {
+ 	struct rtw89_cfo_tracking_info *cfo = &rtwdev->cfo_tracking;
+-	struct rtw89_traffic_stats *stats = &rtwdev->stats;
++	const struct rtw89_chan *chan = rtw89_chan_get(rtwdev, RTW89_CHANCTX_0);
+ 	s32 target_cfo = 0;
+ 	s32 cfo_khz_all = 0;
+-	s32 cfo_khz_all_tp_wgt = 0;
++	s64 cfo_khz_all_tp_wgt = 0;
+ 	s32 cfo_avg = 0;
+ 	s32 max_cfo_lb = BIT(31);
+ 	s32 min_cfo_ub = GENMASK(30, 0);
+@@ -5334,9 +5336,16 @@ static s32 rtw89_phy_multi_sta_cfo_calc(struct rtw89_dev *rtwdev)
+ 			    cfo_khz_all, sta_cnt, cfo_avg);
+ 		target_cfo = cfo_avg;
+ 	} else if (cfo->rtw89_multi_cfo_mode == RTW89_TP_BASED_AVG_MODE) {
++		struct rtw89_sta_link *rtwsta_link;
++
+ 		rtw89_debug(rtwdev, RTW89_DBG_CFO, "TP based avg mode\n");
+-		cfo_tol = cfo->sta_cfo_tolerance;
++		cfo_tol = chan->band_type == RTW89_BAND_2G ?
++			  CFO_STA_TOLERANCE_2G : CFO_STA_TOLERANCE_5G;
++		rcu_read_lock();
+ 		for (i = 0; i < CFO_TRACK_MAX_USER; i++) {
++			rtwsta_link = rtw89_assoc_link_rcu_dereference(rtwdev, i);
++			if (!rtwsta_link)
++				continue;
+ 			sta_cnt++;
+ 			if (cfo->cfo_cnt[i] != 0) {
+ 				cfo->cfo_avg[i] = phy_div(cfo->cfo_tail[i],
+@@ -5348,23 +5357,28 @@ static s32 rtw89_phy_multi_sta_cfo_calc(struct rtw89_dev *rtwdev)
+ 			max_cfo_lb = max(cfo->cfo_avg[i] - cfo_tol, max_cfo_lb);
+ 			min_cfo_ub = min(cfo->cfo_avg[i] + cfo_tol, min_cfo_ub);
+ 			cfo_khz_all += cfo->cfo_avg[i];
+-			/* need tp for each entry */
++			tp_all += cfo->cfo_tp[i];
++			cfo_khz_all_tp_wgt +=
++				(s64)cfo->cfo_avg[i] * cfo->cfo_tp[i];
++			cfo->pre_cfo_avg[i] = cfo->cfo_avg[i];
+ 			rtw89_debug(rtwdev, RTW89_DBG_CFO,
+-				    "[%d] cfo_avg=%d, tp=tbd\n",
+-				    i, cfo->cfo_avg[i]);
+-			if (sta_cnt >= rtwdev->total_sta_assoc)
+-				break;
++				    "[%d] cfo_avg=%d, tp=%u\n",
++				    i, cfo->cfo_avg[i], cfo->cfo_tp[i]);
+ 		}
+-		tp_all = stats->rx_throughput; /* need tp for each entry */
+-		cfo_avg =  phy_div(cfo_khz_all_tp_wgt, (s32)tp_all);
++		rcu_read_unlock();
++		if (tp_all)
++			cfo_avg = div_s64(cfo_khz_all_tp_wgt, (s32)tp_all);
++		else
++			cfo_avg = phy_div(cfo_khz_all, (s32)sta_cnt);
+ 
+ 		rtw89_debug(rtwdev, RTW89_DBG_CFO, "Assoc sta cnt=%d\n",
+ 			    sta_cnt);
+ 		rtw89_debug(rtwdev, RTW89_DBG_CFO, "Active sta cnt=%d\n",
+ 			    active_entry_cnt);
+ 		rtw89_debug(rtwdev, RTW89_DBG_CFO,
+-			    "Msta cfo with tp_wgt=%d, avg_cfo=%d\n",
+-			    cfo_khz_all_tp_wgt, cfo_avg);
++			    "Msta cfo with tp_wgt=%lld (tp=%u), avg_cfo=%d\n",
++			    (long long)cfo_khz_all_tp_wgt, (u32)tp_all,
++			    cfo_avg);
+ 		rtw89_debug(rtwdev, RTW89_DBG_CFO, "cfo_lb=%d,cfo_ub=%d\n",
+ 			    max_cfo_lb, min_cfo_ub);
+ 		if (max_cfo_lb <= min_cfo_ub) {
+@@ -5377,8 +5391,6 @@ static s32 rtw89_phy_multi_sta_cfo_calc(struct rtw89_dev *rtwdev)
+ 				    "No intersection of cfo tolerance windows\n");
+ 			target_cfo = phy_div(cfo_khz_all, (s32)sta_cnt);
+ 		}
+-		for (i = 0; i < CFO_TRACK_MAX_USER; i++)
+-			cfo->pre_cfo_avg[i] = cfo->cfo_avg[i];
+ 	}
+ 	rtw89_debug(rtwdev, RTW89_DBG_CFO, "Target cfo=%d\n", target_cfo);
+ 	return target_cfo;
+@@ -5390,6 +5402,7 @@ static void rtw89_phy_cfo_statistics_reset(struct rtw89_dev *rtwdev)
+ 
+ 	memset(&cfo->cfo_tail, 0, sizeof(cfo->cfo_tail));
+ 	memset(&cfo->cfo_cnt, 0, sizeof(cfo->cfo_cnt));
++	memset(&cfo->cfo_tp, 0, sizeof(cfo->cfo_tp));
+ 	cfo->packet_count = 0;
+ 	cfo->packet_count_pre = 0;
+ 	cfo->cfo_avg_pre = 0;
+@@ -5485,6 +5498,7 @@ void rtw89_phy_cfo_track(struct rtw89_dev *rtwdev)
+ {
+ 	struct rtw89_cfo_tracking_info *cfo = &rtwdev->cfo_tracking;
+ 	struct rtw89_traffic_stats *stats = &rtwdev->stats;
++	u32 tp = stats->tx_throughput + stats->rx_throughput;
+ 	bool is_ul_ofdma = false, ofdma_acc_en = false;
+ 
+ 	if (stats->rx_tf_periodic > CFO_TF_CNT_TH)
+@@ -5495,7 +5509,7 @@ void rtw89_phy_cfo_track(struct rtw89_dev *rtwdev)
+ 
+ 	switch (cfo->phy_cfo_status) {
+ 	case RTW89_PHY_DCFO_STATE_NORMAL:
+-		if (stats->tx_throughput >= CFO_TP_UPPER) {
++		if (tp >= CFO_TP_UPPER) {
+ 			cfo->phy_cfo_status = RTW89_PHY_DCFO_STATE_ENHANCE;
+ 			cfo->cfo_trig_by_timer_en = true;
+ 			cfo->cfo_timer_ms = CFO_COMP_PERIOD;
+@@ -5503,7 +5517,7 @@ void rtw89_phy_cfo_track(struct rtw89_dev *rtwdev)
+ 		}
+ 		break;
+ 	case RTW89_PHY_DCFO_STATE_ENHANCE:
+-		if (stats->tx_throughput <= CFO_TP_LOWER)
++		if (tp <= CFO_TP_LOWER)
+ 			cfo->phy_cfo_status = RTW89_PHY_DCFO_STATE_NORMAL;
+ 		else if (ofdma_acc_en &&
+ 			 cfo->phy_cfo_trk_cnt >= CFO_PERIOD_CNT)
+@@ -5517,7 +5531,7 @@ void rtw89_phy_cfo_track(struct rtw89_dev *rtwdev)
+ 		}
+ 		break;
+ 	case RTW89_PHY_DCFO_STATE_HOLD:
+-		if (stats->tx_throughput <= CFO_TP_LOWER) {
++		if (tp <= CFO_TP_LOWER) {
+ 			cfo->phy_cfo_status = RTW89_PHY_DCFO_STATE_NORMAL;
+ 			cfo->phy_cfo_trk_cnt = 0;
+ 			cfo->cfo_trig_by_timer_en = false;
+@@ -5532,7 +5546,7 @@ void rtw89_phy_cfo_track(struct rtw89_dev *rtwdev)
+ 	}
+ 	rtw89_debug(rtwdev, RTW89_DBG_CFO,
+ 		    "[CFO]WatchDog tp=%d,state=%d,timer_en=%d,trk_cnt=%d,thermal=%ld\n",
+-		    stats->tx_throughput, cfo->phy_cfo_status,
++		    tp, cfo->phy_cfo_status,
+ 		    cfo->cfo_trig_by_timer_en, cfo->phy_cfo_trk_cnt,
+ 		    ewma_thermal_read(&rtwdev->phystat.avg_thermal[0]));
+ 	if (cfo->cfo_trig_by_timer_en)
+@@ -5540,6 +5554,46 @@ void rtw89_phy_cfo_track(struct rtw89_dev *rtwdev)
+ 	rtw89_phy_cfo_dm(rtwdev);
+ }
+ 
++static const u16 rtw89_phy_cfo_rate_table[] = {
++	1, 2, 5, 11, 6, 9, 12, 18, 24, 36, 48, 54,
++	6, 13, 19, 26, 39, 52, 58, 65, 78, 87, 98, 108,
++	13, 26, 39, 52, 78, 104, 117, 130, 156, 173, 195, 217,
++	19, 39, 58, 78, 117, 156, 175, 195, 234, 260, 293, 325,
++	26, 52, 78, 104, 156, 208, 234, 260, 312, 347, 390, 433,
++};
++
++static u32 rtw89_phy_cfo_get_rx_rate(struct rtw89_dev *rtwdev, u16 hw_rate)
++{
++	u8 mode = rtw89_get_data_rate_mode(rtwdev, hw_rate);
++	u8 nss, mcs, idx;
++
++	if (mode == DATA_RATE_MODE_NON_HT) {
++		idx = rtw89_get_data_not_ht_idx(rtwdev, hw_rate);
++		if (idx >= ARRAY_SIZE(rtw89_phy_cfo_rate_table))
++			return 0;
++		return rtw89_phy_cfo_rate_table[idx];
++	}
++
++	if (mode == DATA_RATE_MODE_HT) {
++		idx = rtw89_get_data_ht_mcs(rtwdev, hw_rate);
++		nss = idx >> 3;
++		mcs = idx & 7;
++	} else if (mode == DATA_RATE_MODE_VHT || mode == DATA_RATE_MODE_HE) {
++		nss = rtw89_get_data_nss(rtwdev, hw_rate);
++		mcs = rtw89_get_data_mcs(rtwdev, hw_rate);
++	} else {
++		return 0;
++	}
++
++	if (nss >= 4 || mcs >= 12)
++		return 0;
++
++	idx = 12 + nss * 12 + mcs;
++	if (mode == DATA_RATE_MODE_HE)
++		return rtw89_phy_cfo_rate_table[idx] * 5 / 4;
++	return rtw89_phy_cfo_rate_table[idx];
++}
++
+ void rtw89_phy_cfo_parse(struct rtw89_dev *rtwdev, s16 cfo_val,
+ 			 struct rtw89_rx_phy_ppdu *phy_ppdu)
+ {
+@@ -5563,6 +5617,7 @@ void rtw89_phy_cfo_parse(struct rtw89_dev *rtwdev, s16 cfo_val,
+ 
+ 	cfo->cfo_tail[macid] += cfo_val;
+ 	cfo->cfo_cnt[macid]++;
++	cfo->cfo_tp[macid] += rtw89_phy_cfo_get_rx_rate(rtwdev, phy_ppdu->rate);
+ 	cfo->packet_count++;
+ }
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.h b/drivers/net/wireless/realtek/rtw89/phy.h
+index 19cbd63..397b232 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.h
++++ b/drivers/net/wireless/realtek/rtw89/phy.h
+@@ -90,6 +90,8 @@
+ #define CFO_COMP_PERIOD 250
+ #define CFO_COMP_WEIGHT 8
+ #define MAX_CFO_TOLERANCE 30
++#define CFO_STA_TOLERANCE_2G 30
++#define CFO_STA_TOLERANCE_5G 80
+ #define CFO_TF_CNT_TH 300
+ 
+ #define UL_TB_TF_CNT_L2H_TH 100
+-- 
+2.43.0
+
