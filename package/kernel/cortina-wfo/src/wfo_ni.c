@@ -293,7 +293,7 @@ static void wfo_ni_program(struct wfo_radio *r)
 
 static unsigned int ack_hold_us = WFO_AMSDU_TIMEOUT_US;
 module_param(ack_hold_us, uint, 0644);
-MODULE_PARM_DESC(ack_hold_us, "A-MSDU hold timeout in us (ACK dedup uses at least 1000)");
+MODULE_PARM_DESC(ack_hold_us, "A-MSDU hold timeout in us (0 = firmware default)");
 static unsigned int awake_limit;
 module_param(awake_limit, uint, 0644);
 MODULE_PARM_DESC(awake_limit, "frames queued per TID of an awake peer (0 = per radio default)");

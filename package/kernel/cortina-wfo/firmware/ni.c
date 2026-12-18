@@ -112,7 +112,7 @@ static inline u32 amsdu_timeout(volatile struct wfo_tx_mbox *mb, u32 policy)
 	u32 v = mb->amsdu_timeout_us;
 
 	if (policy & WFO_AMSDU_ACK_DEDUP)
-		return v > ACK_DEDUP_US ? v : ACK_DEDUP_US;
+		return v ? v : ACK_DEDUP_US;
 	return v ? v : (policy & WFO_AMSDU_SHORT_TIMER ? 500 : 1000);
 }
 

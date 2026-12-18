@@ -59,6 +59,10 @@ static unsigned int wfo_peer_flows(struct wfo_radio *r, unsigned int macid)
 	return active;
 }
 
+static bool ack_dedup = true;
+module_param(ack_dedup, bool, 0644);
+MODULE_PARM_DESC(ack_dedup, "Drop superseded TCP ACKs for an uploader in PE1 (default true)");
+
 static u32 wfo_amsdu_policy(const struct wfo_traffic_peer *p,
 			    unsigned int peer_max_subframes)
 {
@@ -75,7 +79,7 @@ static u32 wfo_amsdu_policy(const struct wfo_traffic_peer *p,
 	if (p->bandwidth == CORTINA_WFO_BW_160 && tx > 1300)
 		policy |= WFO_AMSDU_BATCH;
 	/* An uploader's TCP ACKs: queue them and send only the newest per flow */
-	if (p->mode == WFO_TRAFFIC_RX)
+	if (ack_dedup && p->mode == WFO_TRAFFIC_RX)
 		policy |= WFO_AMSDU_ACK_DEDUP;
 	/* Light 5 GHz downlink: flush partial A-MSDUs sooner */
 	if (p->band5g && rx > 16 && rx < 680 && tx < 16)
