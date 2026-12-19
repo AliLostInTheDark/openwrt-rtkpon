@@ -1,0 +1,59 @@
+From 391018f052b3d415297965a2579b55cb7181e953 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 19 Dec 2026 05:28:02 +0530
+Subject: [PATCH] wifi: rtw89: fix 8852C eFEM GI/LTF selection and 4xHE08 rate
+ report
+
+Stock halbb_ra.c only selects RTW_GILTF_SGI_4XHE08 on RTL8852C 160 MHz
+when rfe_idx < 50 (iFEM); eFEM boards such as RFE 54 use
+RTW_GILTF_2XHE08 instead. In addition, __rtw89_phy_c2h_ra_rpt_iter()
+omitted RTW89_GILTF_SGI_4XHE08 when decoding 0.8 us GI for both HE and
+EHT rate reports, causing 4x0.8 to fall through to GI 3.2 us and
+under-report the TX bitrate.
+
+Restrict RTW89_GILTF_SGI_4XHE08 selection to rfe_type < 50 to match
+stock halbb_ra.c, and include RTW89_GILTF_SGI_4XHE08 in the 0.8 us GI
+mapping for both HE and EHT.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/phy.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
+index 7d79152..5c95f62 100644
+--- a/drivers/net/wireless/realtek/rtw89/phy.c
++++ b/drivers/net/wireless/realtek/rtw89/phy.c
+@@ -292,6 +292,7 @@ static void rtw89_phy_ra_gi_ltf(struct rtw89_dev *rtwdev,
+ 	*fix_giltf_en = true;
+ 
+ 	if (rtwdev->chip->chip_id == RTL8852C &&
++	    rtwdev->efuse.rfe_type < 50 &&
+ 	    chan->band_width == RTW89_CHANNEL_WIDTH_160 &&
+ 	    rtw89_sta_link_has_su_mu_4xhe08(link_sta))
+ 		*fix_giltf = RTW89_GILTF_SGI_4XHE08;
+@@ -3486,7 +3487,9 @@ static void __rtw89_phy_c2h_ra_rpt_iter(struct rtw89_sta_link *rtwsta_link,
+ 		ra_report->txrate.nss  = format_v1 ?
+ 			u8_get_bits(rate, RTW89_RA_RATE_MASK_NSS_V1) + 1 :
+ 			u8_get_bits(rate, RTW89_RA_RATE_MASK_NSS) + 1;
+-		if (giltf == RTW89_GILTF_2XHE08 || giltf == RTW89_GILTF_1XHE08)
++		if (giltf == RTW89_GILTF_SGI_4XHE08 ||
++		    giltf == RTW89_GILTF_2XHE08 ||
++		    giltf == RTW89_GILTF_1XHE08)
+ 			ra_report->txrate.he_gi = NL80211_RATE_INFO_HE_GI_0_8;
+ 		else if (giltf == RTW89_GILTF_2XHE16 || giltf == RTW89_GILTF_1XHE16)
+ 			ra_report->txrate.he_gi = NL80211_RATE_INFO_HE_GI_1_6;
+@@ -3498,7 +3501,9 @@ static void __rtw89_phy_c2h_ra_rpt_iter(struct rtw89_sta_link *rtwsta_link,
+ 		ra_report->txrate.flags |= RATE_INFO_FLAGS_EHT_MCS;
+ 		ra_report->txrate.mcs = u8_get_bits(rate, RTW89_RA_RATE_MASK_MCS_V1);
+ 		ra_report->txrate.nss = u8_get_bits(rate, RTW89_RA_RATE_MASK_NSS_V1) + 1;
+-		if (giltf == RTW89_GILTF_2XHE08 || giltf == RTW89_GILTF_1XHE08)
++		if (giltf == RTW89_GILTF_SGI_4XHE08 ||
++		    giltf == RTW89_GILTF_2XHE08 ||
++		    giltf == RTW89_GILTF_1XHE08)
+ 			ra_report->txrate.eht_gi = NL80211_RATE_INFO_EHT_GI_0_8;
+ 		else if (giltf == RTW89_GILTF_2XHE16 || giltf == RTW89_GILTF_1XHE16)
+ 			ra_report->txrate.eht_gi = NL80211_RATE_INFO_EHT_GI_1_6;
+-- 
+2.43.0
+
