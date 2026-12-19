@@ -28,7 +28,7 @@ define KernelPackage/cortina-wfo
   TITLE:=Taurus packet engine Wi-Fi offload (WFO) for rtw89
   DEPENDS:=@TARGET_taurus +kmod-rtw89 +cortina-wfo-firmware
   FILES:=$(PKG_BUILD_DIR)/src/cortina-wfo.ko
-  AUTOLOAD:=$(call AutoLoad,65,cortina-wfo)
+  AUTOLOAD:=$(call AutoLoad,59,cortina-wfo)
 endef
 
 define KernelPackage/cortina-wfo/description
