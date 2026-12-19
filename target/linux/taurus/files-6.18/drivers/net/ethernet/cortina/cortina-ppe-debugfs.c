@@ -15,6 +15,7 @@
 static int cortina_ppe_entries_show(struct seq_file *m, void *private)
 {
 	struct cortina_ppe *ppe = m->private;
+	struct cortina_ppe_wifi_peer *peer;
 	u32 idx;
 	int i;
 
@@ -60,6 +61,17 @@ static int cortina_ppe_entries_show(struct seq_file *m, void *private)
 		for (i = 0; i < PPE_ACT_BYTES / 4; i++)
 			seq_printf(m, " %08x", le32_to_cpu(act[i]));
 		seq_putc(m, '\n');
+	}
+	list_for_each_entry(peer, &ppe->wifi_peers, list) {
+		u32 ldpid = 0;
+		int lut;
+
+		mutex_lock(ppe->l2_lock);
+		lut = cortina_ni_l2fe_fdb_lookup_idx(ppe->base, peer->addr, &ldpid);
+		mutex_unlock(ppe->l2_lock);
+		seq_printf(m, "wifi peer %pM %s route ldpid %u fdb idx %d ldpid %u\n",
+			   peer->addr, netdev_name(peer->dev), peer->ldpid, lut,
+			   ldpid);
 	}
 	mutex_unlock(&ppe->flow_lock);
 	return 0;
