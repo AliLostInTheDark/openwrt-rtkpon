@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 19 Dec 2026 22:52:13 +0530
+Subject: [PATCH] wifi: rtw89: 8852c: log the TSSI code words of the alignment
+ calibration
+
+The TSSI alignment calibration of an external FEM reads the TSSI code
+word of each path at four known power levels, then moves the alignment
+points by the error against the expected slope of two code words per
+step. Only a timeout was logged, so the measured values were lost.
+
+Print the four code words and the power levels of each path with the
+TSSI debug mask. The first pair should be 2 * (power[0] - power[1])
+apart and the second pair 2 * (power[2] - power[3]), so a path whose
+PA or FEM does not follow the requested power shows as code words that
+do not move with the power.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+index 3f59124ea362..66b8c49d79a8 100644
+--- a/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
++++ b/drivers/net/wireless/realtek/rtw89/rtw8852c_rfk.c
+@@ -4593,6 +4593,11 @@ static void _tssi_alimentk(struct rtw89_dev *rtwdev, u8 path,
+ 		}
+ 	}
+ 
++	rtw89_debug(rtwdev, RTW89_DBG_TSSI,
++		    "[TSSI PA K] S%d code words %u %u %u %u at power %d %d %d %d\n",
++		    path, cw[0], cw[1], cw[2], cw[3],
++		    power[0], power[1], power[2], power[3]);
++
+ 	rtw89_rfk_parser_by_cond(rtwdev, path == RF_PATH_A,
+ 				 &rtw8852c_tssi_alimk_stop_defs_a_tbl,
+ 				 &rtw8852c_tssi_alimk_stop_defs_b_tbl);
