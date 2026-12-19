@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 19 Dec 2026 09:21:19 +0530
+Subject: [PATCH] wifi: rtw89: stop restarting the device after repeated SER L2
+ resets
+
+When the WCPU hangs in its boot ROM, its watchdog times out again after
+every reset. The interrupt stays raised, so rtw89_ser_notify() ran for
+every interrupt: it printed a line, queued a message and scheduled the
+SER work each time. The log ring was overwritten within seconds, the
+L2 reset kept the wiphy lock, and the device was restarted in an
+endless loop.
+
+Ignore a further L2 error while an L2 reset is already running, as the
+state machine does with it anyway, but without the log line and the
+allocation. Count the L2 resets in a 60 second window. After the sixth,
+leave the device stopped and say so once. The L2 state is not left, as
+that would unmask the interrupts while the error is still raised. A
+driver reload or a reboot clears it.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.h |  2 ++
+ drivers/net/wireless/realtek/rtw89/ser.c  | 33 +++++++++++++++++++++--
+ 2 files changed, 33 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index d9927fb869fa..b56e5e7329d6 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6085,6 +6085,8 @@ struct rtw89_ser {
+ 	u8 state;
+ 	u8 alarm_event;
+ 	bool prehandle_l1;
++	unsigned long l2_storm_end;
++	unsigned int l2_storm_cnt;
+ 
+ 	struct rtw89_ser_count sw_cnt;
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/ser.c b/drivers/net/wireless/realtek/rtw89/ser.c
+index 8d5d36aa301a..3cefd321910f 100644
+--- a/drivers/net/wireless/realtek/rtw89/ser.c
++++ b/drivers/net/wireless/realtek/rtw89/ser.c
+@@ -16,6 +16,8 @@
+ #include "util.h"
+ 
+ #define SER_RECFG_TIMEOUT 1000
++#define SER_L2_STORM_WINDOW 60 /* seconds */
++#define SER_L2_STORM_MAX 5
+ 
+ enum ser_evt {
+ 	SER_EV_NONE,
+@@ -736,6 +738,20 @@ bottom:
+ 	INIT_LIST_HEAD(&rtwdev->rtwvifs_list);
+ }
+ 
++/* A WCPU stuck in its ROM raises the watchdog timeout again after every
++ * reset. Count the L2 resets in a window to tell it from a rare crash.
++ */
++static bool ser_l2_storm(struct rtw89_ser *ser)
++{
++	if (!ser->l2_storm_cnt || time_after(jiffies, ser->l2_storm_end)) {
++		ser->l2_storm_end = jiffies +
++				    secs_to_jiffies(SER_L2_STORM_WINDOW);
++		ser->l2_storm_cnt = 0;
++	}
++
++	return ++ser->l2_storm_cnt > SER_L2_STORM_MAX;
++}
++
+ static void ser_l2_reset_st_hdl(struct rtw89_ser *ser, u8 evt)
+ {
+ 	struct rtw89_dev *rtwdev = container_of(ser, struct rtw89_dev, ser);
+@@ -747,6 +763,15 @@ static void ser_l2_reset_st_hdl(struct rtw89_ser *ser, u8 evt)
+ 		ser_l2_reset_st_pre_hdl(ser);
+ 		wiphy_unlock(rtwdev->hw->wiphy);
+ 
++		if (ser_l2_storm(ser)) {
++			/* Stay in this state: leaving it would unmask the
++			 * interrupts again while the error is still raised.
++			 */
++			rtw89_err(rtwdev, "SER: more than %u L2 resets in %u s, leaving the device stopped\n",
++				  SER_L2_STORM_MAX, SER_L2_STORM_WINDOW);
++			break;
++		}
++
+ 		ieee80211_restart_hw(rtwdev->hw);
+ 		drv_resume_tx(ser);
+ 		ser_set_alarm(ser, SER_RECFG_TIMEOUT, SER_EV_L2_RECFG_TIMEOUT);
+@@ -831,8 +856,6 @@ int rtw89_ser_notify(struct rtw89_dev *rtwdev, u32 err)
+ {
+ 	u8 event = SER_EV_NONE;
+ 
+-	rtw89_info(rtwdev, "SER catches error: 0x%x\n", err);
+-
+ 	switch (err) {
+ 	case MAC_AX_ERR_L1_PREERR_DMAC: /* pre-M0 */
+ 		event = SER_EV_L1_RESET_PREPARE;
+@@ -860,6 +883,12 @@ int rtw89_ser_notify(struct rtw89_dev *rtwdev, u32 err)
+ 		break;
+ 	}
+ 
++	/* The error source stays raised until the L2 reset is done. */
++	if (event == SER_EV_L2_RESET && rtwdev->ser.state == SER_L2_RESET_ST)
++		return 0;
++
++	rtw89_info(rtwdev, "SER catches error: 0x%x\n", err);
++
+ 	if (event == SER_EV_NONE) {
+ 		rtw89_warn(rtwdev, "SER cannot recognize error: 0x%x\n", err);
+ 		return -EINVAL;
