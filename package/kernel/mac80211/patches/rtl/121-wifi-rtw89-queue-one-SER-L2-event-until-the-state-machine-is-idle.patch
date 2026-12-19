@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 19 Dec 2026 11:54:48 +0530
+Subject: [PATCH] wifi: rtw89: queue one SER L2 event until the state machine
+ is idle
+
+A WCPU watchdog timeout keeps its interrupt raised until the L2 reset
+is done, so rtw89_ser_notify() ran every few milliseconds before the
+state machine got to leave the idle state. Each call printed a line,
+allocated a message and queued the SER work. On a slow console this
+filled the log with hundreds of lines per second, and one board
+was reset by its watchdog while the console was still printing.
+
+Replace the check for an L2 reset in progress with a flag. Set it with
+the first L2 event and clear it when the state machine enters the idle
+state, so the events in between are dropped without a message. When the
+device is left stopped after repeated resets, the state machine stays
+out of idle and the flag keeps the later events out.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/wireless/realtek/rtw89/core.h | 1 +
+ drivers/net/wireless/realtek/rtw89/ser.c  | 9 +++++++--
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
+index b56e5e7329d6..3b87a0555612 100644
+--- a/drivers/net/wireless/realtek/rtw89/core.h
++++ b/drivers/net/wireless/realtek/rtw89/core.h
+@@ -6073,6 +6073,7 @@ enum rtw89_ser_rcvy_step {
+ 	RTW89_SER_DRV_STOP_RUN,
+ 	RTW89_SER_HAL_STOP_DMA,
+ 	RTW89_SER_SUPPRESS_LOG,
++	RTW89_SER_L2_PENDING,
+ 	RTW89_NUM_OF_SER_FLAGS
+ };
+ 
+diff --git a/drivers/net/wireless/realtek/rtw89/ser.c b/drivers/net/wireless/realtek/rtw89/ser.c
+index 3cefd321910f..439db0dd096a 100644
+--- a/drivers/net/wireless/realtek/rtw89/ser.c
++++ b/drivers/net/wireless/realtek/rtw89/ser.c
+@@ -450,6 +450,7 @@ static void ser_idle_st_hdl(struct rtw89_ser *ser, u8 evt)
+ 
+ 	switch (evt) {
+ 	case SER_EV_STATE_IN:
++		clear_bit(RTW89_SER_L2_PENDING, ser->flags);
+ 		rtw89_hci_recovery_complete(rtwdev);
+ 		if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
+ 			rtw89_wfo_attach(rtwdev);
+@@ -883,8 +884,12 @@ int rtw89_ser_notify(struct rtw89_dev *rtwdev, u32 err)
+ 		break;
+ 	}
+ 
+-	/* The error source stays raised until the L2 reset is done. */
+-	if (event == SER_EV_L2_RESET && rtwdev->ser.state == SER_L2_RESET_ST)
++	/* The error source stays raised until the L2 reset is done, so the
++	 * interrupt repeats every few ms. Queue one L2 event until the state
++	 * machine is idle again.
++	 */
++	if (event == SER_EV_L2_RESET &&
++	    test_and_set_bit(RTW89_SER_L2_PENDING, rtwdev->ser.flags))
+ 		return 0;
+ 
+ 	rtw89_info(rtwdev, "SER catches error: 0x%x\n", err);
