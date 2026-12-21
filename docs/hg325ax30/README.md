@@ -4,7 +4,7 @@ OpenWrt with Linux 6.18 for the **VSOL HG325AX30**, a GPON router ONU with Wi-Fi
 built on the Realtek RTL9607DQ "Taurus" (quad Cortex-A55). It replaces the vendor
 firmware and adds GPON with a userspace OMCI daemon, four Ethernet ports (one at
 2.5 Gbit/s), dual-band Wi-Fi 6 with open-source drivers, an FXS phone port, and
-hardware NAT offload, managed from LuCI. It has been run on GPON with an Airtel Fiber
+hardware NAT and Wi-Fi offload, managed from LuCI. It has been run on GPON with an Airtel Fiber
 OLT.
 
 Unlike a bridge-only ONU, this is a **router**: it does PPPoE/IPoE, NAT, DHCP, IPv6
@@ -54,6 +54,8 @@ your ISP credentials and factory calibration: keep it private.
 | Wi-Fi 6, 2.4 GHz and 5 GHz | 5 GHz at 20, 40, 80 and 160 MHz; several SSIDs per radio |
 | PPPoE and IPoE routing, IPv6 prefix delegation | Several prefixes can be requested (`reqprefix` list) |
 | Hardware NAT offload for IPv4 | Wired clients, both directions, line rate with the CPU idle |
+| Wi-Fi offload | Routed and bridged Wi-Fi to LAN traffic runs in the packet engine (`cortina-wfo`); power save works with it |
+| Hardware offload for IPv6 | Downstream proven over PPPoE; upload not tested |
 | FXS phone port | uvoice SIP stack, two-way audio, ring and hook detection, line test |
 | USB 3.0 storage and tethering drivers | Storage tested; tethering drivers are in the image |
 | LEDs, buttons, temperature sensors | PON, LOS, Internet, LAN, phone and USB LEDs follow their state |
@@ -68,7 +70,9 @@ your ISP credentials and factory calibration: keep it private.
 
 | Feature | What's missing |
 | --- | --- |
-| IPv6 hardware offload | Upstream flows are installed; the downstream direction and the hash for IPv6 keys are not proven on a wired client |
+| PPPoE half-bridge | Passes the PPPoE address to a router behind the ONU; never built or tested on this board |
+| Wi-Fi firmware watchdog | Reloads an `rtw89` driver after its firmware stops responding; not exercised by a real failure here |
+| DFS radar detection (5 GHz) | Not tested against radar |
 | TR-069 client (`cwmpd`) | Provisioning code is in, not tested against an ACS |
 | EPON | The EPON code is carried in `xpon-agent`; not tested on this board |
 | Dying gasp on a power cut | Sent on a power cut (seen on the serial console); not yet confirmed on the OLT side |
@@ -78,8 +82,9 @@ your ISP credentials and factory calibration: keep it private.
 
 | Limit | Why |
 | --- | --- |
-| Wi-Fi clients are not offloaded downstream | The hardware table only knows wired LAN ports, so those flows stay on the CPU |
-| Routed Wi-Fi traffic runs on the CPU | About 300 Mbit/s today; see [Measured performance](#measured-performance) |
+| DL OFDMA costs throughput | With two busy clients, total TCP throughput was lower with grouping than without |
+| UL OFDMA is off | Uplink TCP collapses when it is on |
+| No DL MU-MIMO | The AP sends single-user frames only |
 | GPON identity is configuration, not factory data | Serial and password are seeded from the stock configuration on the first boot |
 | The FXS firmware is not in the repository | The vendor files cannot be redistributed; the build takes them from your own unit |
 
@@ -89,8 +94,13 @@ your ISP credentials and factory calibration: keep it private.
   interoperability profiles, and re-ranging after a fibre outage without a reboot.
 - Four LAN ports as DSA switch ports, with LAN to LAN known unicast switched in
   hardware and VLAN-aware bridges.
-- Hardware flow offload for routed IPv4 NAT over PPPoE and IPoE, through the
-  Cortina packet engine and nftables flowtables.
+- Hardware flow offload for routed IPv4 NAT and IPv6 over PPPoE and IPoE, through
+  the Cortina packet engine and nftables flowtables.
+- Wi-Fi offload: the packet engine moves traffic between Wi-Fi and the LAN ports.
+- PPPoE half-bridge (from
+  [pppoe-half-bridge](https://github.com/PururinCollective/pppoe-half-bridge),
+  Open PON Foundation): the ONU keeps the PPPoE session and gives its address to
+  a router behind it.
 - Dual-band Wi-Fi 6 with open-source `rtw89` drivers: the RTL8852CE through
   upstream code with board fixes, and the RTL8192XB as our own driver port.
 - FXS telephony with `uvoice` and `udsp`, and a LuCI page for registration,
@@ -169,7 +179,7 @@ The stock firmware is VSOL's V1.0.00 (builds of August 2026) on the same hardwar
 | Hardware NAT | IPv4 TCP flows installed after 10 hits; IPv6 stays in software | IPv4 NAT flows (TCP and UDP) installed at once; IPv6 offload under test |
 | LAN to LAN | Not measured | Known unicast in hardware, misses go to the CPU |
 | Ethernet | 2.5G port supported | 2.5G, 1G, 100M and 10M tested on lan4 |
-| Wi-Fi flows | Software | Software |
+| Wi-Fi flows | Software | Packet engine, routed and bridged |
 
 ### Wi-Fi
 
@@ -201,7 +211,7 @@ The stock firmware is VSOL's V1.0.00 (builds of August 2026) on the same hardwar
 | Jumbo frames, 9000 bytes | 990 Mbit/s in, 952 Mbit/s out |
 | Routed IPv4 NAT, hardware path | Plan speed with the CPU about 98% idle |
 | 5 GHz, HE160 | About 650 Mbit/s up and 740 Mbit/s down |
-| Wi-Fi through the CPU | About 300 Mbit/s, limited by the software path |
+| Phone to LAN PC, offloaded | 563 to 946 Mbit/s with the CPU 5 to 10% busy |
 
 Numbers come from iperf3 and ISP speedtests on one unit and depend on the line.
 
@@ -355,7 +365,7 @@ Give each downstream interface one of them with `ip6assign` and `ip6class`.
 Both radios are off by default, like upstream devices. Enable them and add SSIDs
 in LuCI or with `uci`. Up to five APs per radio are allowed and work. The
 router image sets `disable_txpwr_lmt=1`: if you need the regulatory power
-limits, remove it in `/etc/modules.d/rtw89-options` and set your country.
+limits, remove it in `/etc/modules.d/60-rtw89-options` and set your country.
 
 ### Offload
 
@@ -365,8 +375,32 @@ uci set firewall.@defaults[0].flow_offloading_hw='1'
 uci commit firewall && fw4 reload
 ```
 
-Wired clients are offloaded. Wi-Fi clients' downstream flows are refused by the
-hardware and stay in software.
+Wired and Wi-Fi clients are offloaded.
+
+### PPPoE half-bridge
+
+Off by default, and not yet tested on this board. It gives the PPPoE address by
+DHCP to a router on one LAN port, which leaves `br-lan`. Set the port under
+Network > PPPoE Half-Bridge (there is no default), and put that port in its own
+firewall zone:
+
+```bash
+uci add firewall zone
+uci set firewall.@zone[-1].name='halfbridge'
+uci add_list firewall.@zone[-1].device='lan1'
+uci set firewall.@zone[-1].input='DROP'
+uci set firewall.@zone[-1].output='ACCEPT'
+uci set firewall.@zone[-1].forward='DROP'
+uci commit firewall && fw4 reload
+```
+
+```bash
+halfbridge port lan1
+```
+
+```bash
+halfbridge enable
+```
 
 ### Voice
 
