@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# PPPoE Half-Bridge, fw4 srcnat chain: the router has the PPPoE address, so
+# the masquerade of the wan zone must not rewrite it.
+
+oifname @halfbridge_wan ip saddr @halfbridge_src4 accept
