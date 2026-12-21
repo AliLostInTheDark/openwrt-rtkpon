@@ -1,0 +1,68 @@
+PPPoE Half-Bridge
+A project of the Open PON Foundation
+Project lead by Anime4000/RTL960x
+
+Copyright (C) 2026 Anime4000, Pururin Collective and contributors
+
+This file holds the attribution notices of this project. A fork, a copy, a
+port, or a firmware that contains this code keeps these notices
+(docs/ADOPTING.md).
+
+Members
+
+  Peter-PON           https://github.com/metal-stress/peter-pon-openwrt-falcon
+  rtk-pon             https://github.com/AliLostInTheDark/openwrt-rtkpon
+  NijikaWrt           https://github.com/PururinCollective/dpn-fx3060v-openwrt
+  RemixWrt            https://github.com/PururinCollective/sk-g7220-openwrt
+  RemixWrt IIDX ONT
+
+Contributors
+
+  Anime4000           project lead, NijikaWrt, RemixWrt
+  Ryukura (ryukora)
+  syahpian
+  Karen Zayn (karenzayn)
+  Peter-PON           next generation ONT in SFP, OpenWrt on FALC ON SFP sticks
+  Claude (Anthropic)  AI agent, co-author of the code and the documentation
+
+Code of other origin in this repository
+
+  package/halfbridge-c/src/nbdhcpd.c, nbdhcp6d.c, nbreconf.c, nbreconf.h
+  tests/reconf_test.c
+      From NijikaWrt (https://github.com/PururinCollective/dpn-fx3060v-openwrt).
+      SPDX-FileCopyrightText: 2026 Anime4000. nbdhcp6d.c and reconf_test.c
+      modified on 2026-12-18, as their headers say.
+
+  package/halfbridge-ucode/files/usr/share/ucode/halfbridge/hb4.uc, hb6.uc,
+  md5.uc, common.uc
+  tests/halfbridge_test.uc
+      From the RemixWrt IIDX ONT, after nbdhcpd.c and nbdhcp6d.c of
+      NijikaWrt. SPDX-FileCopyrightText: 2026 Anime4000. Modified on
+      2026-12-18, as their headers say.
+
+  package/luci-app-halfbridge/htdocs/luci-static/resources/view/halfbridge/halfbridge.js
+      After view/nijika/halfbridge.js of NijikaWrt (Apache-2.0).
+      SPDX-FileCopyrightText: 2026 Anime4000. Changed on 2026-12-18, as its
+      header says (Apache-2.0 section 4(b)).
+
+  tools/luci-preview.py
+      After tools/luci-mock/server.py of NijikaWrt.
+
+  package/halfbridge-c/files/usr/libexec/halfbridge/run-c
+  package/halfbridge-ucode/files/usr/libexec/halfbridge/run.uc
+  package/halfbridge/files/usr/share/halfbridge/lib.sh, platform/*.sh
+      Design and methods of NijikaWrt (usr/libexec/nijika/halfbridge) and
+      the RemixWrt IIDX ONT (usr/libexec/remix/halfbridge.uc).
+
+Licenses
+
+  Every file except package/luci-app-halfbridge: GPL-2.0-only, see LICENSE.
+
+  package/luci-app-halfbridge
+      Apache-2.0, see package/luci-app-halfbridge/LICENSE.
+
+Not included in this repository
+
+  The stock firmware of any ONT, the Realtek and EcoNet/Airoha SDKs, and
+  anything extracted from them. OpenWrt, ucode and busybox, under their own
+  licenses.

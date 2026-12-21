@@ -10,7 +10,7 @@ define Device/vsol_hg325ax30
   DEVICE_PACKAGES := dxs-firmware xpon-agent kmod-rtw89-8852ce kmod-rtw89-8192xbe \
 	rtw89-vsol-hg325ax30 wpad-mbedtls \
 	kmod-usb3 kmod-usb-dwc3 kmod-usb-ledtrig-usbport \
-	lbd luci-app-lbd luci-app-pppoe-halfbridge \
+	lbd luci-app-lbd luci-app-halfbridge halfbridge halfbridge-c \
 	luci-app-cpufreq luci-app-hw-offload lscpu
   DEVICE_PACKAGES += fitblk
   DEVICE_COMPAT_VERSION := 2.0

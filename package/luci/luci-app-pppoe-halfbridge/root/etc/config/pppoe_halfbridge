@@ -1,7 +1,0 @@
-config halfbridge 'main'
-	option enabled '0'
-	option wan_iface 'wan'
-	option lan_iface 'lan1'
-	option gateway '192.0.2.1'
-	option lease_time '5m'
-	option routed_subnet ''

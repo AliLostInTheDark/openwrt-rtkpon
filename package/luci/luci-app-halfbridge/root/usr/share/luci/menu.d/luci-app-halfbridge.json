@@ -1,0 +1,14 @@
+{
+	"admin/network/halfbridge": {
+		"title": "PPPoE Half-Bridge",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "halfbridge/halfbridge"
+		},
+		"depends": {
+			"acl": [ "luci-app-halfbridge" ],
+			"uci": { "halfbridge": true }
+		}
+	}
+}

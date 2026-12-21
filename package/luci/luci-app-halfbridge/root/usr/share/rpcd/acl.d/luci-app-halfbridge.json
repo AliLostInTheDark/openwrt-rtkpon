@@ -1,0 +1,17 @@
+{
+	"luci-app-halfbridge": {
+		"description": "Grant access to PPPoE Half-Bridge",
+		"read": {
+			"file": {
+				"/tmp/halfbridge/state.json": [ "read" ]
+			},
+			"uci": [ "halfbridge" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/halfbridge clear": [ "exec" ]
+			},
+			"uci": [ "halfbridge" ]
+		}
+	}
+}
