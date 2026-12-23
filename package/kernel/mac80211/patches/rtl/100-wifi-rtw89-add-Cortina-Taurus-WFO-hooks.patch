@@ -1,4 +1,4 @@
-From efd40e40013536c9f79754c0fb1ddcb6bc7f1598 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
 Date: Wed, 9 Dec 2026 13:13:11 +0530
 Subject: [PATCH] wifi: rtw89: add Cortina Taurus WFO hooks
@@ -27,7 +27,7 @@ Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
  create mode 100644 drivers/net/wireless/realtek/rtw89/wfo.c
 
 diff --git a/drivers/net/wireless/realtek/rtw89/Makefile b/drivers/net/wireless/realtek/rtw89/Makefile
-index b95fd9e..0ac3b0e 100644
+index b95fd9e6a351..0ac3b0e7f588 100644
 --- a/drivers/net/wireless/realtek/rtw89/Makefile
 +++ b/drivers/net/wireless/realtek/rtw89/Makefile
 @@ -24,6 +24,10 @@ rtw89_core-y += core.o \
@@ -42,7 +42,7 @@ index b95fd9e..0ac3b0e 100644
  rtw89_8851b-objs := rtw8851b.o \
  		    rtw8851b_table.o \
 diff --git a/drivers/net/wireless/realtek/rtw89/core.c b/drivers/net/wireless/realtek/rtw89/core.c
-index 4a7fc99..3b34cb4 100644
+index 4a7fc997275d..3b34cb401d03 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.c
 +++ b/drivers/net/wireless/realtek/rtw89/core.c
 @@ -1977,6 +1977,8 @@ static int rtw89_core_rx_process_mac_ppdu(struct rtw89_dev *rtwdev,
@@ -193,7 +193,7 @@ index 4a7fc99..3b34cb4 100644
  
  	return 0;
 diff --git a/drivers/net/wireless/realtek/rtw89/core.h b/drivers/net/wireless/realtek/rtw89/core.h
-index 0960876..db623ce 100644
+index 09608764243c..db623cea86f6 100644
 --- a/drivers/net/wireless/realtek/rtw89/core.h
 +++ b/drivers/net/wireless/realtek/rtw89/core.h
 @@ -6732,6 +6732,8 @@ struct rtw89_dev {
@@ -216,7 +216,7 @@ index 0960876..db623ce 100644
  		 struct sk_buff *skb, bool fwdl);
  void rtw89_core_tx_kick_off(struct rtw89_dev *rtwdev, u8 qsel);
 diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
-index 0db4ebf..aa9dfef 100644
+index ab56f287f611..b612c2b6737f 100644
 --- a/drivers/net/wireless/realtek/rtw89/mac80211.c
 +++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
 @@ -2,6 +2,10 @@
@@ -451,7 +451,7 @@ index 0db4ebf..aa9dfef 100644
  		rtw89_mac_flush_txq(rtwdev, queues, drop);
  }
  
-@@ -2232,7 +2319,117 @@ static void rtw89_ops_twt_teardown_request(struct ieee80211_hw *hw,
+@@ -2236,7 +2323,117 @@ static void rtw89_ops_twt_teardown_request(struct ieee80211_hw *hw,
  		rtw89_core_twt_teardown_flow(rtwdev, rtwsta_link, flowid);
  }
  
@@ -569,7 +569,7 @@ index 0db4ebf..aa9dfef 100644
  	.tx			= rtw89_ops_tx,
  	.wake_tx_queue		= rtw89_ops_wake_tx_queue,
  	.start			= rtw89_ops_start,
-@@ -2250,6 +2447,8 @@ const struct ieee80211_ops rtw89_ops = {
+@@ -2254,6 +2451,8 @@ const struct ieee80211_ops rtw89_ops = {
  	.conf_tx		= rtw89_ops_conf_tx,
  	.get_txpower		= rtw89_ops_get_txpower,
  	.sta_state		= rtw89_ops_sta_state,
@@ -578,7 +578,7 @@ index 0db4ebf..aa9dfef 100644
  	.set_key		= rtw89_ops_set_key,
  	.ampdu_action		= rtw89_ops_ampdu_action,
  	.get_survey		= rtw89_ops_get_survey,
-@@ -2284,6 +2483,10 @@ const struct ieee80211_ops rtw89_ops = {
+@@ -2288,6 +2487,10 @@ const struct ieee80211_ops rtw89_ops = {
  	.resume			= rtw89_ops_resume,
  	.set_wakeup		= rtw89_ops_set_wakeup,
  	.set_rekey_data		= rtw89_set_rekey_data,
@@ -590,7 +590,7 @@ index 0db4ebf..aa9dfef 100644
  	.rfkill_poll		= rtw89_ops_rfkill_poll,
  	.add_twt_setup		= rtw89_ops_add_twt_setup,
 diff --git a/drivers/net/wireless/realtek/rtw89/pci.c b/drivers/net/wireless/realtek/rtw89/pci.c
-index 6a5be5c..86cee70 100644
+index 6a5be5cd386a..86cee70df031 100644
 --- a/drivers/net/wireless/realtek/rtw89/pci.c
 +++ b/drivers/net/wireless/realtek/rtw89/pci.c
 @@ -8,6 +8,7 @@
@@ -666,7 +666,7 @@ index 6a5be5c..86cee70 100644
  	work_done = rtw89_pci_poll_rpq_dma(rtwdev, rtwpci, rtwdev->napi_budget_countdown);
  	if (work_done == budget)
 diff --git a/drivers/net/wireless/realtek/rtw89/phy.c b/drivers/net/wireless/realtek/rtw89/phy.c
-index 3efb7c6..3e56e54 100644
+index 3ad8458aa540..87930ff41e57 100644
 --- a/drivers/net/wireless/realtek/rtw89/phy.c
 +++ b/drivers/net/wireless/realtek/rtw89/phy.c
 @@ -14,6 +14,7 @@
@@ -687,16 +687,16 @@ index 3efb7c6..3e56e54 100644
  	return rtwdev->chip->max_amsdu_limit;
  }
  
-@@ -3492,6 +3496,7 @@ static void __rtw89_phy_c2h_ra_rpt_iter(struct rtw89_sta_link *rtwsta_link,
+@@ -3503,6 +3507,7 @@ static void __rtw89_phy_c2h_ra_rpt_iter(struct rtw89_sta_link *rtwsta_link,
  	}
  
- 	rtwsta_link->max_agg_wait = link_sta->agg.max_rc_amsdu_len / 1500 - 1;
+ 	rtwsta_link->max_agg_wait = get_max_agg_wait(link_sta, amsdu_len);
 +	rtw89_wfo_rate_report(rtwdev, link_sta->sta, mac_id, ra_report);
  }
  
  static void rtw89_phy_c2h_ra_rpt_iter(void *data, struct ieee80211_sta *sta)
 diff --git a/drivers/net/wireless/realtek/rtw89/ps.c b/drivers/net/wireless/realtek/rtw89/ps.c
-index 31bb5dc..87990b9 100644
+index b2e3db0810b3..00e7791b00cf 100644
 --- a/drivers/net/wireless/realtek/rtw89/ps.c
 +++ b/drivers/net/wireless/realtek/rtw89/ps.c
 @@ -13,6 +13,7 @@
@@ -707,7 +707,7 @@ index 31bb5dc..87990b9 100644
  
  static int rtw89_fw_receive_lps_h2c_check(struct rtw89_dev *rtwdev, u8 macid)
  {
-@@ -237,8 +238,9 @@ void rtw89_enter_ips(struct rtw89_dev *rtwdev)
+@@ -238,8 +239,9 @@ void rtw89_enter_ips(struct rtw89_dev *rtwdev)
  	struct rtw89_hal *hal = &rtwdev->hal;
  	unsigned int link_id;
  
@@ -720,7 +720,7 @@ index 31bb5dc..87990b9 100644
  	}
  
 diff --git a/drivers/net/wireless/realtek/rtw89/ser.c b/drivers/net/wireless/realtek/rtw89/ser.c
-index bde0258..8d5d36a 100644
+index 0b3e5eb8ab5a..8a563cabb7e7 100644
 --- a/drivers/net/wireless/realtek/rtw89/ser.c
 +++ b/drivers/net/wireless/realtek/rtw89/ser.c
 @@ -12,6 +12,7 @@
@@ -731,7 +731,7 @@ index bde0258..8d5d36a 100644
  #include "util.h"
  
  #define SER_RECFG_TIMEOUT 1000
-@@ -448,6 +449,8 @@ static void ser_idle_st_hdl(struct rtw89_ser *ser, u8 evt)
+@@ -457,6 +458,8 @@ static void ser_idle_st_hdl(struct rtw89_ser *ser, u8 evt)
  	switch (evt) {
  	case SER_EV_STATE_IN:
  		rtw89_hci_recovery_complete(rtwdev);
@@ -740,7 +740,7 @@ index bde0258..8d5d36a 100644
  		clear_bit(RTW89_FLAG_SER_HANDLING, rtwdev->flags);
  		clear_bit(RTW89_FLAG_CRASH_SIMULATING, rtwdev->flags);
  		if (test_bit(RTW89_FLAG_RUNNING, rtwdev->flags))
-@@ -464,6 +467,7 @@ static void ser_idle_st_hdl(struct rtw89_ser *ser, u8 evt)
+@@ -473,6 +476,7 @@ static void ser_idle_st_hdl(struct rtw89_ser *ser, u8 evt)
  		break;
  	case SER_EV_STATE_OUT:
  		set_bit(RTW89_FLAG_SER_HANDLING, rtwdev->flags);
@@ -750,7 +750,7 @@ index bde0258..8d5d36a 100644
  	default:
 diff --git a/drivers/net/wireless/realtek/rtw89/wfo.c b/drivers/net/wireless/realtek/rtw89/wfo.c
 new file mode 100644
-index 0000000..7ed8965
+index 000000000000..7ed8965e49f1
 --- /dev/null
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.c
 @@ -0,0 +1,1974 @@
@@ -2729,7 +2729,7 @@ index 0000000..7ed8965
 +void rtw89_wfo_debugfs_init(struct rtw89_dev *rtwdev, struct dentry *dir) {}
 +#endif
 diff --git a/drivers/net/wireless/realtek/rtw89/wfo.h b/drivers/net/wireless/realtek/rtw89/wfo.h
-index 6db62da..d2c0ed8 100644
+index 6db62da2ce69..d2c0ed81589a 100644
 --- a/drivers/net/wireless/realtek/rtw89/wfo.h
 +++ b/drivers/net/wireless/realtek/rtw89/wfo.h
 @@ -4,9 +4,111 @@
@@ -2902,6 +2902,3 @@ index 6db62da..d2c0ed8 100644
 +#endif
  
  #endif
--- 
-2.43.0
-

@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zong-Zhe Yang <kevin_yang@realtek.com>
+Date: Wed, 23 Sep 2026 15:27:39 +0800
+Subject: [PATCH] wifi: rtw89: ser: reset map of associated links when L2 SER
+
+There is a map used to record the associated links by MAC ID, but L2 SER
+(system error recovery) will invoke ieee80211_restart_hw to reset things.
+After ieee80211_restart_hw, the associated links will re-configure, but
+each associated link might not use the same MAC ID as the original one.
+If an associated link doesn't and the old MAC ID is not re-used, the map
+keeps the old pair of old MAC ID and it. And then, if somehow HW fills a
+wrong MAC ID, e.g. the old MAC ID above, in RX, SW will still obtain the
+associated link. Once the one is really disconnected, the memory will be
+freed and this case will cause problems.
+
+So, reset entire map of associated links before ieee80211_restart_hw call.
+
+Signed-off-by: Zong-Zhe Yang <kevin_yang@realtek.com>
+Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
+Link: https://patch.msgid.link/20260923072741.54118-2-pkshih@realtek.com
+---
+ drivers/net/wireless/realtek/rtw89/ser.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/ser.c b/drivers/net/wireless/realtek/rtw89/ser.c
+index a507ce1fcd63..0c3744f13172 100644
+--- a/drivers/net/wireless/realtek/rtw89/ser.c
++++ b/drivers/net/wireless/realtek/rtw89/ser.c
+@@ -354,6 +354,14 @@ static void ser_deinit_cam(struct rtw89_dev *rtwdev, struct rtw89_vif *rtwvif)
+ 	bitmap_zero(rtwdev->cam_info.ba_cam_map, RTW89_MAX_BA_CAM_NUM);
+ }
+ 
++static void ser_reset_assoc_links(struct rtw89_dev *rtwdev)
++{
++	for (int i = 0; i < RTW89_MAX_MAC_ID_NUM; i++)
++		rcu_assign_pointer(rtwdev->assoc_link_on_macid[i], NULL);
++
++	synchronize_rcu();
++}
++
+ static void ser_reset_mac_binding(struct rtw89_dev *rtwdev)
+ {
+ 	struct rtw89_vif *rtwvif;
+@@ -362,6 +370,7 @@ static void ser_reset_mac_binding(struct rtw89_dev *rtwdev)
+ 	rtw89_for_each_rtwvif(rtwdev, rtwvif)
+ 		ser_deinit_cam(rtwdev, rtwvif);
+ 
++	ser_reset_assoc_links(rtwdev);
+ 	rtw89_core_release_all_bits_map(rtwdev->mac_id_map, RTW89_MAX_MAC_ID_NUM);
+ 	rtw89_for_each_rtwvif(rtwdev, rtwvif)
+ 		ser_reset_vif(rtwdev, rtwvif);

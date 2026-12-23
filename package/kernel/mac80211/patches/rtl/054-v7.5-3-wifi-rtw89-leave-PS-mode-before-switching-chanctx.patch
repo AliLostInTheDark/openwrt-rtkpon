@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zong-Zhe Yang <kevin_yang@realtek.com>
+Date: Mon, 30 Nov 2026 16:08:08 +0800
+Subject: [PATCH] wifi: rtw89: leave PS mode before switching chanctx
+
+During switching chanctx, driver needs to configure HW settings for
+the new chanctx. However, if FW runs with PS mode, it will backup/
+restore HW settings when entering/leaving PS mode. So, there may be
+a racing. Fix it by leaving PS mode first.
+
+When the racing happens, the following logs likely show up.
+	... read/write rf busy swsi ...
+
+Reported-by: Lucca Moura <luccazoppi@gmail.com>
+Closes: https://lore.kernel.org/linux-wireless/CAJC97KF1omvgtJ=jsQpauVhrTdpr_WgiVDxs5eRCby4fU415hA@mail.gmail.com/T/#u
+Signed-off-by: Zong-Zhe Yang <kevin_yang@realtek.com>
+Signed-off-by: Ping-Ke Shih <pkshih@realtek.com>
+Tested-by: Lucca Moura <luccazoppi@gmail.com>
+Link: https://patch.msgid.link/20261130080808.17741-1-pkshih@realtek.com
+---
+ drivers/net/wireless/realtek/rtw89/mac80211.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw89/mac80211.c b/drivers/net/wireless/realtek/rtw89/mac80211.c
+index c79336add97f..885947035b0a 100644
+--- a/drivers/net/wireless/realtek/rtw89/mac80211.c
++++ b/drivers/net/wireless/realtek/rtw89/mac80211.c
+@@ -1367,6 +1367,8 @@ static void rtw89_ops_change_chanctx(struct ieee80211_hw *hw,
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
++	rtw89_leave_ps_mode(rtwdev);
++
+ 	rtw89_chanctx_ops_change(rtwdev, ctx, changed);
+ }
+ 
+@@ -1433,6 +1435,8 @@ int rtw89_ops_switch_vif_chanctx(struct ieee80211_hw *hw,
+ 
+ 	lockdep_assert_wiphy(hw->wiphy);
+ 
++	rtw89_leave_ps_mode(rtwdev);
++
+ 	switch (mode) {
+ 	case CHANCTX_SWMODE_REASSIGN_VIF:
+ 		replace = false;
