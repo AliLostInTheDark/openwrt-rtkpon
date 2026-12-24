@@ -35,10 +35,12 @@
 #include <linux/of_address.h>
 #include <linux/of_net.h>
 #include <linux/platform_device.h>
+#include <linux/random.h>
 #include <linux/ratelimit.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/spinlock.h>
+#include <linux/string.h>
 #include <linux/uaccess.h>
 #include <linux/workqueue.h>
 
@@ -202,7 +204,15 @@
 #define CG_REG_PFRAG0		0x01c
 #define CG_REG_PFRAG1		0x020
 #define CG_REG_PFRAG2		0x024
+#define CG_REG_KEY_INDEX	0x02c	/* key0_idx[23:16], key1_idx[31:24] */
+#define  CG_KEY0_IDX_MASK	GENMASK(23, 16)
+#define  CG_KEY1_IDX_MASK	GENMASK(31, 24)
+#define CG_REG_KEY0(n)		(0x030 + (n) * 4)	/* key0_frag0..3 */
+#define CG_REG_KEY1(n)		(0x040 + (n) * 4)	/* key1_frag0..3 */
+#define CG_KEY_WORDS		4
 #define CG_REG_PLOAMU		0x078	/* sn_rdm_dly, AES key_pointer[24], req_key_mask[25] */
+#define  CG_PLOAMU_KEY_PTR	BIT(24)
+#define  CG_PLOAMU_REQ_KEY_MASK	BIT(25)
 #define CG_REG_ALARM		0x07c	/* LOS/LOF alarm bits (live levels) */
 
 /*
@@ -233,7 +243,7 @@
 #define CG_INT_ONU_ST_CHG	BIT(31)	/* ONU activation-FSM state changed */
 #define CG_INT_ONU_ID		BIT(30)	/* Assign_ONU-ID accepted -> bind OMCC T-CONT */
 #define CG_INT_PLOAMD		BIT(27)	/* DS PLOAM msg received (recheck frame_var) */
-#define CG_INT_KSW		BIT(19)	/* Key_Switching_Time (AES rekey; next phase) */
+#define CG_INT_KSW		BIT(19)	/* Key_Switching_Time (AES rekey) */
 #define CG_INT_PORTID		BIT(17)	/* Configure_Port-ID -> omci_port valid, bind OMCC GEM */
 #define CG_INT_DS_FEC_OFF	BIT(15)	/* the OLT stopped downstream FEC */
 #define CG_INT_DS_FEC_ON	BIT(14)	/* the OLT started downstream FEC */
@@ -1447,6 +1457,30 @@ static void cg_puc_cnt_work(struct work_struct *work)
 
 static void cg_led_set(struct cg_led *led, unsigned long on, unsigned long off);
 
+static void cg_aes_write_bank(void __iomem *mac, u32 base,
+			      const u32 key[CG_KEY_WORDS])
+{
+	int i;
+
+	for (i = 0; i < CG_KEY_WORDS; i++)
+		writel(key[CG_KEY_WORDS - 1 - i], mac + base + i * 4);
+}
+
+/*
+ * Load fresh random 128-bit AES keys into both banks before ranging so
+ * Request_Key is never answered with reset-default zeros.
+ */
+static void cg_aes_keys_init(struct cortina_gpon *cg)
+{
+	u32 key[CG_KEY_WORDS];
+
+	get_random_bytes(key, sizeof(key));
+	cg_aes_write_bank(cg->mac, CG_REG_KEY0(0), key);
+	get_random_bytes(key, sizeof(key));
+	cg_aes_write_bank(cg->mac, CG_REG_KEY1(0), key);
+	memzero_explicit(key, sizeof(key));
+}
+
 /*
  * Program the GPON MAC identity and datapath, then start the activation FSM.
  * G.984.3 ranging runs in hardware: once the serial number is programmed and
@@ -1522,6 +1556,7 @@ static void cg_mac_activate(struct cortina_gpon *cg)
 	writel(0x40, mac + CG_REG_US);
 	writel(0x60, mac + CG_REG_PLOAMU);
 	writel(0x1f400000, mac + CG_REG_GPON_MAC_CTRL);
+	cg_aes_keys_init(cg);
 	/*
 	 * Registration password, written with the serial number before
 	 * onu_ctl.en, since the OLT may request it during ranging. Skipped when
@@ -1720,6 +1755,52 @@ static inline u32 cg_mac_rd(struct cortina_gpon *cg, u32 off)
 		v = readl(cg->mac + off);
 	rcu_read_unlock();
 	return v;
+}
+
+/*
+ * Generate a fresh 128-bit AES key for the inactive bank on Key_Switching_Time,
+ * advance its key index and unmask Request_Key.
+ */
+static void cg_aes_rekey(struct cortina_gpon *cg)
+{
+	u32 ploamu, key_idx, key[CG_KEY_WORDS];
+	bool use_bank1;
+	u8 idx;
+
+	get_random_bytes(key, sizeof(key));
+
+	rcu_read_lock();
+	if (READ_ONCE(cg->mac_reset)) {
+		rcu_read_unlock();
+		memzero_explicit(key, sizeof(key));
+		return;
+	}
+
+	ploamu = readl(cg->mac + CG_REG_PLOAMU);
+	key_idx = readl(cg->mac + CG_REG_KEY_INDEX);
+	use_bank1 = !(ploamu & CG_PLOAMU_KEY_PTR);
+
+	if (use_bank1) {
+		cg_aes_write_bank(cg->mac, CG_REG_KEY1(0), key);
+		idx = FIELD_GET(CG_KEY1_IDX_MASK, key_idx);
+		idx = (idx == 0xff) ? 0 : idx + 1;
+		key_idx = (key_idx & ~CG_KEY1_IDX_MASK) |
+			  FIELD_PREP(CG_KEY1_IDX_MASK, idx);
+	} else {
+		cg_aes_write_bank(cg->mac, CG_REG_KEY0(0), key);
+		idx = FIELD_GET(CG_KEY0_IDX_MASK, key_idx);
+		idx = (idx + 1 < 0xff) ? idx + 1 : 0;
+		key_idx = (key_idx & ~CG_KEY0_IDX_MASK) |
+			  FIELD_PREP(CG_KEY0_IDX_MASK, idx);
+	}
+
+	writel(key_idx, cg->mac + CG_REG_KEY_INDEX);
+	writel(ploamu & ~CG_PLOAMU_REQ_KEY_MASK, cg->mac + CG_REG_PLOAMU);
+	rcu_read_unlock();
+
+	memzero_explicit(key, sizeof(key));
+	dev_dbg(cg->dev, "Key_Switching_Time: rekeyed bank %u (idx %u)\n",
+		use_bank1 ? 1 : 0, idx);
 }
 
 /*
@@ -3387,6 +3468,16 @@ static void cg_isr_work(struct work_struct *work)
 			     ev.state != CG_STATE_RANGING) ||
 			    ev.state == CG_STATE_ESTOP)
 				cg_datapath_reset(cg);
+			/*
+			 * Hard-disable the laser on O7 (Emergency Stop) while
+			 * keeping tx_power up so BOSA calibration persists.
+			 */
+			if (ev.state == CG_STATE_ESTOP && last != CG_STATE_ESTOP &&
+			    cg->tx_disable)
+				gpiod_set_value(cg->tx_disable, 1);
+			else if (last == CG_STATE_ESTOP && ev.state != CG_STATE_ESTOP &&
+				 cg->tx_disable && cg->tx_on)
+				gpiod_set_value(cg->tx_disable, 0);
 			if (last != ev.state)
 				cg_log_state(cg, last, ev.state);
 			cg->last_state = ev.state;
@@ -3404,7 +3495,7 @@ static void cg_isr_work(struct work_struct *work)
 		cg_ds_fec_event(cg, ev.intr);
 
 		if (ev.intr & CG_INT_KSW)
-			dev_dbg(cg->dev, "Key_Switching_Time\n");
+			cg_aes_rekey(cg);
 
 		/*
 		 * recompute frame_var on every downstream PLOAM;
