@@ -561,10 +561,11 @@ The `dxs-firmware` package needs `fw_dxs.bin` and `bbd.bin` in
 system (`ubi_r0` or `ubi_r1`, squashfs); copy them before the first install.
 
 The Wi-Fi AP firmware and RF tables are not in the tree either. The build
-extracts them from a dump of your board's stock `ubi_device` partition
-(`mtd4`), saved as `vsol-local/firmware/hg325ax30-mtd4.bin`, and checks their
-sha256. Take the dump before the first install, and keep it private: it also
-holds the board's configuration.
+downloads the AP firmware sources from the Cudy GP3000 GPL release, and
+extracts the tables from a dump of your board's stock `ubi_device` partition
+(`mtd4`), saved as `vsol-local/firmware/hg325ax30-mtd4.bin`. It checks the
+sha256 of both. Take the dump before the first install, and keep it private: it
+also holds the board's configuration.
 
 ### Building the FIP
 

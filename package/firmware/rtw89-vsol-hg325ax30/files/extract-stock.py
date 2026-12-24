@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Extract the Wi-Fi AP firmware and tables from a HG325AX30 stock flash dump.
+"""Extract the HG325AX30 Wi-Fi AP firmware and tables.
 
-The input is the dump of the stock "ubi_device" partition (mtd4).
+The tables come from a dump of the stock "ubi_device" partition (mtd4), the AP
+firmware from the hal*_fw.c sources of a GPL release.
 """
 
 import argparse
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -17,6 +19,7 @@ VTBL_RECORD = 172
 ROOTFS_VOL = "ubi_r0"
 
 KO = "lib/modules/5.10.70/kernel/drivers/net/wireless/realtek/g6_wifi_driver/rtk_wifi6.ko"
+# output: array in the hal*_fw.c sources
 BLOBS = {
     "rtl8852ce/rtw8852c_u2_ap.bin": "array_8852c_u2_ap",
     "rtl8192xbe/rtw8192xb_u1_ap.bin": "array_8192xb_u1_ap",
@@ -83,6 +86,14 @@ def elf_objects(path):
     return objects
 
 
+def c_array(source, name):
+    """Return the initializer of a u8 array in a C source."""
+    match = re.search(rb"u8 %s\w*\[\]\s*=\s*\{([^}]*)\}" % name.encode(), source)
+    if not match:
+        raise SystemExit(f"no array {name} in the hal sources")
+    return bytes(int(x, 16) for x in re.findall(rb"0x([0-9A-Fa-f]{1,2})", match[1]))
+
+
 def write(out, name, data):
     path = os.path.join(out, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -94,6 +105,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("dump")
     parser.add_argument("outdir")
+    parser.add_argument("hal", nargs="+", help="hal*_fw.c sources")
     parser.add_argument("--unsquashfs", default="unsquashfs")
     args = parser.parse_args()
 
@@ -109,8 +121,6 @@ def main():
             write(args.outdir, name, f.read())
 
     objects = elf_objects(os.path.join(root, KO))
-    for name, symbol in BLOBS.items():
-        write(args.outdir, name, objects[symbol])
     words = struct.unpack(f"<{len(objects[NCTL]) // 4}I", objects[NCTL])
     write(args.outdir, "rtl8192xbe/NCTL.txt",
           "".join(f"0x{a:04X}\t0x{v:08X}\n"
@@ -118,6 +128,13 @@ def main():
 
     shutil.rmtree(root)
     os.remove(image)
+
+    sources = b""
+    for path in args.hal:
+        with open(path, "rb") as f:
+            sources += f.read()
+    for name, symbol in BLOBS.items():
+        write(args.outdir, name, c_array(sources, symbol))
 
 
 if __name__ == "__main__":

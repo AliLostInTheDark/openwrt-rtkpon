@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=rtw89-vsol-hg325ax30
 PKG_VERSION:=20261124
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 # Same tarball as package/firmware/linux-firmware
 PKG_SOURCE_URL:=@KERNEL/linux/kernel/firmware
@@ -19,8 +19,28 @@ PKG_FLAGS:=nonshared
 
 include $(INCLUDE_DIR)/package.mk
 
-# The vendor firmware and tables are not part of the tree. They are extracted
-# from a dump of the board's stock flash, which is not under version control.
+HAL_VERSION:=5090fbcb6ba7
+HAL_URL:=https://raw.githubusercontent.com/jameywine/GPL-for-GP3000/5090fbcb6ba743dd7b1314811ef557bad0460147/linux-5.10.x/drivers/net/wireless/realtek/g6_wifi_driver/phl/hal_g6/mac/fw_ax
+
+define Download/hal8852c
+  URL:=$(HAL_URL)/rtl8852c
+  URL_FILE:=hal8852c_fw.c
+  FILE:=hal8852c_fw-$(HAL_VERSION).c
+  HASH:=24b01061551cfd9cdb2877e6f718d1e130c9259b1d6d73adb6f64bc00b20f7ef
+endef
+$(eval $(call Download,hal8852c))
+
+define Download/hal8192xb
+  URL:=$(HAL_URL)/rtl8192xb
+  URL_FILE:=hal8192xb_fw.c
+  FILE:=hal8192xb_fw-$(HAL_VERSION).c
+  HASH:=db9696387b1c6574e61dcd5d127be08a0b8adb8928c53cac51047320a88068a5
+endef
+$(eval $(call Download,hal8192xb))
+
+# The vendor firmware and tables are not part of the tree. The tables are
+# extracted from a dump of the board's stock flash, which is not under version
+# control, the AP firmware from a GPL release of the vendor driver.
 STOCK_DUMP:=$(TOPDIR)/vsol-local/firmware/hg325ax30-mtd4.bin
 STOCK:=$(PKG_BUILD_DIR)/stock
 
@@ -39,8 +59,8 @@ define Package/rtw89-vsol-hg325ax30/description
   rtw89 firmware elements.
   RTL8192XB: rtw8192xb_fw-2.bin using the board's stock AP normal firmware
   images (0.27.112.0) with the BB, RF, NCTL, TX power and TX shape tables
-  of RFE type 54 (RTK66287 front-end module) appended. All AP firmware and
-  table parameter files come from the board's stock firmware and are
+  of RFE type 54 (RTK66287 front-end module) appended. The AP firmware comes
+  from the GPL release of the Cudy GP3000. The table parameter files are
   extracted from vsol-local/firmware/hg325ax30-mtd4.bin at build time.
 endef
 
@@ -52,7 +72,8 @@ define Build/Prepare
 		echo "rtw89-vsol-hg325ax30: the stock flash dump $(STOCK_DUMP) is missing" >&2; \
 		false; }
 	python3 ./files/extract-stock.py --unsquashfs $(STAGING_DIR_HOST)/bin/unsquashfs4 \
-		$(STOCK_DUMP) $(STOCK)
+		$(STOCK_DUMP) $(STOCK) \
+		$(DL_DIR)/hal8852c_fw-$(HAL_VERSION).c $(DL_DIR)/hal8192xb_fw-$(HAL_VERSION).c
 	cd $(STOCK) && sha256sum -c $(CURDIR)/files/stock.sha256
 endef
 
