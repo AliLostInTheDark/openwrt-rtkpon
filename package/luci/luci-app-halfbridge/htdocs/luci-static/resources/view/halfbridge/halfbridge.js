@@ -11,7 +11,7 @@
 // (github.com/PururinCollective/dpn-fx3060v-openwrt, Apache-2.0); changed for
 // pppoe-half-bridge on 2026-12-18 (Apache-2.0 section 4(b)): the settings are the UCI
 // options of halfbridge, the status is read from the state file, Clear Static Leases
-// runs `halfbridge clear`.
+// runs `halfbridge clear`. Page layout changed on 2026-12-25 for openwrt-rtkpon.
 
 'use strict';
 'require view';
@@ -180,7 +180,10 @@ return view.extend({
 					E('h3', {}, _('PPPoE Half-Bridge Status')), self.statusBox
 				]), at);
 				node.appendChild(E('div', { 'class': 'cbi-section' }, [
-					E('h3', {}, _('DHCP Lease Table')),
+					E('div', { 'style': 'display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline' }, [
+						E('h3', {}, _('DHCP Lease Table')),
+						E('span', { 'style': 'opacity:.7' }, 'PPPoE Half-Bridge, Open PON Foundation')
+					]),
 					E('p', {}, _('This table shows the routers on the port and the addresses they received.')),
 					self.leaseTable
 				]));
@@ -188,7 +191,7 @@ return view.extend({
 					E('h3', {}, _('DHCPv6 Prefix Delegation Table')),
 					E('p', {}, _('This table shows the routers on the port and the IPv6 prefixes they received.')),
 					self.lease6Table,
-					E('div', { 'class': 'right' }, [
+					E('div', { 'class': 'right', 'style': 'margin-bottom:18px' }, [
 						E('button', {
 							'class': 'cbi-button cbi-button-action',
 							'click': ui.createHandlerFn(self, 'handleRefresh')
@@ -199,8 +202,6 @@ return view.extend({
 						}, _('Clear Static Leases'))
 					])
 				]));
-				node.appendChild(E('p', { 'class': 'right', 'style': 'opacity:.7' },
-					'PPPoE Half-Bridge, Open PON Foundation'));
 				return node;
 			});
 		};
