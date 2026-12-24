@@ -6,12 +6,13 @@
  * nf_flow_table hardware offload for the L3FE main-hash flow engine of the
  * RTL9607DQ network engine. The flow_block layer follows mtk_ppe_offload.c.
  *
- * Only routed IPv4 TCP/UDP NAT flows and routed IPv6 TCP/UDP flows between the
- * LAN bridge and the PON WAN (IPoE or PPPoE, optionally 802.1Q tagged) are
- * offloaded from the flow table. Each direction is one entry: the US (LAN->WAN)
- * leg egresses to the data GEM's T-CONT, the DS (WAN->LAN) leg to the LAN port
- * the client's FDB entry points at. Bridged host pairs are learned from the
- * frames the CPU forwards instead, towards a LAN port or the PON WAN.
+ * Only routed IPv4 TCP/UDP flows, with or without NAT, and routed IPv6 TCP/UDP
+ * flows between the LAN, a bridge or a port of its own, and the PON WAN (IPoE
+ * or PPPoE, optionally 802.1Q tagged) are offloaded from the flow table. Each
+ * direction is one entry: the US (LAN->WAN) leg egresses to the data GEM's
+ * T-CONT, the DS (WAN->LAN) leg to the LAN port the client's FDB entry points
+ * at. Bridged host pairs are learned from the frames the CPU forwards instead,
+ * towards a LAN port or the PON WAN.
  *
  * Engine: 64K entries in 8-way buckets at crc16 & ~7; a CRC32 key word and a
  * 32-byte action per entry in DDR; the SWO engine computes the key the same
@@ -1614,7 +1615,8 @@ static int cortina_ppe_flow_parse_match(struct flow_rule *rule,
 		idev = dev_get_by_index(dev_net(dev), meta.key->ingress_ifindex);
 		if (idev) {
 			lan_ingress = netif_is_any_bridge_port(idev) ||
-				      netif_is_bridge_master(idev);
+				      netif_is_bridge_master(idev) ||
+				      dsa_user_dev_check(idev);
 			/* a downstream flow, maybe arriving on a tagged WAN */
 			if (!lan_ingress && !cortina_ppe_dev_on_pon(idev)) {
 				ret = -EOPNOTSUPP;
@@ -1718,16 +1720,18 @@ static int cortina_ppe_flow_parse_actions(struct flow_rule *rule,
 			return -EOPNOTSUPP;
 		}
 	}
-	/* IPv4 requires NAT; IPv6 is routed without NAT */
 	if (!d->odev)
 		return -EOPNOTSUPP;
 	/* from the LAN only the PON has an egress action, not another LAN */
 	if (!d->ds && !cortina_ppe_dev_on_pon(d->odev))
 		return -EOPNOTSUPP;
-	if (!d->tuple.ipv6 && (!d->nat_addr || !d->nat_port))
+	if (d->nat_addr != d->nat_port || (d->tuple.ipv6 && d->nat_addr))
 		return -EOPNOTSUPP;
-	if (d->tuple.ipv6 && (d->nat_addr || d->nat_port))
-		return -EOPNOTSUPP;
+	/* IPv4 without NAT: the entry rewrites the address and port it matched */
+	if (!d->tuple.ipv6 && !d->nat_addr) {
+		d->nat_ip = d->ds ? d->tuple.dip : d->tuple.sip;
+		d->nat_l4_port = d->ds ? d->tuple.dport : d->tuple.sport;
+	}
 	return 0;
 }
 
