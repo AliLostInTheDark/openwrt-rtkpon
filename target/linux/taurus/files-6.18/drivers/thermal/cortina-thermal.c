@@ -5,7 +5,7 @@
  * Thermal sensor of the Realtek RTL9607DQ / Cortina Access network SoC.
  *
  * The sensor sits in the global register block (TMS_*).  The temperature
- * word is a sign bit, eight integer bits and ten bits of milli-degrees.
+ * word is a sign bit, eight integer bits and ten fractional bits (1/1024 C).
  */
 
 #include <linux/arm-smccc.h>
@@ -76,7 +76,7 @@ static int cortina_thermal_get_temp(struct thermal_zone_device *tz, int *temp)
 	struct cortina_thermal *ct = thermal_zone_device_priv(tz);
 	u32 val = readl(ct->base + TMS_DATA);
 	int whole = sign_extend32(FIELD_GET(TMS_DATA_INT, val), 7);
-	int frac = FIELD_GET(TMS_DATA_FRAC, val);
+	int frac = (FIELD_GET(TMS_DATA_FRAC, val) * 1000) >> 10;
 
 	if (val & TMS_DATA_NEG)
 		frac = -frac;
