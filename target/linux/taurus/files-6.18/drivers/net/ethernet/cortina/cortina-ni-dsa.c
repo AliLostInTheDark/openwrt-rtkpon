@@ -999,7 +999,9 @@ static void cortina_ni_sgmii_power_on(struct cortina_ni *ni)
 	writel(CA_NI_GPHY_SDS_CTRL_VAL,
 	       ni->win[CA_NI_WIN_GPHY] + CA_NI_GPHY_SDS_CTRL);
 	regmap_update_bits(ni->glb, CA_NI_GLB_PHY_CONTROL,
-			   CA_NI_GLB_PHY_CONTROL_SDS_MODE,
+			   CA_NI_GLB_PHY_CONTROL_SDS_MODE |
+			   CA_NI_GLB_PHY_CONTROL_XFI0_10G |
+			   CA_NI_GLB_PHY_CONTROL_XFI1_10G,
 			   CA_NI_GLB_PHY_CONTROL_SGMII);
 	regmap_write(ni->glb, CA_NI_GLB_PHY_SGMII_CTRL,
 		     CA_NI_GLB_PHY_SGMII_CTRL_VAL);
