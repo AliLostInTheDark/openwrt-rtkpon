@@ -7,6 +7,8 @@
 # as LuCI; the packages it drives are GPL-2.0-only. Build in an OpenWrt tree
 # or SDK with the luci feed installed (luci.mk).
 
+include $(TOPDIR)/rules.mk
+
 LUCI_TITLE:=LuCI support for PPPoE Half-Bridge
 LUCI_DEPENDS:=+luci-base +halfbridge
 LUCI_PKGARCH:=all
