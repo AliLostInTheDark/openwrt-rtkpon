@@ -8,9 +8,10 @@
  *
  * Only routed IPv4 TCP/UDP NAT flows and routed IPv6 TCP/UDP flows between the
  * LAN bridge and the PON WAN (IPoE or PPPoE, optionally 802.1Q tagged) are
- * offloaded. Each direction is one entry: the US (LAN->WAN) leg egresses to the
- * data GEM's T-CONT, the DS (WAN->LAN) leg to the LAN port the client's FDB entry
- * points at.
+ * offloaded from the flow table. Each direction is one entry: the US (LAN->WAN)
+ * leg egresses to the data GEM's T-CONT, the DS (WAN->LAN) leg to the LAN port
+ * the client's FDB entry points at. Bridged host pairs are learned from the
+ * frames the CPU forwards instead, towards a LAN port or the PON WAN.
  *
  * Engine: 64K entries in 8-way buckets at crc16 & ~7; a CRC32 key word and a
  * 32-byte action per entry in DDR; the SWO engine computes the key the same
@@ -26,7 +27,9 @@
 #include <linux/dma-mapping.h>
 #include <linux/etherdevice.h>
 #include <linux/if_arp.h>
+#include <linux/if_bridge.h>
 #include <linux/if_ether.h>
+#include <linux/if_pppox.h>
 #include <linux/if_vlan.h>
 #include <linux/io.h>
 #include <linux/ip.h>
@@ -34,7 +37,6 @@
 #if IS_ENABLED(CONFIG_IP_MROUTE)
 #include <linux/mroute.h>
 #include <linux/rtnetlink.h>
-#include <net/dsa.h>
 #include <net/fib_notifier.h>
 #endif
 #include <linux/ppp_defs.h>
@@ -45,6 +47,7 @@
 #include <linux/udp.h>
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
+#include <net/dsa.h>
 #include <net/flow_offload.h>
 #include <net/ip.h>
 #include <net/pkt_cls.h>
@@ -809,17 +812,9 @@ static int cortina_ppe_set_session(struct cortina_ppe *ppe, u16 session)
 	return ret;
 }
 
-/* US: egress to the data GEM's T-CONT queue, SMAC (+ PPPoE) via the L3-IF */
-static int cortina_ppe_set_us_egress(struct cortina_ppe *ppe,
-				     struct cortina_ppe_act *act, u16 pppoe)
+/* US: egress to the data GEM's T-CONT queue */
+static void cortina_ppe_set_pon_port(struct cortina_ppe_act *act, u8 tcont)
 {
-	u16 gem = READ_ONCE(ppe->data_gem);
-	u8 tcont = READ_ONCE(ppe->data_tcont);
-	int ret;
-
-	if (!gem)
-		return -ENODEV;
-
 	ppe_act_set(act, MRR_VLD, 1);
 	ppe_act_set(act, MCGID, PPE_WAN_EGR_MCGID(tcont) & 0xff);
 	ppe_act_set(act, MC, 1);
@@ -828,9 +823,22 @@ static int cortina_ppe_set_us_egress(struct cortina_ppe *ppe,
 	ppe_act_set(act, DPID_PRI, 1);
 	ppe_act_set(act, DEEPQ, tcont <= PPE_PON_DEEPQ_TCONT_MAX);
 	ppe_act_set(act, T2_CTRL, tcont & 0xf);
+	/* without the valid bit T2_CTRL is ignored and the frame leaves on GEM 0 */
 	ppe_act_set(act, POP_L3_VLD, 1);
 	ppe_act_set(act, CHK_MSK_PTR, PPE_MASK_5TUPLE);
 	ppe_act_set(act, CACHE_CTRL, 1);
+}
+
+/* routed US: the data GEM, SMAC (+ PPPoE) via the L3-IF */
+static int cortina_ppe_set_us_egress(struct cortina_ppe *ppe,
+				     struct cortina_ppe_act *act, u16 pppoe)
+{
+	int ret;
+
+	if (!READ_ONCE(ppe->data_gem))
+		return -ENODEV;
+
+	cortina_ppe_set_pon_port(act, READ_ONCE(ppe->data_tcont));
 	ppe_act_set(act, IGR_L3_IF, PPE_LAN_L3IF_IDX);
 	ppe_act_set(act, L3_IF_CNT_EN, 1);
 	ppe_act_set(act, L3_IF_VLD, 1);
@@ -960,11 +968,96 @@ static void cortina_ppe_set_ds_egress(struct cortina_ppe_act *act,
 	ppe_act_set(act, L3_IF_CNT_EN, 1);
 }
 
-/* ---- learned Wi-Fi to LAN host pairs ---- */
+/* ---- learned host pairs ---- */
+
+/*
+ * WAN frames with no 5-tuple entry have one more lookup: routed multicast, or
+ * host pairs while the PON WAN is bridged. Caller holds flow_lock.
+ */
+static void cortina_ppe_wan_bridge_set(struct cortina_ppe *ppe, bool bridge)
+{
+	writel((bridge ? PPE_MASK_BRIDGE : PPE_MASK_MCAST) |
+	       FIELD_PREP(HS_TUPLE_PRI, 1),
+	       ppe->base + REG_HS_PROFILE_TUPLE1(PPE_PROFILE_WAN));
+	ppe->wan_bridge = bridge;
+}
+
+/* may the bridge @br forward to LAN port @port? */
+static bool cortina_ppe_lan_port_in_bridge(struct cortina_ppe *ppe, u32 port,
+					   const struct net_device *br)
+{
+	struct dsa_port *dp;
+	bool ret;
+
+	if (!ppe->ni->ds || !(READ_ONCE(ppe->ni->stp_fwd) & BIT(port)))
+		return false;
+	dp = dsa_to_port(ppe->ni->ds, port);
+	if (!dp || !dsa_port_is_user(dp) || !dp->user)
+		return false;
+
+	rcu_read_lock();
+	ret = netdev_master_upper_dev_get_rcu(dp->user) == br;
+	rcu_read_unlock();
+	return ret;
+}
+
+static int cortina_ppe_bridge_ds(struct cortina_ppe *ppe,
+				 const struct cortina_ppe_bridge_req *req,
+				 struct cortina_ppe_act *act, u32 *ldpid)
+{
+	int ret;
+
+	mutex_lock(ppe->l2_lock);
+	ret = cortina_ni_l2fe_fdb_lookup_idx(ppe->base, req->tuple.dmac, ldpid);
+	mutex_unlock(ppe->l2_lock);
+	if (ret < 0 || *ldpid > PPE_LAN_PORT_LDPID_MAX)
+		return -EOPNOTSUPP;
+	if (req->wan_br &&
+	    !cortina_ppe_lan_port_in_bridge(ppe, *ldpid, req->wan_br))
+		return -EOPNOTSUPP;
+
+	cortina_ppe_set_lan_port(act, *ldpid, true);
+	if (req->vlan_pop)
+		ppe_act_set(act, VLAN_VLD, 1);
+	return 0;
+}
+
+/*
+ * A LAN frame to a host on the PON is unknown to the L2FE, which traps it to
+ * the CPU. Point the host's FDB entry at the L3FE, as for the router MAC. The
+ * entry stays when the pair goes: a routed flow may use it as its next hop,
+ * and without a pair the frame still reaches the CPU.
+ */
+static int cortina_ppe_bridge_us(struct cortina_ppe *ppe,
+				 const struct cortina_ppe_bridge_req *req,
+				 struct cortina_ppe_act *act, u32 *ldpid)
+{
+	const u8 *dmac = req->tuple.dmac;
+	int ret;
+
+	if (!READ_ONCE(ppe->data_gem))
+		return -ENODEV;
+	cortina_ppe_set_pon_port(act, READ_ONCE(ppe->data_tcont));
+	ret = cortina_ppe_set_us_wan_vlan(ppe, act, req->vid);
+	if (ret)
+		return ret;
+
+	mutex_lock(ppe->l2_lock);
+	if (cortina_ni_l2fe_fdb_lookup_idx(ppe->base, dmac, ldpid) >= 0 &&
+	    *ldpid <= PPE_LAN_PORT_LDPID_MAX)
+		ret = -EOPNOTSUPP;
+	else
+		ret = cortina_ni_l2fe_fdb_replace(ppe->base, dmac,
+						  CA_NI_RX_L3LAN_LDPID);
+	mutex_unlock(ppe->l2_lock);
+	*ldpid = CA_NI_RX_L3LAN_LDPID;
+	return ret;
+}
 
 static int cortina_ppe_bridge_add(struct cortina_ppe *ppe,
-				  const struct cortina_ppe_tuple *t)
+				  const struct cortina_ppe_bridge_req *req)
 {
+	const struct cortina_ppe_tuple *t = &req->tuple;
 	struct cortina_ppe_act act = {};
 	struct cortina_ppe_flow *flow;
 	u32 lan_ldpid = 0;
@@ -976,17 +1069,15 @@ static int cortina_ppe_bridge_add(struct cortina_ppe *ppe,
 		if (!memcmp(&flow->tuple, t, sizeof(*t)))
 			return -EEXIST;
 
-	mutex_lock(ppe->l2_lock);
-	err = cortina_ni_l2fe_fdb_lookup_idx(ppe->base, t->dmac, &lan_ldpid);
-	mutex_unlock(ppe->l2_lock);
-	if (err < 0 || lan_ldpid > PPE_LAN_PORT_LDPID_MAX)
-		return -EOPNOTSUPP;
+	err = req->us ? cortina_ppe_bridge_us(ppe, req, &act, &lan_ldpid) :
+			cortina_ppe_bridge_ds(ppe, req, &act, &lan_ldpid);
+	if (err)
+		return err;
+	ppe_act_set(&act, CHK_MSK_PTR, PPE_MASK_BRIDGE);
 
 	flow = kzalloc(sizeof(*flow), GFP_KERNEL);
 	if (!flow)
 		return -ENOMEM;
-	cortina_ppe_set_lan_port(&act, lan_ldpid, true);
-	ppe_act_set(&act, CHK_MSK_PTR, PPE_MASK_BRIDGE);
 	err = cortina_ppe_entry_add(ppe, t, &act, &flow->hash_idx,
 				    &flow->crc16);
 	if (err) {
@@ -996,6 +1087,9 @@ static int cortina_ppe_bridge_add(struct cortina_ppe *ppe,
 	flow->tuple = *t;
 	flow->last_hit = jiffies;
 	flow->lan_ldpid = lan_ldpid;
+	flow->wan_br = req->wan_br;
+	if (flow->wan_br && !req->us && !ppe->wan_bridge)
+		cortina_ppe_wan_bridge_set(ppe, true);
 	list_add_tail(&flow->bridge_node, &ppe->bridge_flows);
 	ppe->bridge_count++;
 	ppe->flow_by_idx[flow->hash_idx] = flow;
@@ -1017,17 +1111,17 @@ static void cortina_ppe_bridge_work(struct work_struct *work)
 {
 	struct cortina_ppe *ppe = container_of(work, struct cortina_ppe,
 					       bridge_work);
-	struct cortina_ppe_tuple req[PPE_BRIDGE_PENDING];
+	struct cortina_ppe_bridge_req req[PPE_BRIDGE_PENDING];
 	unsigned int i, n;
 	bool added = false;
 
+	mutex_lock(&ppe->flow_lock);
 	spin_lock_bh(&ppe->bridge_req_lock);
 	n = ppe->bridge_req_cnt;
 	memcpy(req, ppe->bridge_req, n * sizeof(*req));
 	ppe->bridge_req_cnt = 0;
 	spin_unlock_bh(&ppe->bridge_req_lock);
 
-	mutex_lock(&ppe->flow_lock);
 	for (i = 0; i < n; i++)
 		added |= !cortina_ppe_bridge_add(ppe, &req[i]);
 	mutex_unlock(&ppe->flow_lock);
@@ -1038,23 +1132,78 @@ static void cortina_ppe_bridge_work(struct work_struct *work)
 }
 
 /*
- * Wi-Fi uplink enters the L3FE, not the L2FE, so a bridged frame to a LAN
- * host misses the routed entries and is trapped to the CPU. LAN to Wi-Fi is
- * bridged by the L2FE without the CPU, so conntrack never sees a connection
- * to offload. Learn the host pair from the trapped frame instead, as the
- * L2FE learns addresses: an entry keyed on both MACs and IPv4 addresses
- * that sends every frame of the pair unchanged to the LAN port of its
- * destination. Called from the receive softirq.
+ * Drop the host pairs of the PON WAN's bridge @br, or of any when @br is NULL.
+ * Those still in use are learned again. A frame that is being forwarded now
+ * may carry the old state, so hold learning until it is gone.
  */
-void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb)
+static void cortina_ppe_wan_bridge_flush(struct cortina_ppe *ppe,
+					 const struct net_device *br)
 {
-	struct cortina_ppe_tuple t = { .bridge = true };
+	struct cortina_ppe_flow *e, *tmp;
+	bool left = false;
+
+	mutex_lock(&ppe->flow_lock);
+	WRITE_ONCE(ppe->bridge_hold, jiffies + msecs_to_jiffies(100));
+	spin_lock_bh(&ppe->bridge_req_lock);
+	ppe->bridge_req_cnt = 0;
+	spin_unlock_bh(&ppe->bridge_req_lock);
+
+	list_for_each_entry_safe(e, tmp, &ppe->bridge_flows, bridge_node) {
+		if (e->wan_br && (!br || e->wan_br == br))
+			cortina_ppe_flow_free(ppe, e);
+		else if (e->wan_br)
+			left = true;
+	}
+	if (ppe->wan_bridge && !left)
+		cortina_ppe_wan_bridge_set(ppe, false);
+	mutex_unlock(&ppe->flow_lock);
+}
+
+/* a frame on the PON side may carry one 802.1Q tag and a PPPoE header */
+static bool cortina_ppe_wan_l3_offset(const struct sk_buff *skb, __be16 *proto,
+				      unsigned int *off)
+{
+	const __be16 *next;
+	__be16 _next;
+
+	if (*proto == htons(ETH_P_8021Q)) {
+		/* the encapsulated protocol follows the TCI */
+		next = skb_header_pointer(skb, *off + sizeof(__be16),
+					  sizeof(_next), &_next);
+		if (!next)
+			return false;
+		*proto = *next;
+		*off += VLAN_HLEN;
+	}
+	if (*proto == htons(ETH_P_PPP_SES)) {
+		next = skb_header_pointer(skb, *off + sizeof(struct pppoe_hdr),
+					  sizeof(_next), &_next);
+		if (!next)
+			return false;
+		if (*next == htons(PPP_IP))
+			*proto = htons(ETH_P_IP);
+		else if (*next == htons(PPP_IPV6))
+			*proto = htons(ETH_P_IPV6);
+		else
+			return false;
+		*off += PPPOE_SES_HLEN;
+	}
+	return true;
+}
+
+static void cortina_ppe_bridge_queue(struct cortina_ppe *ppe,
+				     const struct sk_buff *skb,
+				     struct cortina_ppe_bridge_req *req)
+{
+	struct cortina_ppe_tuple *t = &req->tuple;
+	unsigned int off = ETH_HLEN;
 	const struct ethhdr *eth;
 	const struct iphdr *iph;
 	struct ethhdr _eth;
 	struct iphdr _iph;
 	bool queued = false;
 	unsigned int i;
+	__be16 proto;
 
 	if (!READ_ONCE(ppe->install_ok) ||
 	    time_before(jiffies, READ_ONCE(ppe->bridge_hold)))
@@ -1064,44 +1213,168 @@ void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb
 	if (!eth || !is_valid_ether_addr(eth->h_dest) ||
 	    ether_addr_equal(eth->h_dest, ppe->router_mac))
 		return;
-	if (eth->h_proto == htons(ETH_P_IP)) {
-		iph = skb_header_pointer(skb, ETH_HLEN, sizeof(_iph), &_iph);
+	proto = eth->h_proto;
+	if (req->wan_br && !cortina_ppe_wan_l3_offset(skb, &proto, &off))
+		return;
+	if (proto == htons(ETH_P_IP)) {
+		iph = skb_header_pointer(skb, off, sizeof(_iph), &_iph);
 		if (!iph || iph->version != 4)
 			return;
-		t.sip = ntohl(iph->saddr);
-		t.dip = ntohl(iph->daddr);
-		t.proto = iph->protocol;
-	} else if (eth->h_proto == htons(ETH_P_IPV6)) {
+		t->sip = ntohl(iph->saddr);
+		t->dip = ntohl(iph->daddr);
+		t->proto = iph->protocol;
+	} else if (proto == htons(ETH_P_IPV6)) {
 		struct ipv6hdr _ip6h;
 		const struct ipv6hdr *ip6h;
 
-		ip6h = skb_header_pointer(skb, ETH_HLEN, sizeof(_ip6h), &_ip6h);
+		ip6h = skb_header_pointer(skb, off, sizeof(_ip6h), &_ip6h);
 		if (!ip6h || ip6h->version != 6 ||
 		    ipv6_addr_is_multicast(&ip6h->saddr) ||
 		    ipv6_addr_is_multicast(&ip6h->daddr))
 			return;
-		t.ipv6 = true;
-		t.sip6 = ip6h->saddr;
-		t.dip6 = ip6h->daddr;
-		t.proto = ip6h->nexthdr;
+		t->ipv6 = true;
+		t->sip6 = ip6h->saddr;
+		t->dip6 = ip6h->daddr;
+		t->proto = ip6h->nexthdr;
 	} else {
 		return;
 	}
-	ether_addr_copy(t.dmac, eth->h_dest);
-	ether_addr_copy(t.smac, eth->h_source);
+	ether_addr_copy(t->dmac, eth->h_dest);
+	ether_addr_copy(t->smac, eth->h_source);
 
 	spin_lock(&ppe->bridge_req_lock);
 	for (i = 0; i < ppe->bridge_req_cnt; i++)
-		if (!memcmp(&ppe->bridge_req[i], &t, sizeof(t)))
+		if (!memcmp(&ppe->bridge_req[i].tuple, t, sizeof(*t)))
 			break;
 	if (i == ppe->bridge_req_cnt && i < PPE_BRIDGE_PENDING) {
-		ppe->bridge_req[ppe->bridge_req_cnt++] = t;
+		ppe->bridge_req[ppe->bridge_req_cnt++] = *req;
 		queued = true;
 	}
 	spin_unlock(&ppe->bridge_req_lock);
 	if (queued)
 		schedule_work(&ppe->bridge_work);
 }
+
+/*
+ * Wi-Fi uplink enters the L3FE, not the L2FE, so a bridged frame to a LAN
+ * host misses the routed entries and is trapped to the CPU. LAN to Wi-Fi is
+ * bridged by the L2FE without the CPU, so conntrack never sees a connection
+ * to offload. Learn the host pair from the trapped frame instead, as the
+ * L2FE learns addresses: an entry keyed on both MACs and IP addresses
+ * that sends every frame of the pair unchanged to the LAN port of its
+ * destination. Called from the receive softirq.
+ */
+void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb)
+{
+	struct cortina_ppe_bridge_req req = { .tuple.bridge = true };
+
+	cortina_ppe_bridge_queue(ppe, skb, &req);
+}
+
+/* the VLAN device on the PON WAN @wan that takes the tag of @skb, or NULL */
+static struct net_device *cortina_ppe_wan_vlan_rcu(struct net_device *wan,
+						   const struct sk_buff *skb,
+						   bool *tagged)
+{
+	const struct vlan_ethhdr *veth;
+	struct vlan_ethhdr _veth;
+
+	veth = skb_header_pointer(skb, 0, sizeof(_veth), &_veth);
+	*tagged = veth && veth->h_vlan_proto == htons(ETH_P_8021Q);
+	if (!*tagged)
+		return NULL;
+	return __vlan_find_dev_deep_rcu(wan, htons(ETH_P_8021Q),
+					ntohs(veth->h_vlan_TCI) & VLAN_VID_MASK);
+}
+
+/* the bridge @port is in, or NULL; the entries know no VLAN filtering */
+static struct net_device *cortina_ppe_port_bridge_rcu(struct net_device *port)
+{
+	struct net_device *br = netdev_master_upper_dev_get_rcu(port);
+
+	return br && netif_is_bridge_master(br) && !br_vlan_enabled(br) ?
+	       br : NULL;
+}
+
+/*
+ * Downstream data frames enter the L3FE too. Learn those the PON WAN @wan, or
+ * a VLAN device on it, hands to a bridge. The entry takes off the tag that the
+ * bridge does not see: the VLAN device's, or the service tag when @popped.
+ * A frame that had both stays in software, as does one whose tag no VLAN device
+ * takes: the bridge passes that tag on to the client.
+ */
+void cortina_ppe_wan_bridge_learn(struct cortina_ppe *ppe,
+				  struct net_device *wan,
+				  const struct sk_buff *skb, bool popped)
+{
+	struct cortina_ppe_bridge_req req = { .tuple.bridge = true };
+	struct net_device *vlan;
+	bool tagged;
+
+	rcu_read_lock();
+	vlan = cortina_ppe_wan_vlan_rcu(wan, skb, &tagged);
+	if (tagged && (!vlan || popped))
+		goto out;
+	req.wan_br = cortina_ppe_port_bridge_rcu(vlan ?: wan);
+	req.vlan_pop = tagged || popped;
+	if (req.wan_br)
+		cortina_ppe_bridge_queue(ppe, skb, &req);
+out:
+	rcu_read_unlock();
+}
+
+/*
+ * A routed or local frame did not come from a LAN port last: skb_iif is then
+ * the bridge itself or 0.
+ */
+struct net_device *cortina_ppe_us_bridge(struct net_device *wan,
+					 const struct sk_buff *skb)
+{
+	struct net_device *vlan, *br, *lan;
+	bool tagged;
+
+	if (!cortina_ppe_active())
+		return NULL;
+
+	rcu_read_lock();
+	vlan = cortina_ppe_wan_vlan_rcu(wan, skb, &tagged);
+	br = cortina_ppe_port_bridge_rcu(vlan ?: wan);
+	if (br) {
+		lan = dev_get_by_index_rcu(dev_net(wan), skb->skb_iif);
+		if (!lan || !dsa_user_dev_check(lan) ||
+		    netdev_master_upper_dev_get_rcu(lan) != br)
+			br = NULL;
+	}
+	rcu_read_unlock();
+	return br;
+}
+EXPORT_SYMBOL_GPL(cortina_ppe_us_bridge);
+
+/*
+ * The action replaces whatever tag the client sent with the one on @skb. It sets
+ * priority 0, so a frame with a priority stays in software.
+ */
+void cortina_ppe_us_bridge_learn(struct net_device *br,
+				 const struct sk_buff *skb)
+{
+	struct cortina_ppe_bridge_req req = {
+		.tuple.bridge = true, .wan_br = br, .us = true,
+	};
+	struct cortina_ppe *ppe = READ_ONCE(cortina_ppe_inst);
+	const struct vlan_ethhdr *veth;
+	struct vlan_ethhdr _veth;
+
+	veth = skb_header_pointer(skb, 0, sizeof(_veth), &_veth);
+	if (!ppe || !veth)
+		return;
+	if (veth->h_vlan_proto == htons(ETH_P_8021Q)) {
+		req.vid = ntohs(veth->h_vlan_TCI);
+		if (!req.vid || req.vid & ~VLAN_VID_MASK)
+			return;
+	}
+	cortina_ppe_bridge_queue(ppe, skb, &req);
+}
+EXPORT_SYMBOL_GPL(cortina_ppe_us_bridge_learn);
 
 /* drop idle pairs and those whose destination moved; caller holds flow_lock */
 static void cortina_ppe_bridge_sweep(struct cortina_ppe *ppe)
@@ -1241,6 +1514,20 @@ static bool cortina_ppe_wan_vlan_ok(struct net_device *dev, u16 vid,
 	       enc->sid >= 0 && enc->sid <= 0xffff && enc->ac_mac_vld;
 }
 
+/* is @dev the PON WAN, or a VLAN or PPPoE device on it? */
+static bool cortina_ppe_dev_on_pon(const struct net_device *dev)
+{
+	struct net_device_path_ctx ctx = { .dev = dev };
+	struct net_device_path_stack stack;
+	bool ret;
+
+	rcu_read_lock();
+	ret = dev_fill_forward_path(&ctx, &stack) >= 0 &&
+	      cortina_ni_is_pon_wan(ctx.dev);
+	rcu_read_unlock();
+	return ret;
+}
+
 /* what a flow rule asks for, collected before anything is programmed */
 struct cortina_ppe_flow_data {
 	struct cortina_ppe_tuple	tuple;
@@ -1328,8 +1615,10 @@ static int cortina_ppe_flow_parse_match(struct flow_rule *rule,
 		if (idev) {
 			lan_ingress = netif_is_any_bridge_port(idev) ||
 				      netif_is_bridge_master(idev);
-			/* a downstream flow arriving on a tagged WAN */
-			if (!lan_ingress) {
+			/* a downstream flow, maybe arriving on a tagged WAN */
+			if (!lan_ingress && !cortina_ppe_dev_on_pon(idev)) {
+				ret = -EOPNOTSUPP;
+			} else if (!lan_ingress) {
 				d->wan_vid = cortina_ppe_wan_vid(idev);
 				if (d->wan_vid &&
 				    !cortina_ppe_wan_vlan_ok(idev, d->wan_vid,
@@ -1431,6 +1720,9 @@ static int cortina_ppe_flow_parse_actions(struct flow_rule *rule,
 	}
 	/* IPv4 requires NAT; IPv6 is routed without NAT */
 	if (!d->odev)
+		return -EOPNOTSUPP;
+	/* from the LAN only the PON has an egress action, not another LAN */
+	if (!d->ds && !cortina_ppe_dev_on_pon(d->odev))
 		return -EOPNOTSUPP;
 	if (!d->tuple.ipv6 && (!d->nat_addr || !d->nat_port))
 		return -EOPNOTSUPP;
@@ -2027,6 +2319,15 @@ bool cortina_ppe_active(void)
 }
 EXPORT_SYMBOL_GPL(cortina_ppe_active);
 
+void cortina_ppe_wan_bridge_reset(void)
+{
+	struct cortina_ppe *ppe = READ_ONCE(cortina_ppe_inst);
+
+	if (ppe)
+		cortina_ppe_wan_bridge_flush(ppe, NULL);
+}
+EXPORT_SYMBOL_GPL(cortina_ppe_wan_bridge_reset);
+
 void cortina_ppe_wan_path_set(u16 gem_id, u8 tcont_idx)
 {
 	struct cortina_ppe *ppe = READ_ONCE(cortina_ppe_inst);
@@ -2035,6 +2336,7 @@ void cortina_ppe_wan_path_set(u16 gem_id, u8 tcont_idx)
 		return;
 	WRITE_ONCE(ppe->data_gem, gem_id);
 	WRITE_ONCE(ppe->data_tcont, tcont_idx);
+	cortina_ppe_wan_bridge_flush(ppe, NULL);
 	if (!gem_id && READ_ONCE(ppe->pppoe_session)) {
 		mutex_lock(&ppe->flow_lock);
 		cortina_ppe_set_session(ppe, 0);
@@ -2075,13 +2377,23 @@ void cortina_ppe_stats(struct cortina_ppe *ppe, u64 out[CA_L3FE_STAT_COUNT])
 	out[CA_L3FE_REFUSED_ERROR] = atomic_read(&ppe->stats.refused_err);
 }
 
-/* a PPPoE session ends with its PPP device: clear it and its flows */
+/*
+ * A PPPoE session ends with its PPP device: clear it and its flows. Host pairs
+ * of a bridged PON WAN go when a port leaves the bridge.
+ */
 static int cortina_ppe_netdev_event(struct notifier_block *nb,
 				    unsigned long event, void *ptr)
 {
 	struct cortina_ppe *ppe = container_of(nb, struct cortina_ppe, ppp_nb);
 	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
 
+	if (event == NETDEV_CHANGEUPPER) {
+		struct netdev_notifier_changeupper_info *info = ptr;
+
+		if (!info->linking && netif_is_bridge_master(info->upper_dev))
+			cortina_ppe_wan_bridge_flush(ppe, info->upper_dev);
+		return NOTIFY_DONE;
+	}
 	if (event != NETDEV_DOWN || dev->type != ARPHRD_PPP)
 		return NOTIFY_DONE;
 	if (READ_ONCE(ppe->pppoe_session)) {

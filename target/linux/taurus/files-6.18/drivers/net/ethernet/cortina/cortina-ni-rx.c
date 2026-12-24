@@ -596,6 +596,17 @@ void cortina_ni_pon_wan_ndev_set(struct net_device *ndev,
 	WRITE_ONCE(cortina_ni_pon_wan_ndev, ndev);
 }
 
+/* caller holds the RCU read lock or RTNL */
+struct net_device *cortina_ni_pon_wan_ndev_get(void)
+{
+	return READ_ONCE(cortina_ni_pon_wan_ndev);
+}
+
+bool cortina_ni_is_pon_wan(const struct net_device *dev)
+{
+	return dev && dev == cortina_ni_pon_wan_ndev_get();
+}
+
 /*
  * The OLT floods other subscribers' broadcasts down every ONU. A tagged frame
  * that no VLAN device of the WAN netdev takes is dropped by the stack anyway;
@@ -628,20 +639,25 @@ static bool cortina_ni_pon_wan_foreign_vlan(struct net_device *wan,
 static void cortina_ni_rx_csum(struct cortina_ni_rx *rx, struct sk_buff *skb,
 			       bool csum_err);
 
-static void cortina_ni_pon_wan_rx(struct cortina_ni_rx *rx,
+static void cortina_ni_pon_wan_rx(struct cortina_ni *ni,
 				  struct napi_struct *napi,
 				  struct net_device *wan, struct sk_buff *skb,
 				  bool csum_err)
 {
 	bool (*fixup)(struct sk_buff *skb) = READ_ONCE(cortina_ni_pon_wan_rx_fixup);
+	unsigned int wire_len = skb->len;
 
 	if ((fixup && fixup(skb)) || cortina_ni_pon_wan_foreign_vlan(wan, skb)) {
 		wan->stats.rx_dropped++;
 		dev_kfree_skb_any(skb);
 		return;
 	}
+	/* a frame the fixup shortened lost its service tag */
+	if (ni->ppe)
+		cortina_ppe_wan_bridge_learn(ni->ppe, wan, skb,
+					     skb->len != wire_len);
 	skb->protocol = eth_type_trans(skb, wan);
-	cortina_ni_rx_csum(rx, skb, csum_err);
+	cortina_ni_rx_csum(ni->rx, skb, csum_err);
 	napi_gro_receive(napi, skb);
 }
 EXPORT_SYMBOL_GPL(cortina_ni_pon_wan_ndev_set);
@@ -1165,7 +1181,7 @@ static noinline u32 cortina_ni_rx_chain_seg(struct cortina_ni *ni,
 				rx->wan_frames++;
 			wan->stats.rx_packets++;
 			wan->stats.rx_bytes += flen;
-			cortina_ni_pon_wan_rx(rx, napi, wan, skb, ch->csum_err);
+			cortina_ni_pon_wan_rx(ni, napi, wan, skb, ch->csum_err);
 			return rpa;
 		}
 		/*
@@ -1425,7 +1441,7 @@ have_buf:
 				wan->stats.rx_dropped++;
 				return rpa;
 			}
-			cortina_ni_pon_wan_rx(rx, napi, wan, skb,
+			cortina_ni_pon_wan_rx(ni, napi, wan, skb,
 					      lower_32_bits(desc) &
 					      CA_NI_RX_DESC_CSUM_ERR);
 			wan->stats.rx_packets++;
@@ -1812,7 +1828,7 @@ void cortina_ni_l2fe_port_vlan_apply_locked(struct cortina_ni *ni,
 	cortina_ni_rx_ind_read(ni, CA_NI_L2FE_ELPB_ACCESS, port);
 	ed1 = readl(ni_base(ni) + CA_NI_L2FE_ELPB_DATA1);
 	ed0 = readl(ni_base(ni) + CA_NI_L2FE_ELPB_DATA0);
-	if (ni->vlan_aware & BIT(port))
+	if ((ni->vlan_aware | ni->wan_untag) & BIT(port))
 		ed0 |= CA_NI_L2FE_ELPB_D0_EGR_VE_EN;
 	else
 		ed0 &= ~CA_NI_L2FE_ELPB_D0_EGR_VE_EN;
@@ -1914,7 +1930,7 @@ static void cortina_ni_rx_port_profiles_init(struct cortina_ni *ni)
 #if IS_ENABLED(CONFIG_CORTINA_NI_DSA)
 	mutex_lock(&ni->l2_lock);
 	for (i = 0; i < CA_NI_LAN_PORT_COUNT; i++) {
-		if (ni->vlan_aware & BIT(i))
+		if ((ni->vlan_aware | ni->wan_untag) & BIT(i))
 			cortina_ni_l2fe_port_vlan_apply_locked(ni, i);
 	}
 	mutex_unlock(&ni->l2_lock);
@@ -2564,7 +2580,7 @@ void cortina_ni_rx_mac_rearm(struct cortina_ni *ni)
  * L2FE forwarding-control registers (0x1404=0x3,
  * 0x1408=0x22000290, 0x140c=0x0c100c10, 0x1504=0x001b0000, 0x1600=0x89c71c82,
  * 0x160c=0x1).  The port-0 DLF->CPU decision is the DFT_FWD redirect (0x1832)
- * in cortina_ni_rx_ple_dft_fwd(); the REDIR_LDPID table is not used.
+ * in cortina_ni_rx_ple_dft_fwd(); REDIR_LDPID is used for the PON lport only.
  * Idempotent.
  */
 static void cortina_ni_rx_l2fe_forwarding(struct cortina_ni *ni)
@@ -2593,8 +2609,7 @@ static void cortina_ni_rx_l2fe_forwarding(struct cortina_ni *ni)
 	       ni_base(ni) + CA_NI_L2FE_ARB_CTRL_EXT);
 	/*
 	 * 0x1614/18 and 0x161c/20 are the REDIR_LDPID and REDIR_DROP_SRC
-	 * ACCESS/DATA pairs, not masks.  They are left at their reset value;
-	 * writing them commits indirect entries with stale DATA and
+	 * ACCESS/DATA pairs, not masks: writing ACCESS with stale DATA
 	 * installs an ldpid 0x3f blackhole.  Read back for the log.
 	 */
 	dev_dbg(ni->dev,
@@ -2606,6 +2621,17 @@ static void cortina_ni_rx_l2fe_forwarding(struct cortina_ni *ni)
 		readl(ni_base(ni) + CA_NI_L2FE_REDIR_DROP_SRC_ACCESS),
 		readl(ni_base(ni) + CA_NI_L2FE_REDIR_DROP_SRC_DATA),
 		readl(ni_base(ni) + CA_NI_L2FE_PLE_DEFAULT_REG));
+
+	/*
+	 * The L2FE learns the hosts behind the PON on the PON lport, which is
+	 * no egress: LAN frames to them would be lost.  Send those to the
+	 * L3FE, where they hit an upstream entry or are trapped to the CPU.
+	 */
+	writel(CA_NI_L2FE_REDIR_RDIR_EN |
+	       FIELD_PREP(CA_NI_L2FE_REDIR_RDIR_LDPID, CA_NI_RX_L3LAN_LDPID),
+	       ni_base(ni) + CA_NI_L2FE_REDIR_LDPID_DATA);
+	cortina_ni_rx_ind_store(ni, CA_NI_L2FE_REDIR_LDPID_ACCESS,
+				CA_NI_LSPID_PON);
 }
 
 /*

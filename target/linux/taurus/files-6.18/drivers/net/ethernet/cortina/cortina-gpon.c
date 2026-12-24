@@ -3763,8 +3763,9 @@ static u16 cg_gem_voq(struct cortina_gpon *cg, u16 port)
 static netdev_tx_t cg_wan_xmit(struct sk_buff *skb, struct net_device *ndev)
 {
 	struct cortina_gpon *cg = cg_singleton;
-
-	u16 idx = cg ? READ_ONCE(cg->us_idx) : 0;
+	u16 def_idx = cg ? READ_ONCE(cg->us_idx) : 0;
+	u16 idx = def_idx;
+	struct net_device *br;
 	int port;
 
 	if (cg && cortina_epon_active(cg->epon))
@@ -3772,11 +3773,15 @@ static netdev_tx_t cg_wan_xmit(struct sk_buff *skb, struct net_device *ndev)
 
 	if (!idx || !IS_REACHABLE(CONFIG_CORTINA_NI))
 		goto drop;
+	br = cortina_ppe_us_bridge(ndev, skb);
 	port = cx_us_service(skb);
 	if (port < 0)
 		goto drop;
 	if (port)
 		idx = cg_gem_voq(cg, port) ?: idx;
+	/* the flow engine only knows the default GEM's T-CONT */
+	if (br && idx == def_idx)
+		cortina_ppe_us_bridge_learn(br, skb);
 	return cortina_ni_pon_data_tx(skb, ndev, idx);
 
 drop:

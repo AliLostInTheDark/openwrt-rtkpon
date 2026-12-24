@@ -46,11 +46,20 @@ struct cortina_ppe_tuple {
 	u8	proto;
 	bool	ipv6;
 
-	/* a bridged host pair: both MACs and IPv4 addresses, no ports */
+	/* a bridged host pair: both MACs and IP addresses, no ports */
 	bool	bridge;
 	bool	mcast;
 	u8	dmac[ETH_ALEN];
 	u8	smac[ETH_ALEN];
+};
+
+/* a host pair seen on the CPU, waiting for its bridge entry */
+struct cortina_ppe_bridge_req {
+	struct cortina_ppe_tuple tuple;
+	struct net_device	*wan_br;	/* see struct cortina_ppe_flow */
+	bool			us;		/* LAN to PON */
+	bool			vlan_pop;	/* DS: tagged on the PON only */
+	u16			vid;		/* US: tag on the PON, 0 = none */
 };
 
 /* one offloaded direction of a flowtable flow: one hash entry */
@@ -74,9 +83,10 @@ struct cortina_ppe_flow {
 	struct flow_block	*block;		/* compared only */
 	struct cortina_ppe_wifi_peer *wifi_peer;	/* DS to a Wi-Fi client */
 
-	/* a learned Wi-Fi to LAN host pair (tuple.bridge), not in flow_table */
+	/* a learned host pair (tuple.bridge), not in flow_table */
 	struct list_head	bridge_node;
-	u32			lan_ldpid;
+	u32			lan_ldpid;	/* FDB port of the destination */
+	struct net_device	*wan_br;	/* bridge of a PON WAN, compared only */
 };
 
 #define PPE_BRIDGE_PENDING		16
@@ -132,9 +142,10 @@ struct cortina_ppe {
 	struct list_head	bridge_flows;	/* under flow_lock */
 	unsigned int		bridge_count;
 	spinlock_t		bridge_req_lock;
-	struct cortina_ppe_tuple bridge_req[PPE_BRIDGE_PENDING];
+	struct cortina_ppe_bridge_req bridge_req[PPE_BRIDGE_PENDING];
 	unsigned int		bridge_req_cnt;
 	unsigned long		bridge_hold;	/* jiffies: no learning before */
+	bool			wan_bridge;	/* WAN profile looks up host pairs */
 	struct work_struct	bridge_work;
 	struct delayed_work	sweep_work;
 	struct notifier_block	ppp_nb;

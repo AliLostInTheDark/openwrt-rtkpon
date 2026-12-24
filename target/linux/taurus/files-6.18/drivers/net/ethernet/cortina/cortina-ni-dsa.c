@@ -247,6 +247,130 @@ static int cortina_dsa_port_max_mtu(struct dsa_switch *ds, int port)
 	return CA_NI_MAX_MTU;
 }
 
+static int cortina_dsa_vlan_find(struct cortina_ni *ni, u16 vid, int *free)
+{
+	int i;
+
+	*free = -1;
+	for (i = 0; i < CA_NI_L2FE_VLAN_FIB_MAX; i++) {
+		if (!ni->vlans[i].active) {
+			if (*free < 0)
+				*free = i;
+			continue;
+		}
+		if (ni->vlans[i].vid == vid)
+			return i;
+	}
+	return -1;
+}
+
+/* the entry of @vid, taking a free one if it has none; -ENOSPC when full */
+static int cortina_dsa_vlan_get(struct cortina_ni *ni, u16 vid)
+{
+	int slot, free_slot;
+
+	slot = cortina_dsa_vlan_find(ni, vid, &free_slot);
+	if (slot >= 0)
+		return slot;
+	if (free_slot < 0)
+		return -ENOSPC;
+
+	ni->vlans[free_slot].active = true;
+	ni->vlans[free_slot].vid = vid;
+	ni->vlans[free_slot].member_mask = 0;
+	ni->vlans[free_slot].untag_mask = 0;
+	ni->vlans[free_slot].wan_mask = 0;
+	return free_slot;
+}
+
+/* write an entry to the VLAN engine, or free it when no port uses it */
+static void cortina_dsa_vlan_sync(struct cortina_ni *ni, int slot)
+{
+	u16 vid = ni->vlans[slot].vid;
+	u8 wan = ni->vlans[slot].wan_mask;
+	u16 ports = ni->vlans[slot].member_mask | wan;
+
+	if (!ports) {
+		cortina_ni_vlan_idx_set(ni, vid, 0, false);
+		cortina_ni_vlan_fib_set(ni, slot, 0, 0);
+		ni->vlans[slot].active = false;
+		return;
+	}
+	if (wan)
+		ports |= BIT(CA_NI_LSPID_PON);
+	cortina_ni_vlan_fib_set(ni, slot, ports | CA_NI_L2FE_VLAN_CPU_MEM_BM,
+				ni->vlans[slot].untag_mask | wan);
+	cortina_ni_vlan_idx_set(ni, vid, slot, true);
+}
+
+/* LAN ports in the bridge of @dev; a VLAN-filtering bridge does its own tags */
+static u8 cortina_dsa_bridge_ports(struct dsa_switch *ds,
+				   struct net_device *dev)
+{
+	struct net_device *br = netdev_master_upper_dev_get_rcu(dev);
+	struct cortina_ni *ni = ds->priv;
+	struct dsa_port *dp;
+	u8 mask = 0;
+
+	if (!br || !netif_is_bridge_master(br))
+		return 0;
+	dsa_switch_for_each_user_port(dp, ds)
+		if (dsa_port_bridge_dev_get(dp) == br)
+			mask |= BIT(dp->index);
+	return mask & ~ni->vlan_aware;
+}
+
+/*
+ * The L2FE sends a downstream frame for a known LAN host straight to its port,
+ * past the CPU and with the PON tag still on. While a VLAN device on the PON
+ * WAN is in a bridge, the LAN ports of that bridge take the tag off on egress.
+ */
+static void cortina_dsa_update_wan_vlans(struct dsa_switch *ds)
+{
+	struct cortina_ni *ni = ds->priv;
+	struct net_device *wan, *upper;
+	struct list_head *iter;
+	u8 mask, old, untag = 0;
+	int i, slot;
+
+	mutex_lock(&ni->l2_lock);
+	for (i = 0; i < CA_NI_L2FE_VLAN_FIB_MAX; i++)
+		ni->vlans[i].wan_mask = 0;
+
+	rcu_read_lock();
+	wan = cortina_ni_pon_wan_ndev_get();
+	if (wan) {
+		netdev_for_each_upper_dev_rcu(wan, upper, iter) {
+			if (!is_vlan_dev(upper) ||
+			    vlan_dev_vlan_proto(upper) != htons(ETH_P_8021Q))
+				continue;
+			mask = cortina_dsa_bridge_ports(ds, upper);
+			if (!mask)
+				continue;
+			slot = cortina_dsa_vlan_get(ni, vlan_dev_vlan_id(upper));
+			if (slot < 0) {
+				dev_warn(ds->dev, "no VLAN entry left for %s\n",
+					 upper->name);
+				continue;
+			}
+			ni->vlans[slot].wan_mask = mask;
+			untag |= mask;
+		}
+	}
+	rcu_read_unlock();
+
+	for (i = 0; i < CA_NI_L2FE_VLAN_FIB_MAX; i++)
+		if (ni->vlans[i].active)
+			cortina_dsa_vlan_sync(ni, i);
+
+	old = ni->wan_untag;
+	ni->wan_untag = untag;
+	for (i = 0; i < CA_NI_LAN_PORT_COUNT; i++)
+		if ((old ^ untag) & BIT(i))
+			cortina_ni_l2fe_port_vlan_apply_locked(ni, i);
+	mutex_unlock(&ni->l2_lock);
+}
+
 /*
  * Hardware forwarding between LAN ports follows the software bridge: a port
  * forwards only to the other ports of its bridge, and only while both are in
@@ -275,6 +399,8 @@ static void cortina_dsa_update_fwd(struct dsa_switch *ds)
 		cortina_ni_l2fe_mmshp_set_locked(ni, dp->index);
 	}
 	mutex_unlock(&ni->l2_lock);
+
+	cortina_dsa_update_wan_vlans(ds);
 }
 
 static int cortina_dsa_port_bridge_join(struct dsa_switch *ds, int port,
@@ -322,29 +448,12 @@ static int cortina_dsa_port_vlan_filtering(struct dsa_switch *ds, int port,
 	return 0;
 }
 
-static int cortina_dsa_vlan_find(struct cortina_ni *ni, u16 vid, int *free)
-{
-	int i;
-
-	*free = -1;
-	for (i = 0; i < CA_NI_L2FE_VLAN_FIB_MAX; i++) {
-		if (!ni->vlans[i].active) {
-			if (*free < 0)
-				*free = i;
-			continue;
-		}
-		if (ni->vlans[i].vid == vid)
-			return i;
-	}
-	return -1;
-}
-
 static int cortina_dsa_port_vlan_add(struct dsa_switch *ds, int port,
 				     const struct switchdev_obj_port_vlan *vlan,
 				     struct netlink_ext_ack *extack)
 {
 	struct cortina_ni *ni = ds->priv;
-	int slot, free_slot;
+	int slot;
 
 	if (port >= CA_NI_DSA_USER_PORTS)
 		return 0;
@@ -352,17 +461,10 @@ static int cortina_dsa_port_vlan_add(struct dsa_switch *ds, int port,
 		return -EINVAL;
 
 	mutex_lock(&ni->l2_lock);
-	slot = cortina_dsa_vlan_find(ni, vlan->vid, &free_slot);
+	slot = cortina_dsa_vlan_get(ni, vlan->vid);
 	if (slot < 0) {
-		if (free_slot < 0) {
-			mutex_unlock(&ni->l2_lock);
-			return -ENOSPC;
-		}
-		slot = free_slot;
-		ni->vlans[slot].active = true;
-		ni->vlans[slot].vid = vlan->vid;
-		ni->vlans[slot].member_mask = 0;
-		ni->vlans[slot].untag_mask = 0;
+		mutex_unlock(&ni->l2_lock);
+		return slot;
 	}
 
 	ni->vlans[slot].member_mask |= BIT(port);
@@ -376,11 +478,7 @@ static int cortina_dsa_port_vlan_add(struct dsa_switch *ds, int port,
 	else if (ni->pvid[port] == vlan->vid)
 		ni->pvid[port] = 0;
 
-	cortina_ni_vlan_fib_set(ni, slot,
-				ni->vlans[slot].member_mask |
-				CA_NI_L2FE_VLAN_CPU_MEM_BM,
-				ni->vlans[slot].untag_mask);
-	cortina_ni_vlan_idx_set(ni, vlan->vid, slot, true);
+	cortina_dsa_vlan_sync(ni, slot);
 	cortina_ni_l2fe_port_vlan_apply_locked(ni, port);
 	mutex_unlock(&ni->l2_lock);
 	return 0;
@@ -409,16 +507,7 @@ static int cortina_dsa_port_vlan_del(struct dsa_switch *ds, int port,
 		cortina_ni_l2fe_port_vlan_apply_locked(ni, port);
 	}
 
-	if (!ni->vlans[slot].member_mask) {
-		cortina_ni_vlan_idx_set(ni, vlan->vid, 0, false);
-		cortina_ni_vlan_fib_set(ni, slot, 0, 0);
-		ni->vlans[slot].active = false;
-	} else {
-		cortina_ni_vlan_fib_set(ni, slot,
-					ni->vlans[slot].member_mask |
-					CA_NI_L2FE_VLAN_CPU_MEM_BM,
-					ni->vlans[slot].untag_mask);
-	}
+	cortina_dsa_vlan_sync(ni, slot);
 	mutex_unlock(&ni->l2_lock);
 	return 0;
 }
@@ -1008,6 +1097,19 @@ static void cortina_ni_sgmii_power_on(struct cortina_ni *ni)
 	regmap_write(ni->glb, CA_NI_GLB_SGMII_PCS_CONTROL, CA_NI_PCS_HSGMII);
 }
 
+/* DSA reports its own ports; the PON VLAN devices need a notifier */
+static int cortina_dsa_netdev_event(struct notifier_block *nb,
+				    unsigned long event, void *ptr)
+{
+	struct cortina_ni *ni = container_of(nb, struct cortina_ni, wan_vlan_nb);
+	struct net_device *dev = netdev_notifier_info_to_dev(ptr);
+
+	if (event == NETDEV_CHANGEUPPER && is_vlan_dev(dev) &&
+	    cortina_ni_is_pon_wan(vlan_dev_real_dev(dev)))
+		cortina_dsa_update_wan_vlans(ni->ds);
+	return NOTIFY_DONE;
+}
+
 /*
  * The switch is its own platform device on the NI node, so a probe deferral
  * (the tagger registers after this driver when both are built in) only
@@ -1043,6 +1145,14 @@ static int cortina_ni_switch_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, ret, "cannot register switch\n");
 	}
 
+	ni->wan_vlan_nb.notifier_call = cortina_dsa_netdev_event;
+	ret = register_netdevice_notifier(&ni->wan_vlan_nb);
+	if (ret) {
+		dsa_unregister_switch(ds);
+		ni->ds = NULL;
+		return ret;
+	}
+
 	platform_set_drvdata(pdev, ni);
 	return 0;
 }
@@ -1051,6 +1161,7 @@ static void cortina_ni_switch_remove(struct platform_device *pdev)
 {
 	struct cortina_ni *ni = platform_get_drvdata(pdev);
 
+	unregister_netdevice_notifier(&ni->wan_vlan_nb);
 	dsa_unregister_switch(ni->ds);
 	ni->ds = NULL;
 }

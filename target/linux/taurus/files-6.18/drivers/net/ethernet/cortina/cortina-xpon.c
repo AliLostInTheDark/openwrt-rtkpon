@@ -33,6 +33,7 @@
 
 #include "cortina-gpon-bosa.h"
 #include "cortina-gpon-ddm.h"
+#include "cortina-ni.h"
 #include "cortina-xpon.h"
 
 #define CX_OMCI_PDU_LEN		48
@@ -688,6 +689,7 @@ static int cx_replace_service(struct omci_device *odev,
 		cx.hw->gem_prio(cx.cookie, c->gem_port_id, c->queue);
 	if (!changed)
 		return 0;
+	cortina_ppe_wan_bridge_reset();
 	dev_dbg(cx.dev, "service %u: GEM %u VLAN %u mode %u uni %u%s%s\n",
 		c->cookie, c->gem_port_id, c->vlan_valid ? c->vlan_id : 0,
 		c->uni_vlan_mode, c->uni_vlan_id,
@@ -707,6 +709,7 @@ static int cx_delete_service(struct omci_device *odev, u32 cookie)
 	while (cx_svc_end && !cx_svc[cx_svc_end - 1].used)
 		cx_svc_end--;
 	spin_unlock_bh(&cx_svc_lock);
+	cortina_ppe_wan_bridge_reset();
 	return 0;
 }
 

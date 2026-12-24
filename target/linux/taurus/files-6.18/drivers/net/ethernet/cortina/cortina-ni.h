@@ -458,13 +458,16 @@ struct cortina_ni {
 	u8			lan_fwd[CA_NI_LAN_PORT_COUNT];
 	u8			stp_fwd;	/* LAN ports in BR_STATE_FORWARDING */
 	u8			vlan_aware;	/* LAN ports of a VLAN-filtering bridge */
+	u8			wan_untag;	/* LAN ports in some vlans[].wan_mask */
 	u16			pvid[CA_NI_LAN_PORT_COUNT];
 	struct {
 		u16		vid;
 		u8		member_mask;	/* BIT(port) for LAN ports 0..4 */
 		u8		untag_mask;	/* BIT(port) for untagged LAN ports */
+		u8		wan_mask;	/* LAN ports bridged to this PON VLAN */
 		bool		active;
 	} vlans[CA_NI_L2FE_VLAN_FIB_MAX];
+	struct notifier_block	wan_vlan_nb;	/* PON VLAN devices joining a bridge */
 	spinlock_t		mdb_lock;
 	struct {
 		u8		mac[ETH_ALEN];
@@ -529,6 +532,8 @@ int cortina_ni_pon_tx(const u8 *pdu, unsigned int len);
  */
 void cortina_ni_pon_wan_ndev_set(struct net_device *ndev,
 				 bool (*rx_fixup)(struct sk_buff *skb));
+struct net_device *cortina_ni_pon_wan_ndev_get(void);
+bool cortina_ni_is_pon_wan(const struct net_device *dev);
 
 /*
  * Print both directions' CPU-forward counters (US pon_data_enq, DS
@@ -631,6 +636,17 @@ int cortina_ppe_cls_stock_load(void __iomem *base);
 int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe, struct net_device *dev,
 				const u8 *addr, unsigned int ldpid);
 void cortina_ppe_bridge_learn(struct cortina_ppe *ppe, const struct sk_buff *skb);
+void cortina_ppe_wan_bridge_learn(struct cortina_ppe *ppe,
+				  struct net_device *wan,
+				  const struct sk_buff *skb, bool popped);
+/* the bridge that forwarded @skb from a LAN port to the PON WAN, or NULL */
+struct net_device *cortina_ppe_us_bridge(struct net_device *wan,
+					 const struct sk_buff *skb);
+/* learn @skb, as it goes out on the default data GEM, for bridge @br */
+void cortina_ppe_us_bridge_learn(struct net_device *br,
+				 const struct sk_buff *skb);
+/* the PON side changed: drop the bridged host pairs, may sleep */
+void cortina_ppe_wan_bridge_reset(void);
 void cortina_ppe_mcast_mdb_update(struct cortina_ppe *ppe, const u8 *mac,
 				  u8 port_mask);
 /**
@@ -697,6 +713,28 @@ static inline int cortina_ppe_wifi_peer_route(struct cortina_ppe *ppe,
 
 static inline void cortina_ppe_bridge_learn(struct cortina_ppe *ppe,
 					    const struct sk_buff *skb)
+{
+}
+
+static inline void cortina_ppe_wan_bridge_learn(struct cortina_ppe *ppe,
+						struct net_device *wan,
+						const struct sk_buff *skb,
+						bool popped)
+{
+}
+
+static inline struct net_device *
+cortina_ppe_us_bridge(struct net_device *wan, const struct sk_buff *skb)
+{
+	return NULL;
+}
+
+static inline void cortina_ppe_us_bridge_learn(struct net_device *br,
+					       const struct sk_buff *skb)
+{
+}
+
+static inline void cortina_ppe_wan_bridge_reset(void)
 {
 }
 
