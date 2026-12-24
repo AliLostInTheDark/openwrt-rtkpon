@@ -34,6 +34,9 @@
 #define GLB_STRAP			0x0ac
 #define  GLB_STRAP_SPEED		GENMASK(3, 1)
 
+#define GLB_GLOBAL_CONFIG		0x0c0
+#define  GLB_PCIE2_CLK_EN		BIT(14)
+
 #define GLB_CPLLDIV			0x200
 #define  GLB_CPLLDIV_CORTEX_DIVSEL	GENMASK(5, 0)
 #define  GLB_CPLLDIV_DIV_OVERRIDE	BIT(6)
@@ -446,6 +449,15 @@ static int rtl9607dq_clk_probe(struct platform_device *pdev)
 
 	/* as the Realtek driver does before any rate change */
 	ret = regmap_write(cpu_clk->glb, GLB_CPLLMUX, GLB_CPLLMUX_INIT);
+	if (ret)
+		return ret;
+
+	/*
+	 * Gate the unused PCIe2 clock (pcie-cortina enables its own port clocks
+	 * when probed). Leave PE1 clock (BIT(24)) untouched for WFO.
+	 */
+	ret = regmap_clear_bits(cpu_clk->glb, GLB_GLOBAL_CONFIG,
+				GLB_PCIE2_CLK_EN);
 	if (ret)
 		return ret;
 
