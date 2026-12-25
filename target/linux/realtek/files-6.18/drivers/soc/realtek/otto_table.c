@@ -70,6 +70,7 @@ struct otto_table {
 	_(OTTO_REG_9310_5,    0x7e1c,   0x7e1c,   0x7e20,   0x7e20,  53, -1,  8,  6, 0,  0,  5,  9,  9, -1, -1, -1)	\
 	_(OTTO_REG_9607C_0,   0x12000,  0x12004,  0x12008,  0x1201c,  5, 13,  3,  0, 0, 12, 23, -1, -1,  5, 12,  8)	\
 	_(OTTO_REG_9607C_NAT, 0x801100, 0x801100, 0x801180, 0x801110, 8, -1, -1, 16, 0,  0, 15, 25, 24, -1, -1, -1)	\
+	_(OTTO_REG_9601D_0,   0x12000,  0x12004,  0x12008,  0x1201c,  5, 13,  3,  0, 0,  9, 20, -1, -1,  4, 12,  7)	\
 
 #define OTTO_REG_ENUM(name, ctrl_addr, sts_addr, wr_data, rd_data, max,	\
 		      busy_bit, cbit, tbit, rmode, addr_lsb, addr_msb,	\
@@ -320,6 +321,9 @@ static const struct otto_table_map otto_table_maps[OTTO_TBL_COUNT] = {
 	TBL_MAP(RTL9607C_TBL_TCAM, OTTO_REG_9607C_NAT, 12, 8, 64, 0),
 	TBL_MAP(RTL9607C_TBL_TCAM_RAW_TABLE_PATH1_2, OTTO_REG_9607C_NAT, 13, 5, 64, 0),
 	TBL_MAP(RTL9607C_TBL_TCAM_RAW_TABLE_PATH3_5, OTTO_REG_9607C_NAT, 13, 5, 64, 0),
+
+	TBL_MAP(RTL9601D_TBL_L2_UC, OTTO_REG_9601D_0, 0, 3, 1088, 0),
+	TBL_MAP(RTL9601D_TBL_VLAN, OTTO_REG_9601D_0, 1, 1, 4096, 0),
 };
 
 /* Whether the tables can be reached yet. A consumer that probes before this
@@ -614,7 +618,8 @@ static int otto_table_l2_exec(int handle, bool is_write, int idx, int port,
 		cmd |= method << tbl->m_bit;
 
 		if (method == OTTO_TABLE_L2_METHOD_ADDR_NEXT_UC_PORT)
-			cmd |= port << tbl->sp_bit;
+			cmd |= (port & (BIT(tbl->addr_lsb - tbl->sp_bit) - 1))
+			       << tbl->sp_bit;
 	}
 
 	if (use_idx) {
