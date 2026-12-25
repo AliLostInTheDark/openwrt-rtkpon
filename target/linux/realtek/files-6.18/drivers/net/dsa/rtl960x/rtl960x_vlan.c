@@ -38,16 +38,6 @@
 
 #define RTL960X_VLAN_ENTRY_SIZE			1	/* 32-bit words */
 
-/* VLAN table entry, one 32-bit word */
-#define RTL960X_VLAN_ENTRY_MBR_MSK		GENMASK(10, 0)
-#define RTL960X_VLAN_ENTRY_UNTAG_MSK		GENMASK(21, 11)
-#define RTL960X_VLAN_ENTRY_FID_MSTI_MSK		GENMASK(23, 22)
-/* Force the SVLAN decision to honour the IVL/SVL setting */
-#define RTL960X_VLAN_ENTRY_SVLAN_CHK_MSK	BIT(24)
-#define RTL960X_VLAN_ENTRY_IVL_MSK		BIT(25)
-/* Index into the 32-entry extension port member table (MAC7/9/10) */
-#define RTL960X_VLAN_ENTRY_EXT_MASKIDX_MSK	GENMASK(30, 26)
-
 /* Per-port ingress VLAN filtering, one bit per port */
 #define RTL960X_VLAN_INGRESS_REG		0x13004
 /* Global VLAN engine enable */
@@ -70,8 +60,6 @@
  * @untag: port mask of ports that strip the tag on egress
  * @fid: filtering database for SVL; the same field selects the MSTI
  * @ivl: independent VLAN learning (key by CVID) instead of shared (key by FID)
- * @svlan_chk: force the SVLAN decision to honour @ivl (unused)
- * @ext_maskidx: extension port member table index (unused)
  */
 struct rtl960x_vlan4k {
 	u16 vid;
@@ -79,45 +67,41 @@ struct rtl960x_vlan4k {
 	u16 untag;
 	u8 fid;
 	bool ivl;
-	bool svlan_chk;
-	u8 ext_maskidx;
 };
 
-static int rtl960x_vlan_4k_read(u16 vid, struct rtl960x_vlan4k *vlan4k)
+static int rtl960x_vlan_4k_read(struct rtl960x_dsa *priv, u16 vid,
+				struct rtl960x_vlan4k *vlan4k)
 {
+	const struct rtl960x_vlan_layout *l = &priv->soc->vlan;
 	u32 data[RTL960X_VLAN_ENTRY_SIZE];
 	int ret;
 
-	ret = otto_table_read(RTL9607C_TBL_VLAN, vid, &data);
+	ret = otto_table_read(priv->soc->vlan_table, vid, &data);
 	if (ret)
 		return ret;
 
 	memset(vlan4k, 0, sizeof(*vlan4k));
 	vlan4k->vid = vid;
-	vlan4k->member = FIELD_GET(RTL960X_VLAN_ENTRY_MBR_MSK, data[0]);
-	vlan4k->untag = FIELD_GET(RTL960X_VLAN_ENTRY_UNTAG_MSK, data[0]);
-	vlan4k->fid = FIELD_GET(RTL960X_VLAN_ENTRY_FID_MSTI_MSK, data[0]);
-	vlan4k->svlan_chk = FIELD_GET(RTL960X_VLAN_ENTRY_SVLAN_CHK_MSK, data[0]);
-	vlan4k->ivl = FIELD_GET(RTL960X_VLAN_ENTRY_IVL_MSK, data[0]);
-	vlan4k->ext_maskidx = FIELD_GET(RTL960X_VLAN_ENTRY_EXT_MASKIDX_MSK,
-					data[0]);
+	vlan4k->member = field_get(l->member, data[0]);
+	vlan4k->untag = field_get(l->untag, data[0]);
+	vlan4k->fid = field_get(l->fid, data[0]);
+	vlan4k->ivl = field_get(l->ivl, data[0]);
 
 	return 0;
 }
 
-static int rtl960x_vlan_4k_write(const struct rtl960x_vlan4k *vlan4k)
+static int rtl960x_vlan_4k_write(struct rtl960x_dsa *priv,
+				 const struct rtl960x_vlan4k *vlan4k)
 {
+	const struct rtl960x_vlan_layout *l = &priv->soc->vlan;
 	u32 data[RTL960X_VLAN_ENTRY_SIZE];
 
-	data[0] = FIELD_PREP(RTL960X_VLAN_ENTRY_MBR_MSK, vlan4k->member) |
-		  FIELD_PREP(RTL960X_VLAN_ENTRY_UNTAG_MSK, vlan4k->untag) |
-		  FIELD_PREP(RTL960X_VLAN_ENTRY_FID_MSTI_MSK, vlan4k->fid) |
-		  FIELD_PREP(RTL960X_VLAN_ENTRY_SVLAN_CHK_MSK, vlan4k->svlan_chk) |
-		  FIELD_PREP(RTL960X_VLAN_ENTRY_IVL_MSK, vlan4k->ivl) |
-		  FIELD_PREP(RTL960X_VLAN_ENTRY_EXT_MASKIDX_MSK,
-			     vlan4k->ext_maskidx);
+	data[0] = field_prep(l->member, vlan4k->member) |
+		  field_prep(l->untag, vlan4k->untag) |
+		  field_prep(l->fid, vlan4k->fid) |
+		  field_prep(l->ivl, vlan4k->ivl);
 
-	return otto_table_write(RTL9607C_TBL_VLAN, vlan4k->vid, &data);
+	return otto_table_write(priv->soc->vlan_table, vlan4k->vid, &data);
 }
 
 static int rtl960x_vlan_set_pvid(struct rtl960x_dsa *priv, int port, u16 vid)
@@ -152,7 +136,7 @@ static int rtl960x_vlan_4k_sync(struct rtl960x_dsa *priv, u16 vid)
 		vlan.ivl = true;
 	}
 
-	return rtl960x_vlan_4k_write(&vlan);
+	return rtl960x_vlan_4k_write(priv, &vlan);
 }
 
 static int rtl960x_vlan_4k_sync_all(struct rtl960x_dsa *priv)
@@ -197,7 +181,7 @@ static int rtl960x_vlan_set_transparent(struct rtl960x_dsa *priv, u16 ports,
 	if (!ports)
 		return 0;
 
-	for (p = 0; p < RTL960X_NUM_PORTS; p++) {
+	for (p = 0; p < priv->ds->num_ports; p++) {
 		if (!(ports & BIT(p)))
 			continue;
 		ret = rtl960x_vlan_set_egress_mode(priv, p, transparent);
@@ -213,7 +197,7 @@ static int rtl960x_vlan_set_transparent(struct rtl960x_dsa *priv, u16 ports,
 
 restore:
 	priv->transparent = old;
-	for (p = 0; p < RTL960X_NUM_PORTS; p++)
+	for (p = 0; p < priv->ds->num_ports; p++)
 		if ((ports & BIT(p)) &&
 		    rtl960x_vlan_set_egress_mode(priv, p, !transparent))
 			dev_warn(priv->dev,
@@ -235,7 +219,7 @@ static int rtl960x_vlan_set_standalone(struct rtl960x_dsa *priv, int port,
 	struct rtl960x_vlan4k vlan;
 	int ret;
 
-	ret = rtl960x_vlan_4k_read(RTL960X_STANDALONE_VID, &vlan);
+	ret = rtl960x_vlan_4k_read(priv, RTL960X_STANDALONE_VID, &vlan);
 	if (ret)
 		return ret;
 
@@ -247,7 +231,7 @@ static int rtl960x_vlan_set_standalone(struct rtl960x_dsa *priv, int port,
 		vlan.untag &= ~BIT(port);
 	}
 
-	ret = rtl960x_vlan_4k_write(&vlan);
+	ret = rtl960x_vlan_4k_write(priv, &vlan);
 	if (ret || !standalone)
 		return ret;
 
@@ -282,7 +266,7 @@ int rtl960x_vlan_setup(struct dsa_switch *ds)
 	vlan.vid = RTL960X_STANDALONE_VID;
 	vlan.member = all;
 	vlan.untag = all;
-	ret = rtl960x_vlan_4k_write(&vlan);
+	ret = rtl960x_vlan_4k_write(priv, &vlan);
 	if (ret)
 		return ret;
 
@@ -301,7 +285,7 @@ int rtl960x_vlan_setup(struct dsa_switch *ds)
 	vlan = (struct rtl960x_vlan4k){};
 	for (vid = RTL960X_BRIDGE_VID_MIN; vid < RTL960X_NUM_VLANS; vid++) {
 		vlan.vid = vid;
-		ret = rtl960x_vlan_4k_write(&vlan);
+		ret = rtl960x_vlan_4k_write(priv, &vlan);
 		if (ret)
 			return ret;
 	}
@@ -372,7 +356,7 @@ static int rtl960x_bridge_vlan_write(struct rtl960x_dsa *priv,
 		vlan.fid = 1;
 	}
 
-	return rtl960x_vlan_4k_write(&vlan);
+	return rtl960x_vlan_4k_write(priv, &vlan);
 }
 
 /* Transparency and ingress filter of @ports; restores both on failure. */
@@ -548,7 +532,7 @@ int rtl960x_vlan_port_bridge_join(struct dsa_switch *ds, int port,
 	if (ret)
 		return ret;
 
-	ret = rtl960x_vlan_4k_read(vid, &old_vlan);
+	ret = rtl960x_vlan_4k_read(priv, vid, &old_vlan);
 	if (ret)
 		goto restore_standalone;
 	ret = rtl960x_bridge_vlan_write(priv, bridge.num, ports);
@@ -582,7 +566,7 @@ int rtl960x_vlan_port_bridge_join(struct dsa_switch *ds, int port,
 	return 0;
 
 restore_vlan:
-	if (rtl960x_vlan_4k_write(&old_vlan))
+	if (rtl960x_vlan_4k_write(priv, &old_vlan))
 		dev_warn(priv->dev, "failed to restore bridge VLAN %u\n", vid);
 restore_standalone:
 	if (rtl960x_vlan_set_standalone(priv, port, true))

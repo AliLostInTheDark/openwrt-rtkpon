@@ -25,28 +25,18 @@
 #include "rtl960x_vlan.h"
 
 /* Family-specific data and limits */
-#define RTL960X_PHYADDRMAX		3
 #define RTL9607C_NUM_PHYREGS		32
 #define RTL9607C_PHYREGMAX		(RTL9607C_NUM_PHYREGS - 1)
 
 /* Forced MAC ability of a port, used to force the CPU ports' link up */
-#define RTL960X_FORCE_P_ABLTY_REG(_port)	(0x1cc + (_port) * 4)
 #define   RTL960X_FORCE_P_ABLTY_NWAY		BIT(7)
 #define   RTL960X_FORCE_P_ABLTY_LINK		BIT(4)
 #define   RTL960X_FORCE_P_ABLTY_DUPLEX		BIT(2)
 #define   RTL960X_FORCE_P_ABLTY_SPEED_MASK	GENMASK(1, 0)
 #define   RTL960X_FORCE_P_ABLTY_SPEED_1000	2
-#define RTL960X_ABLTY_FORCE_MODE_REG(_port)	(0x238 + (_port) * 4)
 
-#define RTL960X_CPU_TAG_INSERT_CTRL		(0x230f4)
-#define RTL960X_CPU_TAG_AWARE_CTRL		(0x230f8)
-
-/*
- * Preferred CPU port for the user ports when the device tree describes more
- * than one. Port 7 can also be a CPU port (GMAC2) but is muxed with the
- * second HSGMII SerDes, so keep GMAC0 on port 9 as the default.
- */
-#define RTL960X_DEFAULT_CPU_PORT		9
+#define RTL9607C_CPU_TAG_INSERT_CTRL		(0x230f4)
+#define RTL9607C_CPU_TAG_AWARE_CTRL		(0x230f8)
 
 /* PHY indirect access registers */
 #define RTL960X_GPHY_INDIRECT_WRITE_DATA_REG		0x0
@@ -61,46 +51,19 @@
 #define   RTL960X_GPHY_STATUS_BUSY			BIT(16)
 #define   RTL960X_GPHY_READ_DATA_MASK			GENMASK(15, 0)
 
-#define RTL960X_WRAP_GPHY_MISC			0x114
-#define   RTL960X_PHY_PATCH_DONE		BIT(0)
+/* Bit of the wrap_gphy_misc register */
+#define RTL960X_PHY_PATCH_DONE			BIT(0)
 
 /* The PHY OCP addresses of PHY registers 0~16, 24~31 start here */
 #define RTL960X_PHY_OCP_ADDR_PHYREG_BASE	0xa400
 
-/*
- * Port isolation registers - one egress portmask per port. Bits 28:11 are
- * the extension ports of MAC7/9/10, which the driver leaves clear.
- */
-#define RTL960X_PORT_ISOLATION_REG(_port)	(0x27000 + (_port) * 4)
-#define   RTL960X_PORT_ISOLATION_MASK		GENMASK(10, 0)
-
 /* MSTP port state registers - one per port, a 2-bit state per MSTI */
-#define RTL960X_MSTI_CTRL_REG(_port)		(0x1704c + (_port) * 4)
 #define   RTL960X_MSTI_CTRL_PORT_STATE_OFFSET(_msti)	((_msti) << 1)
 #define   RTL960X_MSTI_CTRL_PORT_STATE_MASK(_msti) \
 		(0x3 << RTL960X_MSTI_CTRL_PORT_STATE_OFFSET(_msti))
 
-/*
- * Per-port L2 learning limit, two 12-bit counts per register. A limit of 0
- * disables learning; the register maximum 0xfff disables the limit.
- */
-#define RTL960X_LUT_LRN_LIMITNO_REG(_port)	(0x17008 + ((_port) / 2) * 4)
-#define   RTL960X_LUT_LRN_LIMITNO_SHIFT(_port)	(((_port) % 2) * 12)
-#define   RTL960X_LUT_LRN_LIMITNO_MASK(_port)	(GENMASK(11, 0) << \
-					 RTL960X_LUT_LRN_LIMITNO_SHIFT(_port))
-/* What to do with a frame once the port's limit is reached, 2 bits per port */
-#define RTL960X_LUT_LEARN_OVER_CTRL_REG		0x1c010
-#define   RTL960X_LUT_LEARN_OVER_ACT_MASK(_port)	(0x3 << ((_port) * 2))
-#define   RTL960X_LUT_LEARN_OVER_ACT_FORWARD	0	/* forward, do not learn */
-
-/* Broadcast flooding port mask */
-#define RTL960X_UNKNOWN_BROADCAST_FLOOD	  0x1c028
-
-/* Unknown multicast DA flooding port mask */
-#define RTL960X_UNKNOWN_MULTICAST_FLOOD	  0x1c02c
-
-/* Unknown unicast DA flooding port mask */
-#define RTL960X_UNKNOWN_UNICAST_FLOOD	0x1c030
+/* What to do with a frame once the port's learning limit is reached */
+#define RTL960X_LEARN_OVER_ACT_FORWARD	0	/* forward, do not learn */
 
 #define RTL960X_SUPPORTED_BRIDGE_FLAGS \
 		(BR_LEARNING | BR_FLOOD | BR_BCAST_FLOOD)
@@ -160,13 +123,10 @@
 #define   RTL960X_IN_OAM_PDU_PKTS	(STAT_OAM_OFFSET + 0x4)
 
 #define RTL960X_STAT_CTRL		0x34000
-#define RTL960X_STAT_PORT_RESET		0x34014
-#define RTL960X_STAT_RESET		0x34018
-#define   STAT_RESET_STATUS		BIT(3)
-#define RTL960X_STAT_RESET_CONFIG	0x3401c
-#define   STAT_RESET_CMD		BIT(5)
+#define STAT_RESET_STATUS		BIT(3)
+#define STAT_RESET_CMD			BIT(5)
 
-#define RTL960X_ACCEPT_MAX_LEN(x)	(0x11028 + (x) * 4)
+#define RTL9607C_ACCEPT_MAX_LEN(x)	(0x11028 + (x) * 4)
 #define   RTL960X_ACCEPT_MAX_LEN_MASK	GENMASK(13, 0)
 #define RTL960X_MAX_PACKET_LENGTH	0x3fff
 /* Ethernet header, two stacked VLAN tags (802.1ad QinQ) and FCS */
@@ -204,27 +164,32 @@ enum rtl960x_stp_state {
 	RTL960X_STP_STATE_FORWARDING = 3,
 };
 
+static int rtl960x_port_field_update(struct rtl960x_dsa *priv,
+				     const struct rtl960x_port_field *field,
+				     int port, u32 mask, u32 val)
+{
+	unsigned int per_reg = 32 / field->bits;
+	unsigned int shift = port % per_reg * field->bits;
+
+	return regmap_update_bits(priv->map, field->reg + port / per_reg * 4,
+				  mask << shift, val << shift);
+}
+
+static int rtl960x_port_field_write(struct rtl960x_dsa *priv,
+				    const struct rtl960x_port_field *field,
+				    int port, u32 val)
+{
+	return rtl960x_port_field_update(priv, field, port,
+					 GENMASK(field->bits - 1, 0), val);
+}
+
 static int rtl960x_cpu_port_setup(struct rtl960x_dsa *priv, int port)
 {
-	u32 gmac_id;
+	const struct rtl960x_soc_data *soc = priv->soc;
 	int ret;
 
-	switch (port) {
-	case RTL960X_DEFAULT_CPU_PORT:
-		gmac_id = 0;
-		break;
-	case 10:
-		gmac_id = 1;
-		break;
-	case 7:
-		gmac_id = 2;
-		break;
-	default:
-		return -EINVAL;
-	}
-
 	/* Force the link to the GMAC up at 1000/full */
-	ret = regmap_write(priv->map, RTL960X_FORCE_P_ABLTY_REG(port),
+	ret = regmap_write(priv->map, soc->regs.force_p_ablty + port * 4,
 			   RTL960X_FORCE_P_ABLTY_NWAY |
 			   RTL960X_FORCE_P_ABLTY_LINK |
 			   RTL960X_FORCE_P_ABLTY_DUPLEX |
@@ -233,36 +198,33 @@ static int rtl960x_cpu_port_setup(struct rtl960x_dsa *priv, int port)
 	if (ret)
 		return ret;
 
-	ret = regmap_write(priv->map, RTL960X_ABLTY_FORCE_MODE_REG(port),
-			   0xffff);
+	ret = regmap_write(priv->map, soc->regs.ablty_force_mode + port * 4,
+			   soc->ablty_force_all);
 	if (ret)
 		return ret;
 
-	ret = regmap_set_bits(priv->map, RTL960X_CPU_TAG_INSERT_CTRL, BIT(gmac_id));
-	if (ret)
-		return ret;
-
-	return regmap_set_bits(priv->map, RTL960X_CPU_TAG_AWARE_CTRL, BIT(gmac_id));
+	return soc->cpu_tag_enable(priv, port);
 }
 
 static int rtl960x_port_set_isolation(struct rtl960x_dsa *priv, int port,
 				      u32 mask)
 {
-	return regmap_write(priv->map, RTL960X_PORT_ISOLATION_REG(port), mask);
+	return rtl960x_port_field_write(priv, &priv->soc->isolation, port,
+					mask);
 }
 
 static int rtl960x_port_add_isolation(struct rtl960x_dsa *priv, int port,
 				      u32 mask)
 {
-	return regmap_set_bits(priv->map, RTL960X_PORT_ISOLATION_REG(port),
-			       mask);
+	return rtl960x_port_field_update(priv, &priv->soc->isolation, port,
+					 mask, mask);
 }
 
 static int rtl960x_port_remove_isolation(struct rtl960x_dsa *priv, int port,
 					 u32 mask)
 {
-	return regmap_clear_bits(priv->map, RTL960X_PORT_ISOLATION_REG(port),
-				 mask);
+	return rtl960x_port_field_update(priv, &priv->soc->isolation, port,
+					 mask, 0);
 }
 
 static int rtl960x_phy_poll_busy(struct rtl960x_dsa *priv)
@@ -360,7 +322,7 @@ static int rtl960x_user_mdio_read(struct mii_bus *bus, int phy, int regnum)
 	u16 val;
 	int ret;
 
-	if (phy > RTL960X_PHYADDRMAX)
+	if (phy >= priv->soc->num_phys)
 		return -EINVAL;
 
 	if (regnum > RTL9607C_PHYREGMAX)
@@ -389,7 +351,7 @@ static int rtl960x_user_mdio_write(struct mii_bus *bus, int phy, int regnum,
 	u32 ocp_addr;
 	int ret;
 
-	if (phy > RTL960X_PHYADDRMAX)
+	if (phy >= priv->soc->num_phys)
 		return -EINVAL;
 
 	if (regnum > RTL9607C_PHYREGMAX)
@@ -418,7 +380,7 @@ static int rtl960x_user_mdio_read_c45(struct mii_bus *bus, int phy, int devad,
 	u16 val;
 	int ret;
 
-	if (phy > RTL960X_PHYADDRMAX)
+	if (phy >= priv->soc->num_phys)
 		return -EINVAL;
 
 	if (devad != MDIO_MMD_VEND2 || regnum <= MDIO_STAT2)
@@ -440,7 +402,7 @@ static int rtl960x_user_mdio_write_c45(struct mii_bus *bus, int phy,
 	struct rtl960x_dsa *priv = bus->priv;
 	int ret;
 
-	if (phy > RTL960X_PHYADDRMAX)
+	if (phy >= priv->soc->num_phys)
 		return -EINVAL;
 
 	if (devad != MDIO_MMD_VEND2 || regnum <= MDIO_STAT2)
@@ -458,18 +420,19 @@ static int rtl960x_user_mdio_write_c45(struct mii_bus *bus, int phy,
 
 static int rtl960x_port_mib_reset(struct rtl960x_dsa *priv, u32 pmask)
 {
+	const struct rtl960x_regs *regs = &priv->soc->regs;
 	u32 val;
 	int ret;
 
-	ret = regmap_set_bits(priv->map, RTL960X_STAT_PORT_RESET, pmask);
+	ret = regmap_set_bits(priv->map, regs->stat_port_reset, pmask);
 	if (ret)
 		return ret;
 
-	ret = regmap_set_bits(priv->map, RTL960X_STAT_RESET_CONFIG, STAT_RESET_CMD);
+	ret = regmap_set_bits(priv->map, regs->stat_reset_config, STAT_RESET_CMD);
 	if (ret)
 		return ret;
 
-	return regmap_read_poll_timeout(priv->map, RTL960X_STAT_RESET, val,
+	return regmap_read_poll_timeout(priv->map, regs->stat_reset, val,
 					!FIELD_GET(STAT_RESET_STATUS, val),
 					10, 10000);
 }
@@ -477,7 +440,12 @@ static int rtl960x_port_mib_reset(struct rtl960x_dsa *priv, u32 pmask)
 static void rtl960x_mib_counter_read(struct rtl960x_dsa *priv, int port, u32 offset,
 				     u32 length, u64 *mibvalue)
 {
-	u32 low, high, high1, reg = RTL960X_STAT_PORT_MIB(port) + offset;
+	u32 low, high, high1, reg;
+
+	/* The offsets of the RX counters are those of the RTL9607C */
+	if (offset >= STAT_RX_OFFSET && offset < STAT_OAM_OFFSET)
+		offset = offset - STAT_RX_OFFSET + priv->soc->mib_rx_offset;
+	reg = RTL960X_STAT_PORT_MIB(port) + offset;
 
 	if (length == 2) {
 		regmap_read(priv->map, reg + 4, &high);
@@ -764,15 +732,13 @@ static int rtl960x_port_set_learning(struct rtl960x_dsa *priv, int port,
 {
 	int ret;
 
-	ret = regmap_update_bits(priv->map,
-				 RTL960X_LUT_LEARN_OVER_CTRL_REG,
-				 RTL960X_LUT_LEARN_OVER_ACT_MASK(port),
-				 RTL960X_LUT_LEARN_OVER_ACT_FORWARD);
+	ret = rtl960x_port_field_write(priv, &priv->soc->learn_over, port,
+				       RTL960X_LEARN_OVER_ACT_FORWARD);
 	if (ret)
 		return ret;
 
-	return regmap_assign_bits(priv->map, RTL960X_LUT_LRN_LIMITNO_REG(port),
-				  RTL960X_LUT_LRN_LIMITNO_MASK(port), enable);
+	return rtl960x_port_field_write(priv, &priv->soc->learn_limit, port,
+					enable ? U32_MAX : 0);
 }
 
 static int rtl960x_port_set_ucast_flood(struct rtl960x_dsa *priv, int port,
@@ -782,21 +748,21 @@ static int rtl960x_port_set_ucast_flood(struct rtl960x_dsa *priv, int port,
 	 * port mask that by default includes all ports. Add or remove
 	 * the specified port from this port mask accordingly.
 	 */
-	return regmap_assign_bits(priv->map, RTL960X_UNKNOWN_UNICAST_FLOOD,
+	return regmap_assign_bits(priv->map, priv->soc->regs.ucast_flood,
 				  BIT(port), enable);
 }
 
 static int rtl960x_port_set_mcast_flood(struct rtl960x_dsa *priv, int port,
 					bool enable)
 {
-	return regmap_assign_bits(priv->map, RTL960X_UNKNOWN_MULTICAST_FLOOD,
+	return regmap_assign_bits(priv->map, priv->soc->regs.mcast_flood,
 				  BIT(port), enable);
 }
 
 static int rtl960x_port_set_bcast_flood(struct rtl960x_dsa *priv, int port,
 					bool enable)
 {
-	return regmap_assign_bits(priv->map, RTL960X_UNKNOWN_BROADCAST_FLOOD,
+	return regmap_assign_bits(priv->map, priv->soc->regs.bcast_flood,
 				  BIT(port), enable);
 }
 
@@ -867,8 +833,9 @@ static void rtl960x_port_stp_state_set(struct dsa_switch *ds, int port,
 	 * VLAN-aware bridges use FID 0, VLAN-unaware bridges FID 1. MST is not
 	 * offloaded, so mirror the port's single STP state into every MSTI.
 	 */
-	for (msti = 0; msti < RTL960X_NUM_MSTI; msti++)
-		regmap_update_bits(priv->map, RTL960X_MSTI_CTRL_REG(port),
+	for (msti = 0; msti < priv->soc->num_msti; msti++)
+		regmap_update_bits(priv->map,
+				   priv->soc->regs.msti_ctrl + port * 4,
 				   RTL960X_MSTI_CTRL_PORT_STATE_MASK(msti),
 				   field_prep(RTL960X_MSTI_CTRL_PORT_STATE_MASK(msti),
 					      val));
@@ -878,7 +845,9 @@ static enum dsa_tag_protocol rtl960x_dsa_get_tag_protocol(struct dsa_switch *ds,
 							  int port,
 							  enum dsa_tag_protocol mp)
 {
-	return DSA_TAG_PROTO_RTL8_4AP;
+	struct rtl960x_dsa *priv = ds->priv;
+
+	return priv->soc->tag_protocol;
 }
 
 /**
@@ -1004,7 +973,7 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
 	 * PHY_PATCH_DONE enables PHY control via SoC. This is required for PHY
 	 * access, including patching and must be set before the PHYs are probed.
 	 */
-	ret = regmap_set_bits(priv->map, RTL960X_WRAP_GPHY_MISC,
+	ret = regmap_set_bits(priv->map, priv->soc->regs.wrap_gphy_misc,
 			      RTL960X_PHY_PATCH_DONE);
 	if (ret)
 		return ret;
@@ -1176,6 +1145,14 @@ static int rtl960x_port_bridge_flags(struct dsa_switch *ds, int port,
 static void rtl960x_dsa_phylink_get_caps(struct dsa_switch *ds, int port,
 					 struct phylink_config *config)
 {
+	struct rtl960x_dsa *priv = ds->priv;
+
+	priv->soc->phylink_get_caps(ds, port, config);
+}
+
+static void rtl9607c_phylink_get_caps(struct dsa_switch *ds, int port,
+				      struct phylink_config *config)
+{
 	switch (port) {
 	/* Ports connected to the integrated GPHYs. There is no MII pinout. */
 	case 0 ... 3:
@@ -1219,7 +1196,8 @@ static void rtl960x_dsa_phylink_get_caps(struct dsa_switch *ds, int port,
 static struct dsa_port *
 rtl960x_dsa_preferred_default_local_cpu_port(struct dsa_switch *ds)
 {
-	struct dsa_port *cpu_dp = dsa_to_port(ds, RTL960X_DEFAULT_CPU_PORT);
+	struct rtl960x_dsa *priv = ds->priv;
+	struct dsa_port *cpu_dp = dsa_to_port(ds, priv->soc->cpu_port);
 
 	if (dsa_port_is_cpu(cpu_dp))
 		return cpu_dp;
@@ -1238,10 +1216,7 @@ static int rtl960x_port_change_mtu(struct dsa_switch *ds, int port,
 	dev_dbg(priv->dev, "port %d changing mtu to %d (frame size: %d)\n",
 		port, new_mtu, frame_size);
 
-	return regmap_update_bits(priv->map, RTL960X_ACCEPT_MAX_LEN(port),
-				  RTL960X_ACCEPT_MAX_LEN_MASK,
-				  FIELD_PREP(RTL960X_ACCEPT_MAX_LEN_MASK,
-					     frame_size));
+	return priv->soc->set_max_len(priv, port, frame_size);
 }
 
 static int rtl960x_port_max_mtu(struct dsa_switch *ds, int port)
@@ -1330,6 +1305,9 @@ static int rtl960x_dsa_probe(struct platform_device *pdev)
 	if (!ds)
 		return -ENOMEM;
 
+	priv->soc = of_device_get_match_data(dev);
+	if (!priv->soc)
+		return -EINVAL;
 	priv->dev = dev;
 	priv->ds = ds;
 
@@ -1347,7 +1325,7 @@ static int rtl960x_dsa_probe(struct platform_device *pdev)
 				     "failed to get switch-core regmap\n");
 
 	ds->dev = dev;
-	ds->num_ports = RTL960X_NUM_PORTS;
+	ds->num_ports = priv->soc->num_ports;
 	ds->ops = &rtl960x_dsa_ops;
 	ds->phylink_mac_ops = &rtl960x_dsa_phylink_mac_ops;
 	ds->priv = priv;
@@ -1375,8 +1353,98 @@ static void rtl960x_dsa_shutdown(struct platform_device *pdev)
 	platform_set_drvdata(pdev, NULL);
 }
 
+static int rtl9607c_cpu_tag_enable(struct rtl960x_dsa *priv, int port)
+{
+	u32 gmac_id;
+	int ret;
+
+	switch (port) {
+	case 9:
+		gmac_id = 0;
+		break;
+	case 10:
+		gmac_id = 1;
+		break;
+	case 7:
+		gmac_id = 2;
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	ret = regmap_set_bits(priv->map, RTL9607C_CPU_TAG_INSERT_CTRL,
+			      BIT(gmac_id));
+	if (ret)
+		return ret;
+
+	return regmap_set_bits(priv->map, RTL9607C_CPU_TAG_AWARE_CTRL,
+			       BIT(gmac_id));
+}
+
+static int rtl9607c_set_max_len(struct rtl960x_dsa *priv, int port, u32 len)
+{
+	return regmap_update_bits(priv->map, RTL9607C_ACCEPT_MAX_LEN(port),
+				  RTL960X_ACCEPT_MAX_LEN_MASK,
+				  FIELD_PREP(RTL960X_ACCEPT_MAX_LEN_MASK, len));
+}
+
+static const struct rtl960x_soc_data rtl9607c_soc_data = {
+	.num_ports = 11,
+	.num_phys = 4,
+	.num_msti = 4,
+	/*
+	 * Port 7 can also be a CPU port (GMAC2) but is muxed with the second
+	 * HSGMII SerDes, so keep GMAC0 on port 9 as the default.
+	 */
+	.cpu_port = 9,
+	.tag_protocol = DSA_TAG_PROTO_RTL8_4AP,
+	.l2_table = RTL9607C_TBL_L2_UC,
+	.vlan_table = RTL9607C_TBL_VLAN,
+	.regs = {
+		.force_p_ablty = 0x1cc,
+		.ablty_force_mode = 0x238,
+		.wrap_gphy_misc = 0x114,
+		.l2_flush_ctrl = 0x17044,
+		.l2_flush_en = 0x17048,
+		.msti_ctrl = 0x1704c,
+		.bcast_flood = 0x1c028,
+		.mcast_flood = 0x1c02c,
+		.ucast_flood = 0x1c030,
+		.stat_port_reset = 0x34014,
+		.stat_reset = 0x34018,
+		.stat_reset_config = 0x3401c,
+	},
+	.ablty_force_all = 0xffff,
+	.mib_rx_offset = 0x600,
+	/*
+	 * Bits 28:11 are the extension ports of MAC7/9/10, which the driver
+	 * leaves clear.
+	 */
+	.isolation = { 0x27000, 32 },
+	.learn_limit = { 0x17008, 12 },
+	.learn_over = { 0x1c010, 2 },
+	.l2 = {
+		.vid = { 48, 12 },
+		.is_static = { 61, 1 },
+		.ivl = { 62, 1 },
+		.fid = { 63, 2 },
+		.port = { 66, 4 },
+		.age = { 70, 3 },
+		.valid = { 79, 1 },
+	},
+	.vlan = {
+		.member = GENMASK(10, 0),
+		.untag = GENMASK(21, 11),
+		.fid = GENMASK(23, 22),
+		.ivl = BIT(25),
+	},
+	.cpu_tag_enable = rtl9607c_cpu_tag_enable,
+	.set_max_len = rtl9607c_set_max_len,
+	.phylink_get_caps = rtl9607c_phylink_get_caps,
+};
+
 static const struct of_device_id rtl960x_dsa_of_match[] = {
-	{ .compatible = "realtek,rtl9607c-switch" },
+	{ .compatible = "realtek,rtl9607c-switch", .data = &rtl9607c_soc_data },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, rtl960x_dsa_of_match);

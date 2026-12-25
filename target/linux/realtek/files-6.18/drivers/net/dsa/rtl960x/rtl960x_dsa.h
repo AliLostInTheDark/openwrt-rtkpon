@@ -4,6 +4,7 @@
 
 #include <linux/mutex.h>
 #include <linux/regmap.h>
+#include <linux/soc/realtek/otto_table.h>
 #include <net/dsa.h>
 
 /*
@@ -17,9 +18,8 @@
  *   9,10  CPU ports (GMAC0 / GMAC1)
  */
 
-#define RTL960X_NUM_PORTS	11
+#define RTL960X_MAX_PORTS	11
 #define RTL960X_NUM_VLANS	4096
-#define RTL960X_NUM_MSTI	4
 
 /*
  * Driver-internal VIDs. VID 0 is the standalone VLAN shared by every user
@@ -30,11 +30,116 @@
  * unaware PVID). VID 4095 stays unused as 802.1Q reserves it.
  */
 #define RTL960X_STANDALONE_VID	0
-#define RTL960X_NUM_BRIDGE_VIDS	RTL960X_NUM_PORTS
+#define RTL960X_NUM_BRIDGE_VIDS	RTL960X_MAX_PORTS
 #define RTL960X_BRIDGE_VID(num)	(RTL960X_NUM_VLANS - 1 - (num))
 #define RTL960X_BRIDGE_VID_MIN	RTL960X_BRIDGE_VID(RTL960X_NUM_BRIDGE_VIDS)
 
+struct rtl960x_dsa;
+
+/**
+ * struct rtl960x_port_field - array of per-port fields
+ * @reg: first register of the array
+ * @bits: width of a field
+ *
+ * A register holds as many whole fields as fit, port 0 in the lowest bits.
+ */
+struct rtl960x_port_field {
+	u32 reg;
+	u8 bits;
+};
+
+/**
+ * struct rtl960x_entry_field - field of a table entry
+ * @lsb: lowest bit, counted from bit 0 of the first word
+ * @bits: width of the field, may cross into the next word
+ */
+struct rtl960x_entry_field {
+	u8 lsb;
+	u8 bits;
+};
+
+/* Register addresses that differ between the SoCs */
+struct rtl960x_regs {
+	u32 force_p_ablty;
+	u32 ablty_force_mode;
+	u32 wrap_gphy_misc;
+	u32 l2_flush_ctrl;
+	u32 l2_flush_en;
+	u32 msti_ctrl;
+	u32 bcast_flood;
+	u32 mcast_flood;
+	u32 ucast_flood;
+	u32 stat_port_reset;
+	u32 stat_reset;
+	u32 stat_reset_config;
+};
+
+/* L2 unicast entry. The MAC address is in bits 47:0 on all SoCs. */
+struct rtl960x_l2_layout {
+	struct rtl960x_entry_field vid;
+	struct rtl960x_entry_field is_static;
+	struct rtl960x_entry_field ivl;
+	struct rtl960x_entry_field fid;
+	struct rtl960x_entry_field port;
+	struct rtl960x_entry_field age;
+	struct rtl960x_entry_field valid;
+};
+
+/* VLAN entry, as masks of its only word */
+struct rtl960x_vlan_layout {
+	u32 member;
+	u32 untag;
+	u32 fid;
+	u32 ivl;
+};
+
+/**
+ * struct rtl960x_soc_data - differences between the SoCs
+ * @num_ports: number of switch ports, the CPU ports included
+ * @num_phys: number of internal PHYs, which have the addresses from 0
+ * @num_msti: number of spanning tree instances
+ * @cpu_port: preferred CPU port when the device tree describes more than one
+ * @tag_protocol: format of the CPU tag
+ * @l2_table: table of the L2 unicast entries
+ * @vlan_table: table of the VLAN entries
+ * @regs: register addresses
+ * @ablty_force_all: value of ablty_force_mode that forces every ability
+ * @mib_rx_offset: offset of the RX counters from the TX counters
+ * @isolation: egress port mask of each port
+ * @learn_limit: number of addresses a port may learn, all ones for no limit
+ * @learn_over: what to do with a frame of a port that is at its limit
+ * @l2: layout of an L2 unicast entry
+ * @vlan: layout of a VLAN entry
+ * @cpu_tag_enable: use CPU tags on a CPU port
+ * @set_max_len: set the length of the longest frame a port accepts
+ * @phylink_get_caps: see &struct dsa_switch_ops
+ */
+struct rtl960x_soc_data {
+	u8 num_ports;
+	u8 num_phys;
+	u8 num_msti;
+	u8 cpu_port;
+	enum dsa_tag_protocol tag_protocol;
+	enum otto_table_id l2_table;
+	enum otto_table_id vlan_table;
+
+	struct rtl960x_regs regs;
+	u32 ablty_force_all;
+	u32 mib_rx_offset;
+	struct rtl960x_port_field isolation;
+	struct rtl960x_port_field learn_limit;
+	struct rtl960x_port_field learn_over;
+	struct rtl960x_l2_layout l2;
+	struct rtl960x_vlan_layout vlan;
+
+	int (*cpu_tag_enable)(struct rtl960x_dsa *priv, int port);
+	int (*set_max_len)(struct rtl960x_dsa *priv, int port, u32 len);
+	void (*phylink_get_caps)(struct dsa_switch *ds, int port,
+				 struct phylink_config *config);
+};
+
 struct rtl960x_dsa {
+	const struct rtl960x_soc_data *soc;
 	struct dsa_switch *ds;
 	struct device *dev;
 	struct regmap *map;
@@ -45,8 +150,8 @@ struct rtl960x_dsa {
 	 */
 	struct mutex l2_lock;
 	struct mutex map_lock;
-	u16 pvid[RTL960X_NUM_PORTS];	/* shadow of each port's PVID */
-	u16 bridge_pvid[RTL960X_NUM_PORTS]; /* PVID set by the bridge, 0 if none */
+	u16 pvid[RTL960X_MAX_PORTS];	/* shadow of each port's PVID */
+	u16 bridge_pvid[RTL960X_MAX_PORTS]; /* PVID set by the bridge, 0 if none */
 	u8 vlan_owner[RTL960X_BRIDGE_VID_MIN]; /* bridge.num using the VID */
 	/*
 	 * Membership and untagged egress DSA configured per VID. The table
