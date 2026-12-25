@@ -125,6 +125,8 @@ struct rtl960x_vlan_layout {
  * @cpu_tag_enable: use CPU tags on a CPU port
  * @set_max_len: set the length of the longest frame a port accepts
  * @phylink_get_caps: see &struct dsa_switch_ops
+ * @sds_pcs_ops: PCS of the SerDes, NULL if not supported
+ * @sds_port: port with the SerDes, its link state is set by the driver
  */
 struct rtl960x_soc_data {
 	u8 num_ports;
@@ -150,6 +152,9 @@ struct rtl960x_soc_data {
 	int (*set_max_len)(struct rtl960x_dsa *priv, int port, u32 len);
 	void (*phylink_get_caps)(struct dsa_switch *ds, int port,
 				 struct phylink_config *config);
+
+	const struct phylink_pcs_ops *sds_pcs_ops;
+	u8 sds_port;
 };
 
 struct rtl960x_dsa {
@@ -164,6 +169,7 @@ struct rtl960x_dsa {
 	 */
 	struct mutex l2_lock;
 	struct mutex map_lock;
+	struct phylink_pcs pcs;
 	u16 phy_page[RTL960X_MAX_PORTS];	/* page selected in each PHY */
 	u16 pvid[RTL960X_MAX_PORTS];	/* shadow of each port's PVID */
 	u16 bridge_pvid[RTL960X_MAX_PORTS]; /* PVID set by the bridge, 0 if none */
