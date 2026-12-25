@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+
+/dts-v1/;
+
+/ {
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	compatible = "realtek,rtl9601d-soc";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		bootargs = "earlycon";
+		stdout-path = "serial0:115200n8";
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		cpu@0 {
+			compatible = "realtek,rlx5281";
+			device_type = "cpu";
+			reg = <0>;
+		};
+	};
+
+	cpuintc: cpuintc {
+		compatible = "mti,cpu-interrupt-controller";
+		#address-cells = <0>;
+		#interrupt-cells = <1>;
+		interrupt-controller;
+	};
+
+	/* Lexra bus, set up by the boot loader */
+	lxclk: clock-lx {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <200000000>;
+	};
+
+	/*
+	 * The UART runs off the 200 MHz Lexra clock, but the hardware divides
+	 * by (divisor + 1); this value produces the exact divisor at 115200.
+	 */
+	uartclk: clock-uart {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <197235200>;
+	};
+
+	/* A pad is connected to its GPIO line when its bit is set */
+	pinmux: pinmux@1b000048 {
+		compatible = "pinctrl-single";
+		reg = <0x1b000048 0x8>;
+
+		#pinctrl-cells = <2>;
+		pinctrl-single,bit-per-mux;
+		pinctrl-single,register-width = <32>;
+		pinctrl-single,function-mask = <0x1>;
+		pinctrl-single,gpio-range = <&gpio_range 0 64 1>;
+
+		gpio_range: gpio-range {
+			#pinctrl-single,gpio-range-cells = <3>;
+		};
+	};
+
+	soc: soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges = <0x0 0x18000000 0x10000>;
+
+		spi0: spi@1200 {
+			compatible = "realtek,rtl8380-spi";
+			reg = <0x1200 0x100>;
+
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			status = "disabled";
+		};
+
+		uart0: serial@2000 {
+			compatible = "ns16550a";
+			reg = <0x2000 0x100>;
+
+			clocks = <&uartclk>;
+
+			interrupt-parent = <&intc>;
+			interrupts = <49>;
+
+			reg-io-width = <1>;
+			reg-shift = <2>;
+		};
+
+		intc: interrupt-controller@3000 {
+			compatible = "realtek,rtl9601d-intc";
+			reg = <0x3000 0x2c>;
+
+			interrupt-controller;
+			#interrupt-cells = <1>;
+
+			interrupt-parent = <&cpuintc>;
+			interrupts = <2>;
+		};
+
+		timer0: timer@3200 {
+			compatible = "realtek,otto-timer";
+			reg = <0x3200 0x10>, <0x3210 0x10>;
+
+			clocks = <&lxclk>;
+
+			interrupt-parent = <&intc>;
+			interrupts = <43>;
+		};
+
+		watchdog0: watchdog@3260 {
+			compatible = "realtek,rtl9310-wdt";
+			reg = <0x3260 0xc>;
+
+			realtek,reset-mode = "soc";
+
+			clocks = <&lxclk>;
+			timeout-sec = <30>;
+
+			interrupt-parent = <&intc>;
+			interrupt-names = "phase1", "phase2";
+			interrupts = <39>, <40>;
+		};
+
+		gpio0: gpio@3300 {
+			compatible = "realtek,rtl9607-gpio";
+			reg = <0x3300 0x1c>;
+
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinmux 0 0 32>;
+
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&intc>;
+			interrupts = <41>;
+		};
+
+		gpio1: gpio@331c {
+			compatible = "realtek,rtl9607-gpio";
+			reg = <0x331c 0x1c>;
+
+			gpio-controller;
+			#gpio-cells = <2>;
+			ngpios = <32>;
+			gpio-ranges = <&pinmux 0 32 32>;
+
+			interrupt-controller;
+			#interrupt-cells = <2>;
+			interrupt-parent = <&intc>;
+			interrupts = <42>;
+		};
+	};
+};

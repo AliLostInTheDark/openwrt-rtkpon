@@ -1,0 +1,286 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 25 Dec 2026 14:40:07 +0530
+Subject: [PATCH] irqchip/realtek-rtl: add support for the RTL9601D
+
+The interrupt controller of the RTL9601D has 64 inputs, so there are two
+mask and two status registers and seven routing registers. Other than on
+the switch SoCs:
+
+ * The fields of the routing registers are not in the order of the inputs.
+   They need a table. It has the inputs whose position is known.
+ * Routing value 1 selects CPU interrupt 1 and not 2. On a V2802RH the
+   timer has routing value 6 and arrives on CPU interrupt 6.
+ * Inputs 32 to 63, with the timers and the UART, are cascaded through
+   input 12. That one has to stay enabled.
+
+Describe these differences with match data. It is no variant of
+"realtek,rtl-intc", since a driver for that one can not operate it.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/irqchip/irq-realtek-rtl.c | 170 ++++++++++++++++++++++--------
+ 1 file changed, 125 insertions(+), 45 deletions(-)
+
+diff --git a/drivers/irqchip/irq-realtek-rtl.c b/drivers/irqchip/irq-realtek-rtl.c
+index 26e52c3..bec6df7 100644
+--- a/drivers/irqchip/irq-realtek-rtl.c
++++ b/drivers/irqchip/irq-realtek-rtl.c
+@@ -16,19 +16,29 @@
+ #include <linux/of_address.h>
+ #include <linux/irqchip/chained_irq.h>
+ 
+-/* Global Interrupt Mask Register */
+-#define RTL_ICTL_GIMR		0x00
+-/* Global Interrupt Status Register */
+-#define RTL_ICTL_GISR		0x04
+-/* Interrupt Routing Registers */
+-#define RTL_ICTL_IRR0		0x08
+-#define RTL_ICTL_IRR1		0x0c
+-#define RTL_ICTL_IRR2		0x10
+-#define RTL_ICTL_IRR3		0x14
+-
+-#define RTL_ICTL_NUM_INPUTS	32
+-
+-#define REG(cpu, x)		(realtek_ictl_base[cpu] + x)
++/* Global Interrupt Mask Registers */
++#define RTL_ICTL_GIMR(idx)	(4 * ((idx) / 32))
++/* Global Interrupt Status Registers */
++#define RTL_ICTL_GISR(idx)	(realtek_ictl->gisr + 4 * ((idx) / 32))
++
++#define RTL_ICTL_MAX_INPUTS	64
++
++#define REG(cpu, x)		(realtek_ictl_base[cpu] + (x))
++
++struct realtek_ictl_data {
++	unsigned int		num_inputs;
++	/* Global Interrupt Status Registers */
++	unsigned int		gisr;
++	/* Interrupt Routing Registers */
++	unsigned int		irr;
++	unsigned int		num_irr;
++	/* Position of each input in the routing registers, NULL if linear */
++	const u8		*irr_pos;
++	/* CPU interrupt line that is selected by routing value 1 */
++	unsigned int		first_parent;
++	/* Bits in the first mask register that are not an input */
++	u32			gimr_enable;
++};
+ 
+ struct realtek_ictl_output {
+ 	struct fwnode_handle	*fwnode;
+@@ -36,44 +46,53 @@ struct realtek_ictl_output {
+ 	unsigned int		parent_irq;
+ 	unsigned int		parent_hwirq;
+ 	unsigned int		index;
+-	u32			mask;
++	u32			mask[RTL_ICTL_MAX_INPUTS / 32];
+ };
+ 
+ static DEFINE_RAW_SPINLOCK(irq_lock);
+ static void __iomem *realtek_ictl_base[NR_CPUS];
++static const struct realtek_ictl_data *realtek_ictl;
+ 
+ /*
+- * IRR0-IRR3 store 4 bits per interrupt, but Realtek uses inverted numbering,
+- * placing IRQ 31 in the first four bits. A routing value of '0' means the
+- * interrupt is left disconnected. Routing values {1..15} connect to output
+- * lines {0..14}.
++ * The routing registers store 4 bits per interrupt, but Realtek uses inverted
++ * numbering, placing the last IRQ in the first four bits. A routing value of '0'
++ * means the interrupt is left disconnected. Routing values {1..15} connect to
++ * output lines {0..14}.
+  */
+-#define IRR_OFFSET(idx)		(4 * (3 - (idx * 4) / 32))
+-#define IRR_SHIFT(idx)		((idx * 4) % 32)
++#define IRR_POS(reg, field)	(1 + 8 * (reg) + (field))
++#define IRR_POS_NONE		0
++
++static unsigned int irr_position(unsigned int hw_irq)
++{
++	if (realtek_ictl->irr_pos)
++		return realtek_ictl->irr_pos[hw_irq] - 1;
++
++	return (realtek_ictl->num_irr - 1 - hw_irq / 8) * 8 + hw_irq % 8;
++}
+ 
+ static inline void enable_gimr(unsigned int cpu, unsigned int hw_irq)
+ {
+ 	u32 gimr;
+ 
+-	gimr = readl_be(REG(cpu, RTL_ICTL_GIMR));
+-	gimr |= BIT(hw_irq);
+-	writel_be(gimr, REG(cpu, RTL_ICTL_GIMR));
++	gimr = readl_be(REG(cpu, RTL_ICTL_GIMR(hw_irq)));
++	gimr |= BIT(hw_irq % 32);
++	writel_be(gimr, REG(cpu, RTL_ICTL_GIMR(hw_irq)));
+ }
+ 
+ static inline void disable_gimr(unsigned int cpu, unsigned int hw_irq)
+ {
+ 	u32 gimr;
+ 
+-	gimr = readl_be(REG(cpu, RTL_ICTL_GIMR));
+-	gimr &= ~BIT(hw_irq);
+-	writel_be(gimr, REG(cpu, RTL_ICTL_GIMR));
++	gimr = readl_be(REG(cpu, RTL_ICTL_GIMR(hw_irq)));
++	gimr &= ~BIT(hw_irq % 32);
++	writel_be(gimr, REG(cpu, RTL_ICTL_GIMR(hw_irq)));
+ }
+ 
+ static void write_irr(unsigned int cpu, int hw_irq, u32 value)
+ {
+-	void __iomem *irr0 = REG(cpu, RTL_ICTL_IRR0);
+-	unsigned int offset = IRR_OFFSET(hw_irq);
+-	unsigned int shift = IRR_SHIFT(hw_irq);
++	void __iomem *irr0 = REG(cpu, realtek_ictl->irr);
++	unsigned int offset = 4 * (irr_position(hw_irq) / 8);
++	unsigned int shift = 4 * (irr_position(hw_irq) % 8);
+ 	u32 irr;
+ 
+ 	irr = readl_be(irr0 + offset) & ~(0xf << shift);
+@@ -124,12 +143,15 @@ static int intc_map(struct irq_domain *d, unsigned int irq, irq_hw_number_t hw_i
+ 	struct realtek_ictl_output *output = d->host_data;
+ 	unsigned int cpu;
+ 
++	if (realtek_ictl->irr_pos && realtek_ictl->irr_pos[hw_irq] == IRR_POS_NONE)
++		return -EINVAL;
++
+ 	irq_set_chip_and_handler(irq, &realtek_ictl_irq, handle_level_irq);
+ 
+ 	guard(raw_spinlock_irqsave)(&irq_lock);
+-	output->mask |= BIT(hw_irq);
++	output->mask[hw_irq / 32] |= BIT(hw_irq % 32);
+ 	for_each_present_cpu(cpu)
+-		write_irr(cpu, hw_irq, output->parent_hwirq - 1);
++		write_irr(cpu, hw_irq, output->parent_hwirq - realtek_ictl->first_parent + 1);
+ 
+ 	return 0;
+ }
+@@ -160,22 +182,26 @@ static void realtek_irq_dispatch(struct irq_desc *desc)
+ 	struct realtek_ictl_output *output = irq_desc_get_handler_data(desc);
+ 	struct irq_chip *chip = irq_desc_get_chip(desc);
+ 	unsigned int cpu = smp_processor_id();
++	unsigned int hw_irq, base;
+ 	unsigned long pending;
+-	unsigned int hw_irq;
++	bool handled = false;
+ 
+ 	chained_irq_enter(chip, desc);
+-	pending = readl_be(REG(cpu, RTL_ICTL_GIMR)) &
+-		  readl_be(REG(cpu, RTL_ICTL_GISR)) & output->mask;
+ 
+-	if (unlikely(!pending)) {
+-		spurious_interrupt();
+-		goto out;
++	for (base = 0; base < realtek_ictl->num_inputs; base += 32) {
++		pending = readl_be(REG(cpu, RTL_ICTL_GIMR(base))) &
++			  readl_be(REG(cpu, RTL_ICTL_GISR(base))) &
++			  output->mask[base / 32];
++
++		for_each_set_bit(hw_irq, &pending, 32) {
++			generic_handle_domain_irq(output->domain, base + hw_irq);
++			handled = true;
++		}
+ 	}
+ 
+-	for_each_set_bit(hw_irq, &pending, RTL_ICTL_NUM_INPUTS)
+-		generic_handle_domain_irq(output->domain, hw_irq);
++	if (unlikely(!handled))
++		spurious_interrupt();
+ 
+-out:
+ 	chained_irq_exit(chip, desc);
+ }
+ 
+@@ -224,7 +250,7 @@ static int __init realtek_setup_parents(struct device_node *node)
+ 			goto err_out;
+ 		}
+ 
+-		domain = irq_domain_create_linear(of_fwnode_handle(node), RTL_ICTL_NUM_INPUTS,
++		domain = irq_domain_create_linear(of_fwnode_handle(node), realtek_ictl->num_inputs,
+ 						  &irq_domain_ops, &output[p]);
+ 		if (!domain) {
+ 			err = -ENOMEM;
+@@ -252,23 +278,77 @@ static int __init realtek_setup_parents(struct device_node *node)
+ 	return err;
+ }
+ 
+-static int __init realtek_rtl_of_init(struct device_node *node, struct device_node *parent)
++static int __init realtek_ictl_init(struct device_node *node,
++				    const struct realtek_ictl_data *data)
+ {
+ 	unsigned int cpu;
+ 
++	realtek_ictl = data;
++
+ 	for_each_present_cpu(cpu) {
+ 		realtek_ictl_base[cpu] = of_iomap(node, cpu);
+ 		if (!realtek_ictl_base[cpu])
+ 			return -ENXIO;
+ 
+ 		/* Disable all cascaded interrupts and clear routing */
+-		for (unsigned int hw_irq = 0; hw_irq < RTL_ICTL_NUM_INPUTS; hw_irq++) {
++		for (unsigned int hw_irq = 0; hw_irq < realtek_ictl->num_inputs; hw_irq++)
+ 			disable_gimr(cpu, hw_irq);
+-			write_irr(cpu, hw_irq, 0);
+-		}
++
++		for (unsigned int i = 0; i < realtek_ictl->num_irr; i++)
++			writel_be(0, REG(cpu, realtek_ictl->irr + 4 * i));
++
++		writel_be(realtek_ictl->gimr_enable, REG(cpu, RTL_ICTL_GIMR(0)));
+ 	}
+ 
+ 	return realtek_setup_parents(node);
+ }
+ 
++static const struct realtek_ictl_data rtl8380_ictl = {
++	.num_inputs	= 32,
++	.gisr		= 0x04,
++	.irr		= 0x08,
++	.num_irr	= 4,
++	.first_parent	= 2,
++};
++
++static int __init realtek_rtl_of_init(struct device_node *node, struct device_node *parent)
++{
++	return realtek_ictl_init(node, &rtl8380_ictl);
++}
++
+ IRQCHIP_DECLARE(realtek_rtl_intc, "realtek,rtl-intc", realtek_rtl_of_init);
++
++/* Only the inputs with a known position can be used */
++static const u8 rtl9601_irr_pos[64] = {
++	[8]  = IRR_POS(5, 6),	/* switch */
++	[26] = IRR_POS(1, 0),	/* ethernet */
++	[39] = IRR_POS(5, 3),	/* watchdog phase 1 */
++	[40] = IRR_POS(5, 4),	/* watchdog phase 2 */
++	[41] = IRR_POS(5, 7),	/* GPIO */
++	[42] = IRR_POS(4, 0),
++	[43] = IRR_POS(4, 1),	/* timers */
++	[44] = IRR_POS(4, 2),
++	[45] = IRR_POS(4, 3),
++	[46] = IRR_POS(4, 4),
++	[47] = IRR_POS(4, 5),
++	[48] = IRR_POS(4, 6),
++	[49] = IRR_POS(4, 7),	/* UART */
++};
++
++/* Inputs 32 to 63 are cascaded through input 12 */
++static const struct realtek_ictl_data rtl9601_ictl = {
++	.num_inputs	= 64,
++	.gisr		= 0x08,
++	.irr		= 0x10,
++	.num_irr	= 7,
++	.irr_pos	= rtl9601_irr_pos,
++	.first_parent	= 1,
++	.gimr_enable	= BIT(12),
++};
++
++static int __init realtek_rtl9601_of_init(struct device_node *node, struct device_node *parent)
++{
++	return realtek_ictl_init(node, &rtl9601_ictl);
++}
++
++IRQCHIP_DECLARE(realtek_rtl9601_intc, "realtek,rtl9601d-intc", realtek_rtl9601_of_init);

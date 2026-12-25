@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 25 Dec 2026 14:54:44 +0530
+Subject: [PATCH] dt-bindings: interrupt-controller: realtek,rtl-intc: add
+ RTL9601D
+
+The interrupt controller of the RTL9601D has 64 inputs and another
+register layout. A driver for "realtek,rtl-intc" can not operate it, so it
+gets no fallback.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ .../bindings/interrupt-controller/realtek,rtl-intc.yaml          | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/realtek,rtl-intc.yaml b/Documentation/devicetree/bindings/interrupt-controller/realtek,rtl-intc.yaml
+index 833a01c..ecb8f47 100644
+--- a/Documentation/devicetree/bindings/interrupt-controller/realtek,rtl-intc.yaml
++++ b/Documentation/devicetree/bindings/interrupt-controller/realtek,rtl-intc.yaml
+@@ -27,6 +27,7 @@ properties:
+               - realtek,rtl8380-intc
+               - realtek,rtl9300-intc
+           - const: realtek,rtl-intc
++      - const: realtek,rtl9601d-intc
+       - const: realtek,rtl-intc
+         deprecated: true
+ 

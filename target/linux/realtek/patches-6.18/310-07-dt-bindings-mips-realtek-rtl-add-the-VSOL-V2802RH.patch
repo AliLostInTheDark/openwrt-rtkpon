@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 25 Dec 2026 14:54:45 +0530
+Subject: [PATCH] dt-bindings: mips: realtek-rtl: add the VSOL V2802RH
+
+The VSOL V2802RH is a GPON ONU with an RTL9601D.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ Documentation/devicetree/bindings/mips/realtek-rtl.yaml | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/mips/realtek-rtl.yaml b/Documentation/devicetree/bindings/mips/realtek-rtl.yaml
+index d337655..207149c 100644
+--- a/Documentation/devicetree/bindings/mips/realtek-rtl.yaml
++++ b/Documentation/devicetree/bindings/mips/realtek-rtl.yaml
+@@ -24,5 +24,9 @@ properties:
+           - enum:
+               - cameo,rtl9302c-2x-rtl8224-2xge
+           - const: realtek,rtl9302-soc
++      - items:
++          - enum:
++              - vsol,v2802rh
++          - const: realtek,rtl9601d-soc
+ 
+ additionalProperties: true

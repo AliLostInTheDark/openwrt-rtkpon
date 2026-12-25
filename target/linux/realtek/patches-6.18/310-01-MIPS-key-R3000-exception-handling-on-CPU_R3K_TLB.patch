@@ -1,0 +1,159 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 25 Dec 2026 14:36:17 +0530
+Subject: [PATCH] MIPS: key R3000 exception handling on CPU_R3K_TLB
+
+A core with an R3000 style MMU also has the R3000 status register, with
+its three level stack of kernel/user and interrupt enable bits, and
+returns from exceptions with rfe. The code for that is keyed on
+CONFIG_CPU_R3000, which is one member of the group.
+
+Use CONFIG_CPU_R3K_TLB instead, so that another core of this kind can
+share it. CPU_R3000 selects that symbol and is the only user so far, so
+nothing changes for it.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ arch/mips/Kconfig                  | 6 +++---
+ arch/mips/include/asm/isadep.h     | 2 +-
+ arch/mips/include/asm/stackframe.h | 6 +++---
+ arch/mips/kernel/entry.S           | 2 +-
+ arch/mips/kernel/genex.S           | 4 ++--
+ arch/mips/kernel/process.c         | 2 +-
+ arch/mips/lib/Makefile             | 2 +-
+ 7 files changed, 12 insertions(+), 12 deletions(-)
+
+diff --git a/arch/mips/Kconfig b/arch/mips/Kconfig
+index b6ea1a4..0336a3b 100644
+--- a/arch/mips/Kconfig
++++ b/arch/mips/Kconfig
+@@ -2225,7 +2225,7 @@ config CPU_HAS_PREFETCH
+ 
+ config CPU_GENERIC_DUMP_TLB
+ 	bool
+-	default y if !CPU_R3000
++	default y if !CPU_R3K_TLB
+ 
+ config MIPS_FP_SUPPORT
+ 	bool "Floating Point support" if EXPERT
+@@ -2529,13 +2529,13 @@ config CPU_R4X00_BUGS64
+ 
+ config MIPS_ASID_SHIFT
+ 	int
+-	default 6 if CPU_R3000
++	default 6 if CPU_R3K_TLB
+ 	default 0
+ 
+ config MIPS_ASID_BITS
+ 	int
+ 	default 0 if MIPS_ASID_BITS_VARIABLE
+-	default 6 if CPU_R3000
++	default 6 if CPU_R3K_TLB
+ 	default 8
+ 
+ config MIPS_ASID_BITS_VARIABLE
+diff --git a/arch/mips/include/asm/isadep.h b/arch/mips/include/asm/isadep.h
+index 8fc1e3a..4665537 100644
+--- a/arch/mips/include/asm/isadep.h
++++ b/arch/mips/include/asm/isadep.h
+@@ -10,7 +10,7 @@
+ #ifndef __ASM_ISADEP_H
+ #define __ASM_ISADEP_H
+ 
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ /*
+  * R2000 or R3000
+  */
+diff --git a/arch/mips/include/asm/stackframe.h b/arch/mips/include/asm/stackframe.h
+index a134313..93ce8ed 100644
+--- a/arch/mips/include/asm/stackframe.h
++++ b/arch/mips/include/asm/stackframe.h
+@@ -42,7 +42,7 @@
+ 	cfi_restore \reg \offset \docfi
+ 	.endm
+ 
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ #define STATMASK 0x3f
+ #else
+ #define STATMASK 0x1f
+@@ -352,7 +352,7 @@
+ 		cfi_ld	sp, PT_R29, \docfi
+ 		.endm
+ 
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ 
+ 		.macro	RESTORE_SOME docfi=0
+ 		.set	push
+@@ -481,7 +481,7 @@
+ 		.macro	KMODE
+ 		mfc0	t0, CP0_STATUS
+ 		li	t1, ST0_KERNEL_CUMASK | (STATMASK & ~1)
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ 		andi	t2, t0, ST0_IEP
+ 		srl	t2, 2
+ 		or	t0, t2
+diff --git a/arch/mips/kernel/entry.S b/arch/mips/kernel/entry.S
+index 8913936..3526b58 100644
+--- a/arch/mips/kernel/entry.S
++++ b/arch/mips/kernel/entry.S
+@@ -100,7 +100,7 @@ restore_partial:		# restore partial frame
+ 	SAVE_AT
+ 	SAVE_TEMP
+ 	LONG_L	v0, PT_STATUS(sp)
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ 	and	v0, ST0_IEP
+ #else
+ 	and	v0, ST0_IE
+diff --git a/arch/mips/kernel/genex.S b/arch/mips/kernel/genex.S
+index 08c0a01..47683c5 100644
+--- a/arch/mips/kernel/genex.S
++++ b/arch/mips/kernel/genex.S
+@@ -173,7 +173,7 @@ NESTED(handle_int, PT_SIZE, sp)
+ 	.set	push
+ 	.set	noat
+ 	mfc0	k0, CP0_STATUS
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ 	and	k0, ST0_IEP
+ 	bnez	k0, 1f
+ 
+@@ -655,7 +655,7 @@ isrdhwr:
+ 	get_saved_sp	/* k1 := current_thread_info */
+ 	.set	noreorder
+ 	MFC0	k0, CP0_EPC
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ 	ori	k1, _THREAD_MASK
+ 	xori	k1, _THREAD_MASK
+ 	LONG_L	v1, TI_TP_VALUE(k1)
+diff --git a/arch/mips/kernel/process.c b/arch/mips/kernel/process.c
+index 51c83b5..6b4ed3a 100644
+--- a/arch/mips/kernel/process.c
++++ b/arch/mips/kernel/process.c
+@@ -142,7 +142,7 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
+ 		p->thread.reg17 = (unsigned long)args->fn_arg;
+ 		p->thread.reg29 = childksp;
+ 		p->thread.reg31 = (unsigned long) ret_from_kernel_thread;
+-#if defined(CONFIG_CPU_R3000)
++#if defined(CONFIG_CPU_R3K_TLB)
+ 		status = (status & ~(ST0_KUP | ST0_IEP | ST0_IEC)) |
+ 			 ((status & (ST0_KUC | ST0_IEC)) << 2);
+ #else
+diff --git a/arch/mips/lib/Makefile b/arch/mips/lib/Makefile
+index 5d5b993..dc49877 100644
+--- a/arch/mips/lib/Makefile
++++ b/arch/mips/lib/Makefile
+@@ -12,7 +12,7 @@ obj-$(CONFIG_PCI)	+= iomap-pci.o
+ lib-$(CONFIG_GENERIC_CSUM)	:= $(filter-out csum_partial.o, $(lib-y))
+ 
+ obj-$(CONFIG_CPU_GENERIC_DUMP_TLB) += dump_tlb.o
+-obj-$(CONFIG_CPU_R3000)		+= r3k_dump_tlb.o
++obj-$(CONFIG_CPU_R3K_TLB)	+= r3k_dump_tlb.o
+ 
+ # libgcc-style stuff needed in the kernel
+ obj-y += bswapsi.o bswapdi.o multi3.o

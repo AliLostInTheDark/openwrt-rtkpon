@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Fri, 25 Dec 2026 14:40:17 +0530
+Subject: [PATCH] MIPS: generic: realtek: add the RTL9601D SoC
+
+The RTL9601D is a GPON SoC with the peripherals of the Realtek switch SoCs
+and an RLX5281 core. The identification registers are those of the
+RTL9607C and the DRAM configuration register is that of the RTL838x.
+
+The tick and the clocksource come from the SoC timers, so select
+MIPS_EXTERNAL_TIMER.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ arch/mips/Kconfig                 |  7 +++++++
+ arch/mips/generic/board-realtek.c | 13 +++++++++++++
+ 2 files changed, 20 insertions(+)
+
+diff --git a/arch/mips/Kconfig b/arch/mips/Kconfig
+index c11955e..f4f1c74 100644
+--- a/arch/mips/Kconfig
++++ b/arch/mips/Kconfig
+@@ -1093,6 +1093,13 @@ config RTL931X
+ 	select SYS_SUPPORTS_SMP
+ 	select SYS_SUPPORTS_MIPS_CPS
+ 
++config RTL9601
++	bool "Realtek RTL9601 based platforms"
++	depends on MACH_REALTEK_RTL
++	select COMMON_CLK
++	select MIPS_EXTERNAL_TIMER
++	select SYS_HAS_CPU_RLX
++
+ config RTL960X
+ 	bool "Realtek RTL960X based platforms"
+ 	depends on MACH_REALTEK_RTL
+diff --git a/arch/mips/generic/board-realtek.c b/arch/mips/generic/board-realtek.c
+index 197651e..2c27e68 100644
+--- a/arch/mips/generic/board-realtek.c
++++ b/arch/mips/generic/board-realtek.c
+@@ -175,6 +175,12 @@ static void __init realtek_parse_model(u32 model)
+ 	if (val > 0 && val <= 26)
+ 		suffix = 'A' + (val - 1);
+ 
++	/* The RTL9601D has the ID of the RTL9602C and a subtype of its own */
++	if (soc_info.id == 0x9602 && soc_info.subtype == 0x18) {
++		soc_info.id = 0x9601;
++		suffix = 'D';
++	}
++
+ 	snprintf(soc_info.name, sizeof(soc_info.name), "RTL%04X%c",
+ 		 soc_info.id, suffix);
+ }
+@@ -443,6 +449,12 @@ static const struct realtek_soc_data rtl960x_soc __initconst = {
+ 	.prepare_highmem = rtl930x_prepare_highmem,
+ };
+ 
++static const struct realtek_soc_data rtl9601_soc __initconst = {
++	.model_info_reg = RTL96XX_MODEL_NAME_INFO,
++	.read_details = rtl96xx_read_details,
++	.get_memory = realtek_get_system_memory,
++};
++
+ static const struct of_device_id realtek_of_match[] __initconst = {
+ 	{ .compatible = "realtek,rtl8380-soc", .data = &rtl838x_soc },
+ 	{ .compatible = "realtek,rtl8381-soc", .data = &rtl838x_soc },
+@@ -463,6 +475,7 @@ static const struct of_device_id realtek_of_match[] __initconst = {
+ 	{ .compatible = "realtek,rtl9313-soc", .data = &rtl931x_soc },
+ 	{ .compatible = "realtek,rtl931x-soc", .data = &rtl931x_soc },
+ 	{ .compatible = "realtek,rtl8198d-soc", .data = &rtl960x_soc },
++	{ .compatible = "realtek,rtl9601d-soc", .data = &rtl9601_soc },
+ 	{ .compatible = "realtek,rtl9607-soc", .data = &rtl960x_soc },
+ 	{ .compatible = "realtek,rtl9607c-soc", .data = &rtl960x_soc },
+ 	{ .compatible = "realtek,rtl960x-soc", .data = &rtl960x_soc },
