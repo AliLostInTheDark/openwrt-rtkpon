@@ -1,0 +1,41 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] spl: legacy: check the CRC of LZMA images before decompressing
+
+With SPL_LEGACY_IMAGE_CRC_CHECK, spl.c checks the data CRC at the load
+address after loading. For an LZMA image the CRC covers the compressed
+payload while the load address holds the decompressed one, so a good
+image fails the check, and a corrupt one is decompressed unchecked.
+
+Check the CRC on the compressed payload before decompressing it and
+skip the later check.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/common/spl/spl_legacy.c
++++ b/common/spl/spl_legacy.c
+@@ -9,6 +9,7 @@
+ #include <mapmem.h>
+ #include <asm/sections.h>
+ #include <spl.h>
++#include <u-boot/crc.h>
+ 
+ #include <lzma/LzmaTypes.h>
+ #include <lzma/LzmaDec.h>
+@@ -106,6 +107,17 @@
+ 	}
+ 
+ 	load->read(load, dataptr, size, src);
++
++#ifdef CONFIG_SPL_LEGACY_IMAGE_CRC_CHECK
++	/* The CRC covers the compressed payload, not what it unpacks to */
++	if (crc32(0, src + overhead, spl_image->dcrc_length) !=
++	    spl_image->dcrc) {
++		puts("SPL: Image data CRC check failed!\n");
++		return -EINVAL;
++	}
++	spl_image->dcrc_length = 0;
++#endif
++
+ 	ret = lzmaBuffToBuffDecompress(map_sysmem(spl_image->load_addr,
+ 						  spl_image->size), &lzma_len,
+ 				       src + overhead, spl_image->size);

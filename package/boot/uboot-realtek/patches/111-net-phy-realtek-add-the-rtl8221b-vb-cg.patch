@@ -1,0 +1,76 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] net: phy: realtek: add the RTL8221B-VB-CG
+
+The RTL8221B is a 2.5G PHY. Select 2.5G SGMII towards the MAC, so that the
+MAC side stays at this speed when the cable runs at a lower one.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/drivers/net/phy/realtek.c
++++ b/drivers/net/phy/realtek.c
+@@ -6,9 +6,11 @@
+  * author Andy Fleming
+  * Copyright 2016 Karsten Merker <merker@debian.org>
+  */
++#include <dm/device_compat.h>
+ #include <linux/bitops.h>
+ #include <phy.h>
+ #include <linux/delay.h>
++#include <linux/iopoll.h>
+ 
+ #define PHY_RTL8211x_FORCE_MASTER BIT(1)
+ #define PHY_RTL8211F_FORCE_EEE_RXC_ON BIT(3)
+@@ -68,6 +70,10 @@
+ #define RMSR_TX_TIMING_MASK		GENMASK(11, 8)
+ #define RMSR_TX_TIMING_VAL		0x5
+ 
++#define RTL8221B_VND1_SERDES_OPTION		0x697a
++#define RTL8221B_SERDES_OPTION_MODE_MASK	GENMASK(5, 0)
++#define RTL8221B_SERDES_OPTION_MODE_HISGMII	3
++
+ static int rtl8211f_phy_extread(struct phy_device *phydev, int addr,
+ 				int devaddr, int regnum)
+ {
+@@ -396,6 +402,27 @@
+ 	return rtl8211f_parse_status(phydev);
+ }
+ 
++/*
++ * Keep the SerDes at 2.5G, whatever the speed of the cable is. The PHY then
++ * adapts the speed with pause frames.
++ */
++static int rtl8221b_config(struct phy_device *phydev)
++{
++	int val, ret;
++
++	/* This register is ready later than the ones of the standard */
++	ret = phy_read_mmd_poll_timeout(phydev, MDIO_MMD_VEND1,
++					RTL8221B_VND1_SERDES_OPTION, val,
++					val != 0xffff, 10000, 1000000, false);
++	if (ret)
++		return ret;
++
++	return phy_modify_mmd(phydev, MDIO_MMD_VEND1,
++			      RTL8221B_VND1_SERDES_OPTION,
++			      RTL8221B_SERDES_OPTION_MODE_MASK,
++			      RTL8221B_SERDES_OPTION_MODE_HISGMII);
++}
++
+ /* Support for RTL8211B PHY */
+ U_BOOT_PHY_DRIVER(rtl8211b) = {
+ 	.name = "RealTek RTL8211B",
+@@ -470,3 +497,14 @@
+ 	.startup = &genphy_startup,
+ 	.shutdown = &genphy_shutdown,
+ };
++
++/* Support for RTL8221B-VB-CG PHY */
++U_BOOT_PHY_DRIVER(rtl8221b) = {
++	.name = "RealTek RTL8221B-VB-CG",
++	.uid = 0x1cc849,
++	.mask = 0xffffff,
++	.features = PHY_GBIT_FEATURES,
++	.config = &rtl8221b_config,
++	.startup = &genphy_startup,
++	.shutdown = &genphy_shutdown,
++};

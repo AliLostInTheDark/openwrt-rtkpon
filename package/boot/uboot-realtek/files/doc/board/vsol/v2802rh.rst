@@ -1,0 +1,38 @@
+.. SPDX-License-Identifier: GPL-2.0+
+
+VSOL V2802RH
+============
+
+The V2802RH is a GPON ONU with a Realtek RTL9601D SoC, 32 MiB of DDR2 RAM and
+4 MiB of SPI NOR flash. It has a Gigabit Ethernet port and a 2.5 Gigabit one.
+The serial console runs at 115200 baud.
+
+Building
+--------
+
+.. code-block:: bash
+
+   export CROSS_COMPILE=mips-linux-gnu-
+   make vsol_v2802rh_defconfig
+   make
+
+This builds ``u-boot-with-spl.bin``, which goes to the start of the flash. SPL
+has the first 0x7000 bytes, followed by U-Boot as a compressed image.
+
+Updating
+--------
+
+From U-Boot, with the file on a TFTP server:
+
+.. code-block:: none
+
+   tftpboot $loadaddr u-boot-with-spl.bin
+   sf probe
+   sf update $loadaddr 0 $filesize
+
+Recovery
+--------
+
+SPL asks for U-Boot over YMODEM when the copy in the flash is damaged. Hold the
+``y`` key in the terminal while the board powers on to get there with a U-Boot
+that loads but does not run. Send ``u-boot.img``.

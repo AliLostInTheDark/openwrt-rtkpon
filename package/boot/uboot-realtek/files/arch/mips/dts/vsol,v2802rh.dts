@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include "rtl9601d.dtsi"
+
+/ {
+	model = "VSOL V2802RH";
+	compatible = "vsol,v2802rh", "realtek,rtl9601d";
+
+	aliases {
+		serial0 = &uart0;
+		spi0 = &spi;
+		ethernet0 = &eth;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+	};
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x02000000>;
+	};
+
+	mdio {
+		compatible = "virtual,mdio-gpio";
+		gpios = <&gpio 5 GPIO_ACTIVE_HIGH>,
+			<&gpio 10 GPIO_ACTIVE_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		/* RTL8221B */
+		phy7: ethernet-phy@7 {
+			reg = <7>;
+			reset-gpios = <&gpio 27 GPIO_ACTIVE_LOW>;
+			reset-assert-us = <30000>;
+			reset-deassert-us = <100000>;
+		};
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		reset {
+			label = "reset";
+			gpios = <&gpio 19 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_power: led-power {
+			label = "green:power";
+			gpios = <&gpio 41 GPIO_ACTIVE_LOW>;
+			default-state = "on";
+		};
+
+		led-pon {
+			label = "green:pon";
+			gpios = <&gpio 35 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+
+		led-los {
+			label = "red:los";
+			gpios = <&gpio 26 GPIO_ACTIVE_LOW>;
+			default-state = "off";
+		};
+	};
+};
+
+&eth {
+	phy-handle = <&phy7>;
+	phy-mode = "2500base-x";
+	status = "okay";
+};
+
+&gpio {
+	status = "okay";
+};
+
+&spi {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <50000000>;
+	};
+};
