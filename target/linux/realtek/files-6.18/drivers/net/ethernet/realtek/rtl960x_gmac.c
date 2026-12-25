@@ -21,22 +21,20 @@
 #define RTL9607C_IO_CMD_CONFIG							\
 	(IO_CMD_MAX_DMA_128B |						\
 	 IO_CMD_EN_EARLY_TX |						\
-	 FIELD_PREP(IO_CMD_RX_INT_TRIG_L, IO_CMD_RX_INT_4PKTS) |	\
-	 FIELD_PREP(IO_CMD_RX_FIFO_THRESH, IO_CMD_RX_FIFO_64B) |	\
-	 FIELD_PREP(IO_CMD_RX_PKT_TMR_L, IO_CMD_RX_PKT_TMR_4TU) |	\
-	 FIELD_PREP(IO_CMD_TX_INT_TRIG_L, IO_CMD_TX_INT_28PKTS) |	\
-	 FIELD_PREP(IO_CMD_TX_FIFO_THRESH, IO_CMD_TX_FIFO_THRESH_1024B) | \
-	 FIELD_PREP(IO_CMD_TX_PKT_TMR, IO_CMD_TX_PKT_TMR_7TU) |		\
-	 FIELD_PREP(IO_CMD_INI_TMR_SEL, IO_CMD_INI_TMR_SEL_3) |		\
+	 FIELD_PREP_CONST(IO_CMD_RX_INT_TRIG_L, IO_CMD_RX_INT_4PKTS) |	\
+	 FIELD_PREP_CONST(IO_CMD_RX_FIFO_THRESH, IO_CMD_RX_FIFO_64B) |	\
+	 FIELD_PREP_CONST(IO_CMD_RX_PKT_TMR_L, IO_CMD_RX_PKT_TMR_4TU) |	\
+	 FIELD_PREP_CONST(IO_CMD_TX_INT_TRIG_L, IO_CMD_TX_INT_28PKTS) |	\
+	 FIELD_PREP_CONST(IO_CMD_TX_FIFO_THRESH, IO_CMD_TX_FIFO_THRESH_1024B) | \
+	 FIELD_PREP_CONST(IO_CMD_TX_PKT_TMR, IO_CMD_TX_PKT_TMR_7TU) |		\
+	 FIELD_PREP_CONST(IO_CMD_INI_TMR_SEL, IO_CMD_INI_TMR_SEL_3) |		\
 	 IO_CMD_SHORT_DES_FMT)
 
-#define RTL9607C_IO_CMD1_CONFIG							\
-	(FIELD_PREP(IO_CMD1_DESC_FMT_EXTRA, IO_CMD1_DESC_FMT_APOLLO) | \
+#define RTL960X_IO_CMD1_CONFIG							\
+	(FIELD_PREP_CONST(IO_CMD1_DESC_FMT_EXTRA, IO_CMD1_DESC_FMT_APOLLO) | \
 	 IO_CMD1_RX_RING1)
 
 /* Datapath sizing */
-#define RX_RING_SIZE		1024	/* must be a power of two, from 16 to 4096 */
-#define TX_RING_SIZE		2048
 #define RX_BUF_SIZE		1600
 #define RX_SHIFT		2	/* HW writes the frame at buf + 2 bytes */
 #define RX_MAX_FRAME_LEN	(RX_BUF_SIZE - RX_SHIFT)
@@ -46,7 +44,20 @@
 
 #define RTL960X_GMAC_REGS_DUMP_LEN	0x100
 
+/**
+ * struct rtl960x_gmac_soc_data - differences between the SoCs
+ * @rx_ring_size: RX descriptors, a power of two from 16 to 4096
+ * @tx_ring_size: TX descriptors, a power of two
+ * @io_cmd: GMAC_IO_CMD without the enable bits
+ */
+struct rtl960x_gmac_soc_data {
+	u32 rx_ring_size;
+	u32 tx_ring_size;
+	u32 io_cmd;
+};
+
 struct rtl960x_gmac {
+	const struct rtl960x_gmac_soc_data *soc;
 	struct net_device *dev;
 	struct device *dma_dev;
 	struct regmap *map16;
@@ -56,16 +67,16 @@ struct rtl960x_gmac {
 	struct reset_control *gmac_rst;
 
 	/* RX ring */
-	struct rtl960x_rx_desc *rx_ring;	/* RX_RING_SIZE entries */
+	struct rtl960x_rx_desc *rx_ring;
 	dma_addr_t rx_ring_dma;
-	struct sk_buff *rx_skb[RX_RING_SIZE];
-	dma_addr_t rx_buf_dma[RX_RING_SIZE];
+	struct sk_buff **rx_skb;
+	dma_addr_t *rx_buf_dma;
 	u32 rx_head;
 
 	/* TX ring */
-	struct rtl960x_tx_desc *tx_ring;	/* TX_RING_SIZE entries */
+	struct rtl960x_tx_desc *tx_ring;
 	dma_addr_t tx_ring_dma;
-	struct sk_buff *tx_skb[TX_RING_SIZE];
+	struct sk_buff **tx_skb;
 	u32 tx_head;			/* next slot to fill */
 	u32 tx_tail;			/* next slot to reclaim */
 	spinlock_t tx_lock;		/* protects tx_head/tx_tail and the ring */
@@ -89,6 +100,16 @@ static const struct regmap_config rtl960x_gmac_regmap32_config = {
 	.val_bits = 32,
 	.reg_stride = 4,
 };
+
+static u32 rtl960x_gmac_rx_next(struct rtl960x_gmac *priv, u32 idx)
+{
+	return (idx + 1) & (priv->soc->rx_ring_size - 1);
+}
+
+static u32 rtl960x_gmac_tx_next(struct rtl960x_gmac *priv, u32 idx)
+{
+	return (idx + 1) & (priv->soc->tx_ring_size - 1);
+}
 
 static void rtl960x_gmac_stop_hw(struct rtl960x_gmac *priv)
 {
@@ -138,7 +159,7 @@ static void rtl960x_gmac_free_rx(struct rtl960x_gmac *priv)
 {
 	int i;
 
-	for (i = 0; i < RX_RING_SIZE; i++) {
+	for (i = 0; i < priv->soc->rx_ring_size; i++) {
 		if (!priv->rx_skb[i])
 			continue;
 		dma_unmap_single(priv->dma_dev, priv->rx_buf_dma[i], RX_BUF_SIZE,
@@ -153,7 +174,7 @@ static int rtl960x_gmac_init_rings(struct rtl960x_gmac *priv)
 	int i;
 
 	/* Populate RX ring with buffers; HW owns each filled descriptor. */
-	for (i = 0; i < RX_RING_SIZE; i++) {
+	for (i = 0; i < priv->soc->rx_ring_size; i++) {
 		struct rtl960x_rx_desc *d = &priv->rx_ring[i];
 		struct sk_buff *skb;
 		dma_addr_t dma;
@@ -176,10 +197,10 @@ static int rtl960x_gmac_init_rings(struct rtl960x_gmac *priv)
 		d->opts3 = 0;
 		d->opts1 = DESC_OWN | FIELD_PREP(DESC_LEN_MASK, RX_BUF_SIZE);
 	}
-	priv->rx_ring[RX_RING_SIZE - 1].opts1 |= DESC_EOR;
+	priv->rx_ring[priv->soc->rx_ring_size - 1].opts1 |= DESC_EOR;
 
 	/* TX ring starts idle (CPU-owned); only EOR is preset on the last. */
-	for (i = 0; i < TX_RING_SIZE; i++) {
+	for (i = 0; i < priv->soc->tx_ring_size; i++) {
 		struct rtl960x_tx_desc *d = &priv->tx_ring[i];
 
 		d->addr = 0;
@@ -188,7 +209,7 @@ static int rtl960x_gmac_init_rings(struct rtl960x_gmac *priv)
 		d->opts4 = 0;
 		d->opts1 = 0;
 	}
-	priv->tx_ring[TX_RING_SIZE - 1].opts1 |= DESC_EOR;
+	priv->tx_ring[priv->soc->tx_ring_size - 1].opts1 |= DESC_EOR;
 
 	priv->rx_head = 0;
 	priv->tx_head = 0;
@@ -204,7 +225,7 @@ err_free_rx_bufs:
 
 static void rtl960x_gmac_init_hw(struct rtl960x_gmac *priv)
 {
-	u32 rx_size_mask = RX_RING_SIZE - 1;
+	u32 rx_size_mask = priv->soc->rx_ring_size - 1;
 	u16 rx_size_l, threshold_on_l, threshold_off_l;
 	u8 rx_size_h, threshold_on_h, threshold_off_h;
 
@@ -261,8 +282,8 @@ static void rtl960x_gmac_init_hw(struct rtl960x_gmac *priv)
 	rtl960x_gmac_set_rx_mode(priv->dev);
 
 	/* Enable the datapath. */
-	regmap_write(priv->map32, GMAC_IO_CMD1, RTL9607C_IO_CMD1_CONFIG);
-	regmap_write(priv->map32, GMAC_IO_CMD, RTL9607C_IO_CMD_CONFIG |
+	regmap_write(priv->map32, GMAC_IO_CMD1, RTL960X_IO_CMD1_CONFIG);
+	regmap_write(priv->map32, GMAC_IO_CMD, priv->soc->io_cmd |
 		     IO_CMD_RX_ENABLE | IO_CMD_TX_ENABLE);
 
 	/* Clear and unmask RX + TX-completion interrupts. */
@@ -288,7 +309,7 @@ static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
 
 	while (done < budget) {
 		struct rtl960x_rx_desc *d = &priv->rx_ring[priv->rx_head];
-		bool last = (priv->rx_head == RX_RING_SIZE - 1);
+		bool last = (priv->rx_head == priv->soc->rx_ring_size - 1);
 		struct sk_buff *skb, *new_skb;
 		u32 opts1;
 		dma_addr_t new_dma;
@@ -352,7 +373,7 @@ rearm_same:
 		d->opts1 = DESC_OWN | FIELD_PREP(DESC_LEN_MASK, RX_BUF_SIZE) |
 			   (last ? DESC_EOR : 0);
 
-		priv->rx_head = (priv->rx_head + 1) % RX_RING_SIZE;
+		priv->rx_head = rtl960x_gmac_rx_next(priv, priv->rx_head);
 		done++;
 	}
 
@@ -378,7 +399,7 @@ static void rtl960x_gmac_tx_reclaim(struct rtl960x_gmac *priv)
 			dev_consume_skb_any(skb);
 			priv->tx_skb[priv->tx_tail] = NULL;
 		}
-		priv->tx_tail = (priv->tx_tail + 1) % TX_RING_SIZE;
+		priv->tx_tail = rtl960x_gmac_tx_next(priv, priv->tx_tail);
 	}
 }
 
@@ -395,7 +416,7 @@ static int rtl960x_gmac_poll(struct napi_struct *napi, int budget)
 	else
 		timer_delete(&priv->tx_timer);
 	if (netif_queue_stopped(priv->dev) &&
-	    (priv->tx_head + 1) % TX_RING_SIZE != priv->tx_tail)
+	    rtl960x_gmac_tx_next(priv, priv->tx_head) != priv->tx_tail)
 		netif_wake_queue(priv->dev);
 	spin_unlock(&priv->tx_lock);
 
@@ -450,7 +471,7 @@ static netdev_tx_t rtl960x_gmac_start_xmit(struct sk_buff *skb,
 	scoped_guard(spinlock, &priv->tx_lock) {
 		rtl960x_gmac_tx_reclaim(priv);
 
-		next = (priv->tx_head + 1) % TX_RING_SIZE;
+		next = rtl960x_gmac_tx_next(priv, priv->tx_head);
 		if (next == priv->tx_tail) {
 			/*
 			 * Ring full: stop the queue and ask the stack to requeue. The
@@ -475,7 +496,7 @@ static netdev_tx_t rtl960x_gmac_start_xmit(struct sk_buff *skb,
 
 		tx_empty = priv->tx_tail == priv->tx_head;
 
-		last = (priv->tx_head == TX_RING_SIZE - 1);
+		last = (priv->tx_head == priv->soc->tx_ring_size - 1);
 		d = &priv->tx_ring[priv->tx_head];
 		priv->tx_skb[priv->tx_head] = skb;
 		d->addr = dma;
@@ -491,7 +512,7 @@ static netdev_tx_t rtl960x_gmac_start_xmit(struct sk_buff *skb,
 			mod_timer(&priv->tx_timer, jiffies + TX_TIMER_DELAY);
 
 		/* No room for one more frame: stop now, NAPI wakes us on TX reclaim. */
-		if ((next + 1) % TX_RING_SIZE == priv->tx_tail)
+		if (rtl960x_gmac_tx_next(priv, next) == priv->tx_tail)
 			netif_stop_queue(dev);
 
 		/* TX_POLL is a command bit; write it even if it already reads as set. */
@@ -506,7 +527,7 @@ static void rtl960x_gmac_free_tx(struct rtl960x_gmac *priv)
 {
 	int i;
 
-	for (i = 0; i < TX_RING_SIZE; i++) {
+	for (i = 0; i < priv->soc->tx_ring_size; i++) {
 		struct rtl960x_tx_desc *d = &priv->tx_ring[i];
 
 		if (!priv->tx_skb[i])
@@ -544,8 +565,8 @@ static int rtl960x_gmac_open(struct net_device *dev)
 	 */
 	netif_carrier_on(dev);
 
-	netdev_info(dev, "datapath up (RX ring %d, TX ring %d)\n",
-		    RX_RING_SIZE, TX_RING_SIZE);
+	netdev_info(dev, "datapath up (RX ring %u, TX ring %u)\n",
+		    priv->soc->rx_ring_size, priv->soc->tx_ring_size);
 
 	return 0;
 
@@ -656,6 +677,9 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 	priv = netdev_priv(dev);
 	priv->dev = dev;
 	priv->dma_dev = &pdev->dev;
+	priv->soc = of_device_get_match_data(&pdev->dev);
+	if (!priv->soc)
+		return -EINVAL;
 	spin_lock_init(&priv->tx_lock);
 	timer_setup(&priv->tx_timer, rtl960x_gmac_tx_timer, 0);
 
@@ -678,14 +702,23 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 		return dev_err_probe(&pdev->dev, ret,
 				     "failed to set DMA mask\n");
 	priv->rx_ring = dmam_alloc_coherent(&pdev->dev,
-					    RX_RING_SIZE * sizeof(*priv->rx_ring),
+					    priv->soc->rx_ring_size * sizeof(*priv->rx_ring),
 					    &priv->rx_ring_dma, GFP_KERNEL);
 	if (!priv->rx_ring)
 		return -ENOMEM;
 	priv->tx_ring = dmam_alloc_coherent(&pdev->dev,
-					    TX_RING_SIZE * sizeof(*priv->tx_ring),
+					    priv->soc->tx_ring_size * sizeof(*priv->tx_ring),
 					    &priv->tx_ring_dma, GFP_KERNEL);
 	if (!priv->tx_ring)
+		return -ENOMEM;
+
+	priv->rx_skb = devm_kcalloc(&pdev->dev, priv->soc->rx_ring_size,
+				    sizeof(*priv->rx_skb), GFP_KERNEL);
+	priv->rx_buf_dma = devm_kcalloc(&pdev->dev, priv->soc->rx_ring_size,
+					sizeof(*priv->rx_buf_dma), GFP_KERNEL);
+	priv->tx_skb = devm_kcalloc(&pdev->dev, priv->soc->tx_ring_size,
+				    sizeof(*priv->tx_skb), GFP_KERNEL);
+	if (!priv->rx_skb || !priv->rx_buf_dma || !priv->tx_skb)
 		return -ENOMEM;
 
 	priv->gmac_rst = devm_reset_control_get_optional_exclusive(&pdev->dev,
@@ -724,8 +757,14 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static const struct rtl960x_gmac_soc_data rtl9607c_gmac_data = {
+	.rx_ring_size = 1024,
+	.tx_ring_size = 2048,
+	.io_cmd = RTL9607C_IO_CMD_CONFIG,
+};
+
 static const struct of_device_id rtl960x_gmac_of_match[] = {
-	{ .compatible = "realtek,rtl9607c-gmac" },
+	{ .compatible = "realtek,rtl9607c-gmac", .data = &rtl9607c_gmac_data },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, rtl960x_gmac_of_match);
