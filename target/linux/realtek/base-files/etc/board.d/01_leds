@@ -32,6 +32,10 @@ eltex,rg-5520)
 	ucidef_set_led_netdev "speed_lan3" "lan3" "amber:speed-lan-3" "lan3" "link_1000"
 	ucidef_set_led_netdev "speed_lan4" "lan4" "amber:speed-lan-4" "lan4" "link_1000"
 	;;
+vsol,v2802rh)
+	ucidef_set_led_netdev "lan1" "lan1" "green:lan-1" "lan1"
+	ucidef_set_led_netdev "lan2" "lan2" "gpio-0:07:green:lan-2" "lan2"
+	;;
 esac
 
 board_config_flush
