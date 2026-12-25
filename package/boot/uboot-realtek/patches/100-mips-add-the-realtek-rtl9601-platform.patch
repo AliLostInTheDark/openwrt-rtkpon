@@ -1,0 +1,282 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] mips: add the Realtek RTL9601 platform
+
+The RTL9601D has a Lexra-derived RLX5281 core: MIPS II code only,
+R3000-style exceptions without EBase, and caches without a Config1
+description. Let the platform provide the timebase, too: the CP0 counter
+changes its rate with the CPU clock in SPL.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/arch/mips/Kconfig
++++ b/arch/mips/Kconfig
+@@ -95,6 +95,25 @@ config ARCH_JZ47XX
+ 	select OF_CONTROL
+ 	select DM
+ 
++config ARCH_RTL9601
++	bool "Support Realtek RTL9601 GPON SoCs"
++	select CPU_RLX
++	select DM
++	select DM_SERIAL
++	select MIPS_MACH_EARLY_INIT if SPL
++	select OF_CONTROL
++	select SPL_LOADER_SUPPORT if SPL
++	select SUPPORTS_CPU_MIPS32_R1
++	select SUPPORT_BIG_ENDIAN
++	select SUPPORT_SPL
++	select SYS_CACHE_SHIFT_5
++	select TIMER
++	imply CMD_DM
++	help
++	  This supports the Realtek RTL9601D SoC for GPON ONUs. It has
++	  an RLX5281 core, a switch with Gigabit Ethernet PHYs and a
++	  GPON MAC.
++
+ config ARCH_OCTEON
+ 	bool "Support Marvell Octeon CN7xxx platforms"
+ 	select ARCH_EARLY_INIT_R
+@@ -201,6 +220,7 @@ source "arch/mips/mach-mscc/Kconfig"
+ source "arch/mips/mach-bmips/Kconfig"
+ source "arch/mips/mach-jz47xx/Kconfig"
+ source "arch/mips/mach-pic32/Kconfig"
++source "arch/mips/mach-rtl9601/Kconfig"
+ source "arch/mips/mach-mtmips/Kconfig"
+ source "arch/mips/mach-octeon/Kconfig"
+ 
+@@ -469,6 +489,16 @@ config SUPPORTS_CPU_MIPS64_OCTEON
+ config HAS_FIXED_TIMER_FREQUENCY
+ 	bool
+ 
++config CPU_RLX
++	bool
++	select MIPS_SKIP_CP0_COUNT_CLEAR
++	help
++	  Realtek RLX (Lexra-derived) cores, such as the RLX5281 in the
++	  RTL9601D. They run MIPS II code only: mul, clz, clo and the
++	  conditional traps with two registers are reserved
++	  instructions. Exceptions are R3000-style (no EBase, vector at
++	  0x80000080) and the caches have no Config1 description.
++
+ config CPU_CAVIUM_OCTEON
+ 	bool
+ 
+--- a/arch/mips/Makefile
++++ b/arch/mips/Makefile
+@@ -17,6 +17,7 @@ libs-y += arch/mips/lib/
+ machine-$(CONFIG_ARCH_ATH79) += ath79
+ machine-$(CONFIG_ARCH_BMIPS) += bmips
+ machine-$(CONFIG_ARCH_JZ47XX) += jz47xx
++machine-$(CONFIG_ARCH_RTL9601) += rtl9601
+ machine-$(CONFIG_MACH_PIC32) += pic32
+ machine-$(CONFIG_ARCH_MTMIPS) += mtmips
+ machine-$(CONFIG_ARCH_MSCC) += mscc
+@@ -28,7 +29,18 @@ libs-y += $(machdirs)
+ PLATFORM_CPPFLAGS += $(patsubst %,-I$(srctree)/%include,$(machdirs))
+ 
+ # Optimize for MIPS architectures
++ifdef CONFIG_CPU_RLX
++# Build C code for MIPS II without branch-likely or conditional traps
++# (-fno-if-conversion keeps branch+trap checks from folding into tlt/teq).
++# Assembly files need MIPS32 for cache operations and CP0 register selects.
++# The compressed image is 4.5 KiB smaller without the second scheduling pass.
++KBUILD_CFLAGS := $(KBUILD_CFLAGS) -march=mips2 -mno-branch-likely \
++		 -mno-check-zero-division -fno-if-conversion \
++		 -fno-schedule-insns2
++KBUILD_AFLAGS += -march=mips32
++else
+ arch-$(CONFIG_CPU_MIPS32_R1) += -march=mips32 -Wa,-mips32
++endif
+ arch-$(CONFIG_CPU_MIPS32_R2) += -march=mips32r2 -Wa,-mips32r2
+ arch-$(CONFIG_CPU_MIPS32_R6) += -march=mips32r6 -Wa,-mips32r6
+ arch-$(CONFIG_CPU_MIPS64_R1) += -march=mips64 -Wa,-mips64
+--- a/arch/mips/cpu/start.S
++++ b/arch/mips/cpu/start.S
+@@ -135,7 +135,10 @@ reset:
+ 	 mfc0	t0, CP0_GLOBALNUMBER
+ #endif
+ 
+-#ifdef CONFIG_ARCH_BMIPS
++#if defined(CONFIG_CPU_RLX)
++	/* No EBase: a select field is ignored and $15 reads as PRId. */
++1:	move	t0, zero
++#elif defined(CONFIG_ARCH_BMIPS)
+ 1:	mfc0	t0, CP0_DIAGNOSTIC, 3
+ 	and	t0, t0, (1 << 31)
+ #else
+@@ -156,6 +159,13 @@ reset:
+ 	or	t0, ST0_BEV | ST0_ERL | STATUS_SET
+ 	mtc0	t0, CP0_STATUS
+ 
++#ifdef CONFIG_CPU_RLX
++	/* No watch registers, and Count/Compare are not used */
++	mtc0	zero, CP0_CAUSE
++	b	1f
++	 nop
++#endif
++
+ 	/*
+ 	 * Check whether CP0 Config1 is implemented. If not continue
+ 	 * with legacy Watch register initialization.
+@@ -197,6 +207,8 @@ wr_done:
+ 	/* Clear timer interrupt (CP0_COUNT cleared on branch to 'reset') */
+ 	mtc0	zero, CP0_COMPARE
+ 
++1:
++
+ #ifdef CONFIG_MIPS_CACHE_DISABLE
+ 	/* Disable caches */
+ 	PTR_LA	t9, mips_cache_disable
+--- a/arch/mips/cpu/time.c
++++ b/arch/mips/cpu/time.c
+@@ -7,7 +7,7 @@
+ #include <time.h>
+ #include <asm/mipsregs.h>
+ 
+-unsigned long notrace timer_read_counter(void)
++unsigned long __weak notrace timer_read_counter(void)
+ {
+ 	return read_c0_count();
+ }
+--- a/arch/mips/dts/Makefile
++++ b/arch/mips/dts/Makefile
+@@ -6,6 +6,7 @@ dtb-$(CONFIG_TARGET_AP152) += ap152.dtb
+ dtb-$(CONFIG_TARGET_MALTA) += mti,malta.dtb
+ dtb-$(CONFIG_TARGET_PIC32MZDASK) += pic32mzda_sk.dtb
+ dtb-$(CONFIG_TARGET_XILFPGA) += nexys4ddr.dtb
++dtb-$(CONFIG_TARGET_VSOL_V2802RH) += vsol,v2802rh.dtb
+ dtb-$(CONFIG_BOARD_BROADCOM_BCM968380GERG) += brcm,bcm968380gerg.dtb
+ dtb-$(CONFIG_BOARD_COMTREND_AR5315U) += comtrend,ar-5315u.dtb
+ dtb-$(CONFIG_BOARD_COMTREND_AR5387UN) += comtrend,ar-5387un.dtb
+--- a/arch/mips/include/asm/cacheops.h
++++ b/arch/mips/include/asm/cacheops.h
+@@ -18,7 +18,12 @@ static inline void mips_cache(int op, const volatile void *addr)
+ #ifdef __GCC_HAVE_BUILTIN_MIPS_CACHE
+ 	__builtin_mips_cache(op, addr);
+ #else
+-	__asm__ __volatile__("cache %0, 0(%1)" : : "i"(op), "r"(addr));
++	__asm__ __volatile__(
++		".set	push\n\t"
++		".set	mips3\n\t"
++		"cache	%0, 0(%1)\n\t"
++		".set	pop"
++		: : "i"(op), "r"(addr));
+ #endif
+ }
+ 
+--- a/arch/mips/include/asm/io.h
++++ b/arch/mips/include/asm/io.h
+@@ -230,6 +230,26 @@ static inline void iounmap(const volatile void __iomem *addr)
+ #define war_octeon_io_reorder_wmb()		do { } while (0)
+ #endif
+ 
++#ifdef CONFIG_CPU_RLX
++extern u32 rlx_wb_scratch[];
++
++/*
++ * The RLX posts uncached stores in a write buffer. Storing and loading back
++ * an uncached word returns only once every earlier store has left it.
++ */
++static inline void rlx_wbflush(void)
++{
++	volatile u32 *p = (volatile u32 *)CKSEG1ADDR(rlx_wb_scratch);
++
++	*p = 0;
++	(void)*p;
++}
++#else
++static inline void rlx_wbflush(void)
++{
++}
++#endif
++
+ #define __BUILD_MEMORY_SINGLE(pfx, bwlq, type, irq)			\
+ 									\
+ static inline void pfx##write##bwlq(type val,				\
+@@ -261,6 +281,7 @@ static inline void pfx##write##bwlq(type val,				\
+ 			: "0" (__val), "m" (*__mem));			\
+ 	} else								\
+ 		BUG();							\
++	rlx_wbflush();							\
+ }									\
+ 									\
+ static inline type pfx##read##bwlq(const volatile void __iomem *mem)	\
+--- a/arch/mips/include/asm/system.h
++++ b/arch/mips/include/asm/system.h
+@@ -266,13 +266,19 @@ extern void __die_if_kernel(const char *, struct pt_regs *, const char *where,
+ static inline void execution_hazard_barrier(void)
+ {
+ 	__asm__ __volatile__(
++		".set push\n"
+ 		".set noreorder\n"
++		".set mips32r2\n"
+ 		"ehb\n"
+-		".set reorder");
++		".set pop");
+ }
+ 
+ static inline void instruction_hazard_barrier(void)
+ {
++#ifdef CONFIG_CPU_RLX
++	/* jr.hb is MIPS32r2; the RLX pipeline settles in a few cycles */
++	asm volatile("nop; nop; nop; nop");
++#else
+ 	unsigned long tmp;
+ 
+ 	asm volatile(
+@@ -280,6 +286,7 @@ static inline void instruction_hazard_barrier(void)
+ 	"	jr.hb	%0\n"
+ 	"1:	.insn"
+ 	: "=&r"(tmp));
++#endif
+ }
+ 
+ #ifdef CONFIG_SYS_NONCACHED_MEMORY
+--- a/arch/mips/lib/traps.c
++++ b/arch/mips/lib/traps.c
+@@ -23,7 +23,9 @@
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
++#ifndef CONFIG_CPU_RLX
+ static unsigned long saved_ebase;
++#endif
+ 
+ static void show_regs(const struct pt_regs *regs)
+ {
+@@ -92,6 +94,27 @@ void do_ejtag_debug(const struct pt_regs *regs)
+ 	       field, depc, debug);
+ }
+ 
++#ifdef CONFIG_CPU_RLX
++/*
++ * R3000-style exceptions: no EBase, and with BEV clear the TLB refill (any
++ * stray access below KSEG0) enters at the bottom of RAM, the rest at 0x80.
++ */
++static void trap_init(ulong reloc_addr)
++{
++	void *vec = (void *)CKSEG0ADDR(0);
++
++	memcpy(vec, &except_vec3_generic, 0x80);
++	memcpy(vec + 0x80, &except_vec3_generic, 0x80);
++	flush_cache((ulong)vec, 0x100);
++	clear_c0_status(ST0_BEV);
++}
++
++/* The kernel loads over the vector, switch back to the boot vectors */
++void trap_restore(void)
++{
++	set_c0_status(ST0_BEV);
++}
++#else
+ static void set_handler(unsigned long offset, void *addr, unsigned long size)
+ {
+ 	unsigned long ebase = gd->irq_sp;
+@@ -132,6 +155,7 @@ void trap_restore(void)
+ 	clear_c0_status(ST0_BEV);
+ 	execution_hazard_barrier();
+ }
++#endif
+ 
+ int arch_initr_trap(void)
+ {

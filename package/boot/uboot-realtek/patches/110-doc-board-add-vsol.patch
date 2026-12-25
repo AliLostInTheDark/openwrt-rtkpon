@@ -1,0 +1,17 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] doc: board: add VSOL
+
+Add the VSOL V2802RH to the index of the board documentation.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/doc/board/index.rst
++++ b/doc/board/index.rst
+@@ -73,6 +73,7 @@ Board-specific doc
+    toradex/index
+    tq/index
+    variscite/index
++   vsol/index
+    wexler/index
+    xen/index
+    xiaomi/index

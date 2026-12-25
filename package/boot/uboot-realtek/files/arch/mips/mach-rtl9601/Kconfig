@@ -1,0 +1,55 @@
+menu "Realtek RTL9601 platforms"
+	depends on ARCH_RTL9601
+
+choice
+	prompt "RTL9601 board"
+	help
+	  Select the board to build U-Boot for.
+	  The choice sets the device tree and the default environment.
+
+config TARGET_VSOL_V2802RH
+	bool "VSOL V2802RH (RTL9601D)"
+	help
+	  The VSOL V2802RH is a GPON ONU with a Realtek RTL9601D SoC, 32 MiB
+	  of DDR2 RAM, 4 MiB of SPI NOR flash, a Gigabit Ethernet port and
+	  a 2.5 Gigabit one.
+
+endchoice
+
+config SYS_VENDOR
+	default "vsol" if TARGET_VSOL_V2802RH
+
+config SYS_BOARD
+	default "v2802rh" if TARGET_VSOL_V2802RH
+
+config SYS_SOC
+	default "rtl9601d"
+
+config SYS_CONFIG_NAME
+	default "rtl9601"
+
+config SYS_MALLOC_F_LEN
+	default 0x2000
+
+config SYS_DCACHE_SIZE
+	default 32768
+
+config SYS_DCACHE_LINE_SIZE
+	default 32
+
+config SYS_ICACHE_SIZE
+	default 65536
+
+config SYS_ICACHE_LINE_SIZE
+	default 32
+
+config TEXT_BASE
+	default 0x80200000
+
+config SPL_PAYLOAD
+	default "u-boot-lzma.img"
+
+config BUILD_TARGET
+	default "u-boot-with-spl.bin"
+
+endmenu

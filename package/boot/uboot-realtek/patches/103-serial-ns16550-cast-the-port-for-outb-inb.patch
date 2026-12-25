@@ -1,0 +1,28 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] serial: ns16550: cast the port for outb/inb in the dynamic path
+
+With NS16550_DYNAMIC, the driver passes a pointer to outb() and inb(). On
+MIPS these take an integer port, so the build fails. Cast the pointer.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/drivers/serial/ns16550.c
++++ b/drivers/serial/ns16550.c
+@@ -105,7 +105,7 @@ static void serial_out_dynamic(struct ns16550_plat *plat, u8 *addr,
+ 			       int value)
+ {
+ 	if (plat->flags & NS16550_FLAG_IO) {
+-		outb(value, addr);
++		outb(value, (ulong)addr);
+ 	} else if (plat->reg_width == 4) {
+ 		if (plat->flags & NS16550_FLAG_ENDIAN) {
+ 			if (plat->flags & NS16550_FLAG_BE)
+@@ -125,7 +125,7 @@ static void serial_out_dynamic(struct ns16550_plat *plat, u8 *addr,
+ static int serial_in_dynamic(struct ns16550_plat *plat, u8 *addr)
+ {
+ 	if (plat->flags & NS16550_FLAG_IO) {
+-		return inb(addr);
++		return inb((ulong)addr);
+ 	} else if (plat->reg_width == 4) {
+ 		if (plat->flags & NS16550_FLAG_ENDIAN) {
+ 			if (plat->flags & NS16550_FLAG_BE)

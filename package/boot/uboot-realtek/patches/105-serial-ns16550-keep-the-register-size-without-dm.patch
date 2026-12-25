@@ -1,0 +1,28 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] serial: ns16550: keep the register size without driver model
+
+NS16550_DYNAMIC only works with driver model, but it also makes the
+registers one byte each in an SPL without it, which then ignores
+SYS_NS16550_REG_SIZE. Leave the layout to driver model alone.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/include/ns16550.h
++++ b/include/ns16550.h
+@@ -27,13 +27,12 @@
+ #include <linux/types.h>
+ #include <serial.h>
+ 
+-#if CONFIG_IS_ENABLED(DM_SERIAL) ||  defined(CONFIG_NS16550_DYNAMIC) || \
+-	defined(CONFIG_DEBUG_UART)
++#if CONFIG_IS_ENABLED(DM_SERIAL) || defined(CONFIG_DEBUG_UART)
+ /*
+  * For driver model we always use one byte per register, and sort out the
+- * differences in the driver. In the case of CONFIG_NS16550_DYNAMIC we do
+- * similar, and CONFIG_DEBUG_UART is responsible for shifts in its own manner.
++ * differences in the driver. CONFIG_DEBUG_UART is responsible for shifts in its
++ * own manner.
+  */
+ #define UART_REG(x)	unsigned char x
+ #else
+ #if !defined(CONFIG_SYS_NS16550_REG_SIZE) || (CONFIG_SYS_NS16550_REG_SIZE == 0)

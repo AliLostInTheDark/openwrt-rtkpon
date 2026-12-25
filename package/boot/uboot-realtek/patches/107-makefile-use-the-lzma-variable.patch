@@ -1,0 +1,19 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] Makefile: use the LZMA variable for u-boot.bin.lzma
+
+LZMA can be set on the command line like the other compressors, but the
+rule calls lzma by name. Use the variable.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/Makefile
++++ b/Makefile
+@@ -1369,7 +1369,7 @@ quiet_cmd_pad_cat = CAT     $@
+ cmd_pad_cat = $(cmd_objcopy) && $(append) || { rm -f $@; false; }
+ 
+ quiet_cmd_lzma = LZMA    $@
+-cmd_lzma = lzma -c -z -k -9 $< > $@
++cmd_lzma = $(LZMA) -c -z -k -9 $< > $@
+ 
+ cfg: u-boot.cfg
+ 

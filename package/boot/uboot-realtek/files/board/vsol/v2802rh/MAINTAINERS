@@ -1,0 +1,15 @@
+VSOL V2802RH
+M:	Ifran Ali <khanu.i.i.k.2000@gmail.com>
+S:	Maintained
+F:	arch/mips/mach-rtl9601/
+F:	arch/mips/dts/rtl9601d.dtsi
+F:	arch/mips/dts/vsol,v2802rh.dts
+F:	board/vsol/v2802rh/
+F:	configs/vsol_v2802rh_defconfig
+F:	doc/board/vsol/
+F:	drivers/gpio/rtl9601d_gpio.c
+F:	drivers/net/rtl9601d_eth.c
+F:	drivers/spi/rtl9601d_spi.c
+F:	drivers/timer/otto_timer.c
+F:	drivers/watchdog/realtek_otto_wdt.c
+F:	include/configs/rtl9601.h

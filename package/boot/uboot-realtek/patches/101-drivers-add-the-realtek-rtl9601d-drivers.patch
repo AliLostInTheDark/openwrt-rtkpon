@@ -1,0 +1,149 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] drivers: hook up the Realtek RTL9601D drivers
+
+Add the GPIO, SPI NOR flash, timer, watchdog and Ethernet drivers of the
+Realtek RTL9601D to the build.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -680,6 +680,14 @@ config MPC83XX_SPISEL_BOOT
+ 
+ 	  This pin is typically used as spi chip select to a spi nor flash.
+ 
++config RTL9601D_GPIO
++	bool "Realtek RTL9601D GPIO driver"
++	depends on DM_GPIO && ARCH_RTL9601
++	default y
++	help
++	  This driver supports the 64 GPIOs of the Realtek RTL9601D.
++	  It connects a pad to the GPIO block when its line is requested.
++
+ config MT7620_GPIO
+ 	bool "MediaTek MT7620 GPIO driver"
+ 	depends on DM_GPIO && SOC_MT7620
+--- a/drivers/gpio/Makefile
++++ b/drivers/gpio/Makefile
+@@ -67,6 +67,7 @@ obj-$(CONFIG_MSM_GPIO)		+= msm_gpio.o
+ obj-$(CONFIG_$(PHASE_)PCF8575_GPIO)	+= pcf8575_gpio.o
+ obj-$(CONFIG_$(PHASE_)QCOM_PMIC_GPIO)	+= qcom_pmic_gpio.o qcom_spmi_gpio.o
+ obj-$(CONFIG_$(PHASE_)SPACEMIT_GPIO)	+= spacemit_gpio.o
++obj-$(CONFIG_RTL9601D_GPIO)	+= rtl9601d_gpio.o
+ obj-$(CONFIG_MT7620_GPIO)	+= mt7620_gpio.o
+ obj-$(CONFIG_MT7621_GPIO)	+= mt7621_gpio.o
+ obj-$(CONFIG_MSCC_SGPIO)	+= mscc_sgpio.o
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -599,6 +599,19 @@ config MACB_ZYNQ
+ 	  The Cadence MACB ethernet interface was used on Zynq platform.
+ 	  Say Y to enable support for the MACB/GEM in Zynq chip.
+ 
++config RTL9601D_ETH
++	bool "Realtek RTL9601D Ethernet MAC and switch"
++	depends on ARCH_RTL9601
++	select PHYLIB
++	select DM_MDIO
++	select REGMAP
++	select SYSCON
++	help
++	  This driver supports the Ethernet MAC of the Realtek RTL9601D SoC
++	  and the switch it is connected to. The switch forwards between all
++	  its ports. Its port 0 has a SerDes to an external 2.5G PHY, port 1
++	  an internal Gigabit PHY.
++
+ config MT7620_ETH
+ 	bool "MediaTek MT7620 Ethernet Interface"
+ 	depends on SOC_MT7620
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -75,6 +75,7 @@ obj-$(CONFIG_MDIO_MUX_SANDBOX) += mdio_mux_sandbox.o
+ obj-$(CONFIG_MDIO_SANDBOX) += mdio_sandbox.o
+ obj-$(CONFIG_MEDIATEK_ETH) += mtk_eth/
+ obj-$(CONFIG_MPC8XX_FEC) += mpc8xx_fec.o
++obj-$(CONFIG_RTL9601D_ETH) += rtl9601d_eth.o
+ obj-$(CONFIG_MT7620_ETH) += mt7620-eth.o
+ obj-$(CONFIG_MT7628_ETH) += mt7628-eth.o
+ obj-$(CONFIG_MV88E6XXX) += mv88e6xxx.o
+--- a/drivers/spi/Kconfig
++++ b/drivers/spi/Kconfig
+@@ -346,6 +346,15 @@ config MT7621_SPI
+ 	  the SPI NOR flash on platforms embedding this Ralink / MediaTek
+ 	  SPI core, like MT7621/7628/7688.
+ 
++config RTL9601D_SPI
++	bool "Realtek RTL9601D SPI NOR flash controller driver"
++	depends on ARCH_RTL9601
++	select SPI_MEM
++	help
++	  This driver supports the SPI NOR flash controller of the Realtek
++	  RTL9601D. It reads through the memory-mapped flash and sends all
++	  other commands through the controller's data register.
++
+ config MTK_SNOR
+ 	bool "Mediatek SPI-NOR controller driver"
+ 	select SPI_MEM
+--- a/drivers/spi/Makefile
++++ b/drivers/spi/Makefile
+@@ -49,6 +49,7 @@ obj-$(CONFIG_MESON_SPIFC_A1) += meson_spifc_a1.o
+ obj-$(CONFIG_MICROCHIP_COREQSPI) += microchip_coreqspi.o
+ obj-$(CONFIG_MPC8XX_SPI) += mpc8xx_spi.o
+ obj-$(CONFIG_MPC8XXX_SPI) += mpc8xxx_spi.o
++obj-$(CONFIG_RTL9601D_SPI) += rtl9601d_spi.o
+ obj-$(CONFIG_MTK_SNFI_SPI) += mtk_snfi_spi.o
+ obj-$(CONFIG_MTK_SNOR) += mtk_snor.o
+ obj-$(CONFIG_MTK_SPIM) += mtk_spim.o
+--- a/drivers/timer/Kconfig
++++ b/drivers/timer/Kconfig
+@@ -303,6 +303,14 @@ config TPL_X86_TSC_TIMER_NATIVE
+ 	  on fairly modern Intel chips. Code-size reductions is about 700
+ 	  bytes.
+ 
++config OTTO_TIMER
++	bool "Realtek Otto timer support"
++	depends on TIMER
++	select CLK
++	help
++	  Select this to enable support for the timer in the Realtek Otto and
++	  RTL9601D SoCs. It uses the second counter as a free-running timebase.
++
+ config MTK_TIMER
+ 	bool "MediaTek timer support"
+ 	depends on TIMER
+--- a/drivers/timer/Makefile
++++ b/drivers/timer/Makefile
+@@ -31,6 +31,7 @@ obj-$(CONFIG_ARM_GLOBAL_TIMER)	+= arm_global_timer.o
+ obj-$(CONFIG_STM32_TIMER)	+= stm32_timer.o
+ obj-$(CONFIG_TEGRA_TIMER)	+= tegra-timer.o
+ obj-$(CONFIG_X86_TSC_TIMER)	+= tsc_timer.o
++obj-$(CONFIG_OTTO_TIMER)	+= otto_timer.o
+ obj-$(CONFIG_MTK_TIMER)		+= mtk_timer.o
+ obj-$(CONFIG_MCHP_PIT64B_TIMER)	+= mchp-pit64b-timer.o
+ obj-$(CONFIG_IMX_GPT_TIMER)	+= imx-gpt-timer.o
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -349,6 +349,14 @@ config WDT_QCOM
+ 	  Select this to enable Qualcomm watchdog timer, which can be found on
+ 	  some Qualcomm chips.
+ 
++config WDT_REALTEK_OTTO
++	bool "Realtek Otto watchdog timer support"
++	depends on WDT
++	select CLK
++	help
++	  Select this to enable support for the watchdog timer in the Realtek
++	  Otto and RTL9601D SoCs, which resets the whole SoC.
++
+ config WDT_RENESAS
+ 	bool "Renesas watchdog timer support"
+ 	depends on WDT && R8A779F0
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -43,6 +43,7 @@ obj-$(CONFIG_WDT_MTK) += mtk_wdt.o
+ obj-$(CONFIG_WDT_NPCM) += npcm_wdt.o
+ obj-$(CONFIG_WDT_OCTEONTX) += octeontx_wdt.o
+ obj-$(CONFIG_WDT_OMAP3) += omap_wdt.o
++obj-$(CONFIG_WDT_REALTEK_OTTO) += realtek_otto_wdt.o
+ obj-$(CONFIG_WDT_RENESAS) += renesas_wdt.o
+ obj-$(CONFIG_WDT_RENESAS_WWDT) += renesas_wwdt.o
+ obj-$(CONFIG_WDT_SBSA) += sbsa_gwdt.o

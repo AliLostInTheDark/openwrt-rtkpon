@@ -1,0 +1,23 @@
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Subject: [PATCH] spl: clear the image flags before trying a boot device
+
+The NOR and other block loaders set SPL_COPY_PAYLOAD_ONLY. When they fail,
+the flag stays set for the next boot device. YMODEM writes the image to
+memory with its header, so with the flag the payload ends up 64 bytes too
+high, and a good image fails the CRC check or does not run.
+
+Clear the flags before each boot device.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+--- a/common/spl/spl.c
++++ b/common/spl/spl.c
+@@ -595,6 +595,8 @@
+ 	bootdev.boot_device = loader->boot_device;
+ 	bootdev.boot_device_name = NULL;
+ 
++	/* Drop flags left over by a failed boot device */
++	spl_image->flags = 0;
+ 	ret = loader->load_image(spl_image, &bootdev);
+ #ifdef CONFIG_SPL_LEGACY_IMAGE_CRC_CHECK
+ 	if (!ret && spl_image->dcrc_length) {
