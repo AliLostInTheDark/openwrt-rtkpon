@@ -32,6 +32,8 @@
 
 /* Forced MAC ability of a port, used to force the CPU ports' link up */
 #define   RTL960X_FORCE_P_ABLTY_NWAY		BIT(7)
+#define   RTL960X_FORCE_P_ABLTY_TXPAUSE		BIT(6)
+#define   RTL960X_FORCE_P_ABLTY_RXPAUSE		BIT(5)
 #define   RTL960X_FORCE_P_ABLTY_LINK		BIT(4)
 #define   RTL960X_FORCE_P_ABLTY_DUPLEX		BIT(2)
 #define   RTL960X_FORCE_P_ABLTY_SPEED_MASK	GENMASK(1, 0)
@@ -39,6 +41,18 @@
 
 #define RTL9607C_CPU_TAG_INSERT_CTRL		(0x230f4)
 #define RTL9607C_CPU_TAG_AWARE_CTRL		(0x230f8)
+
+#define RTL9601D_SDS_MODE			0x214
+#define   RTL9601D_SDS_MODE_MASK		GENMASK(4, 0)
+#define   RTL9601D_SDS_MODE_HSGMII		0x12
+#define   RTL9601D_SDS_MODE_OFF			0x1f
+#define RTL9601D_SDS_RST			0x21500
+#define RTL9601D_SDS_REG2			0x21808
+#define   RTL9601D_SDS_FRC_AN			GENMASK(9, 8)
+#define   RTL9601D_SDS_FRC_AN_FORCE_OFF		1
+#define RTL9601D_SDS_LINE_RATE			0x2d8b8
+#define   RTL9601D_SDS_LINE_RATE_2500M		BIT(19)
+#define   RTL9601D_SDS_LINE_RATE_LIMIT		GENMASK(18, 0)	/* 16 kbit/s */
 
 #define RTL9601D_CPU_TAG_CTRL			0x23030
 #define   RTL9601D_CPU_TAG_AWARE		BIT(9)
@@ -1279,16 +1293,54 @@ static int rtl960x_port_max_mtu(struct dsa_switch *ds, int port)
 	return RTL960X_MAX_PACKET_LENGTH - RTL960X_FRAME_OVERHEAD;
 }
 
+static bool rtl960x_is_sds_port(struct rtl960x_dsa *priv, int port)
+{
+	return priv->soc->sds_pcs_ops && port == priv->soc->sds_port;
+}
+
+static struct phylink_pcs *
+rtl960x_dsa_mac_select_pcs(struct phylink_config *config,
+			   phy_interface_t interface)
+{
+	struct dsa_port *dp = dsa_phylink_to_port(config);
+	struct rtl960x_dsa *priv = dp->ds->priv;
+
+	return rtl960x_is_sds_port(priv, dp->index) ? &priv->pcs : NULL;
+}
+
+/*
+ * The internal GPHYs and the switch MAC sync speed/duplex in hardware, so there
+ * is nothing to program for them; phylink uses the PHY link state to drive the
+ * per-port netdev carrier. The MAC of the SerDes does not know the state of the
+ * external PHY.
+ */
 static void rtl960x_dsa_mac_config(struct phylink_config *config,
 				   unsigned int mode,
 				   const struct phylink_link_state *state)
 {
+	struct dsa_port *dp = dsa_phylink_to_port(config);
+	struct rtl960x_dsa *priv = dp->ds->priv;
+	const struct rtl960x_soc_data *soc = priv->soc;
+
+	if (!rtl960x_is_sds_port(priv, dp->index))
+		return;
+
+	regmap_write(priv->map, soc->regs.force_p_ablty + dp->index * 4, 0);
+	regmap_write(priv->map, soc->regs.ablty_force_mode + dp->index * 4,
+		     soc->ablty_force_all);
 }
 
 static void rtl960x_dsa_mac_link_down(struct phylink_config *config,
 				      unsigned int mode,
 				      phy_interface_t interface)
 {
+	struct dsa_port *dp = dsa_phylink_to_port(config);
+	struct rtl960x_dsa *priv = dp->ds->priv;
+
+	if (!rtl960x_is_sds_port(priv, dp->index))
+		return;
+
+	regmap_write(priv->map, priv->soc->regs.force_p_ablty + dp->index * 4, 0);
 }
 
 static void rtl960x_dsa_mac_link_up(struct phylink_config *config,
@@ -1298,14 +1350,28 @@ static void rtl960x_dsa_mac_link_up(struct phylink_config *config,
 				    int speed, int duplex,
 				    bool tx_pause, bool rx_pause)
 {
-	/*
-	 * The internal GPHYs and the switch MAC sync speed/duplex in hardware,
-	 * so nothing to program here; phylink uses the PHY link state to drive
-	 * the per-port netdev carrier.
-	 */
+	struct dsa_port *dp = dsa_phylink_to_port(config);
+	struct rtl960x_dsa *priv = dp->ds->priv;
+	u32 val;
+
+	if (!rtl960x_is_sds_port(priv, dp->index))
+		return;
+
+	/* 2500 Mbit/s is 1000 Mbit/s with a faster SerDes clock */
+	val = RTL960X_FORCE_P_ABLTY_LINK | RTL960X_FORCE_P_ABLTY_DUPLEX |
+	      FIELD_PREP(RTL960X_FORCE_P_ABLTY_SPEED_MASK,
+			 RTL960X_FORCE_P_ABLTY_SPEED_1000);
+	if (tx_pause)
+		val |= RTL960X_FORCE_P_ABLTY_TXPAUSE;
+	if (rx_pause)
+		val |= RTL960X_FORCE_P_ABLTY_RXPAUSE;
+
+	regmap_write(priv->map, priv->soc->regs.force_p_ablty + dp->index * 4,
+		     val);
 }
 
 static const struct phylink_mac_ops rtl960x_dsa_phylink_mac_ops = {
+	.mac_select_pcs	= rtl960x_dsa_mac_select_pcs,
 	.mac_config	= rtl960x_dsa_mac_config,
 	.mac_link_down	= rtl960x_dsa_mac_link_down,
 	.mac_link_up	= rtl960x_dsa_mac_link_up,
@@ -1384,6 +1450,7 @@ static int rtl960x_dsa_probe(struct platform_device *pdev)
 	ds->ops = &rtl960x_dsa_ops;
 	ds->phylink_mac_ops = &rtl960x_dsa_phylink_mac_ops;
 	ds->priv = priv;
+	priv->pcs.ops = priv->soc->sds_pcs_ops;
 
 	platform_set_drvdata(pdev, priv);
 
@@ -1498,17 +1565,104 @@ static const struct rtl960x_soc_data rtl9607c_soc_data = {
 	.phylink_get_caps = rtl9607c_phylink_get_caps,
 };
 
+static unsigned int rtl9601d_pcs_inband_caps(struct phylink_pcs *pcs,
+					     phy_interface_t interface)
+{
+	return LINK_INBAND_DISABLE;
+}
+
+static void rtl9601d_pcs_get_state(struct phylink_pcs *pcs,
+				   unsigned int neg_mode,
+				   struct phylink_link_state *state)
+{
+	state->link = false;
+}
+
+/*
+ * HSGMII with a forced link has the same coding and rate as 2500BASE-X without
+ * in-band signalling. The analog settings are undocumented.
+ */
+static int rtl9601d_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
+			       phy_interface_t interface,
+			       const unsigned long *advertising,
+			       bool permit_pause_to_mac,
+			       const struct phylink_media *media)
+{
+	struct rtl960x_dsa *priv = container_of(pcs, struct rtl960x_dsa, pcs);
+	static const struct reg_sequence analog[] = {
+		{ 0x21700, 0x1800 },
+		{ 0x2170c, 0x7b01 },
+		{ 0x21718, 0x0168 },
+		{ 0x215b8, 0x98c5 },
+		{ 0x215b4, 0x1564 },
+		{ 0x215bc, 0x400f },
+		{ 0x215e4, 0xfc00 },
+	};
+	static const struct reg_sequence start[] = {
+		{ RTL9601D_SDS_RST, 0x10 },
+		{ RTL9601D_SDS_RST, 0x30 },
+		{ RTL9601D_SDS_RST, 0x00 },
+		{ RTL9601D_SDS_LINE_RATE, RTL9601D_SDS_LINE_RATE_2500M |
+		  FIELD_PREP_CONST(RTL9601D_SDS_LINE_RATE_LIMIT, 0x28000) },
+	};
+	int ret;
+
+	/* Port 0 has an internal PHY as well, which the SerDes replaces */
+	ret = rtl960x_phy_ocp_write(priv, 0, RTL960X_PHY_OCP_ADDR_PHYREG_BASE +
+				    MII_BMCR * 2, BMCR_SPEED100 |
+				    BMCR_ANENABLE | BMCR_PDOWN);
+	if (ret)
+		return ret;
+
+	ret = regmap_update_bits(priv->map, RTL9601D_SDS_MODE,
+				 RTL9601D_SDS_MODE_MASK, RTL9601D_SDS_MODE_OFF);
+	if (ret)
+		return ret;
+
+	ret = regmap_multi_reg_write(priv->map, analog, ARRAY_SIZE(analog));
+	if (ret)
+		return ret;
+
+	ret = regmap_update_bits(priv->map, RTL9601D_SDS_MODE,
+				 RTL9601D_SDS_MODE_MASK,
+				 RTL9601D_SDS_MODE_HSGMII);
+	if (ret)
+		return ret;
+
+	/* By default, no data passes until the PHY has negotiated in-band */
+	ret = regmap_update_bits(priv->map, RTL9601D_SDS_REG2,
+				 RTL9601D_SDS_FRC_AN,
+				 FIELD_PREP(RTL9601D_SDS_FRC_AN,
+					    RTL9601D_SDS_FRC_AN_FORCE_OFF));
+	if (ret)
+		return ret;
+
+	return regmap_multi_reg_write(priv->map, start, ARRAY_SIZE(start));
+}
+
+static const struct phylink_pcs_ops rtl9601d_pcs_ops = {
+	.pcs_inband_caps	= rtl9601d_pcs_inband_caps,
+	.pcs_get_state		= rtl9601d_pcs_get_state,
+	.pcs_config		= rtl9601d_pcs_config,
+};
+
 static void rtl9601d_phylink_get_caps(struct dsa_switch *ds, int port,
 				      struct phylink_config *config)
 {
 	switch (port) {
+	case 0:
+		__set_bit(PHY_INTERFACE_MODE_2500BASEX,
+			  config->supported_interfaces);
+		config->mac_capabilities = MAC_SYM_PAUSE | MAC_ASYM_PAUSE |
+					   MAC_2500FD;
+		break;
 	case 1:
 		rtl960x_phy_port_get_caps(config);
 		break;
 	case 3:
 		rtl960x_cpu_port_get_caps(config);
 		break;
-	/* The SerDes of port 0 and the PON port 2 are not supported yet */
+	/* The PON port 2 is not supported yet */
 	default:
 		break;
 	}
@@ -1641,6 +1795,8 @@ static const struct rtl960x_soc_data rtl9601d_soc_data = {
 	.cpu_tag_enable = rtl9601d_cpu_tag_enable,
 	.set_max_len = rtl9601d_set_max_len,
 	.phylink_get_caps = rtl9601d_phylink_get_caps,
+	.sds_pcs_ops = &rtl9601d_pcs_ops,
+	.sds_port = 0,
 };
 
 static const struct of_device_id rtl960x_dsa_of_match[] = {
