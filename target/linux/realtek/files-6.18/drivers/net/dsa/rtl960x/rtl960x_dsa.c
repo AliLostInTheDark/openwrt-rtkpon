@@ -68,6 +68,8 @@
 
 /* The PHY OCP addresses of PHY registers 0~16, 24~31 start here */
 #define RTL960X_PHY_OCP_ADDR_PHYREG_BASE	0xa400
+#define RTL960X_PHY_PAGE_SELECT			31
+#define   RTL960X_PHY_PAGE_MASK			GENMASK(11, 0)
 
 /* MSTP port state registers - one per port, a 2-bit state per MSTI */
 #define   RTL960X_MSTI_CTRL_PORT_STATE_OFFSET(_msti)	((_msti) << 1)
@@ -334,6 +336,21 @@ out:
 	return ret;
 }
 
+/*
+ * Register 31 selects a page of 8 registers, which are then at 16 to 23. The
+ * registers of all pages are at fixed OCP addresses, so only keep the page and
+ * use it for the address.
+ */
+static u32 rtl960x_phy_ocp_addr(struct rtl960x_dsa *priv, int phy, int regnum)
+{
+	u16 page = priv->phy_page[phy];
+
+	if (page && regnum >= 16 && regnum < 24)
+		return page * 16 + (regnum - 16) * 2;
+
+	return RTL960X_PHY_OCP_ADDR_PHYREG_BASE + regnum * 2;
+}
+
 static int rtl960x_user_mdio_read(struct mii_bus *bus, int phy, int regnum)
 {
 	struct rtl960x_dsa *priv = bus->priv;
@@ -347,7 +364,10 @@ static int rtl960x_user_mdio_read(struct mii_bus *bus, int phy, int regnum)
 	if (regnum > RTL9607C_PHYREGMAX)
 		return -EINVAL;
 
-	ocp_addr = RTL960X_PHY_OCP_ADDR_PHYREG_BASE + regnum * 2;
+	if (regnum == RTL960X_PHY_PAGE_SELECT)
+		return priv->phy_page[phy];
+
+	ocp_addr = rtl960x_phy_ocp_addr(priv, phy, regnum);
 
 	ret = rtl960x_phy_ocp_read(priv, phy, ocp_addr, &val);
 	if (ret) {
@@ -376,7 +396,12 @@ static int rtl960x_user_mdio_write(struct mii_bus *bus, int phy, int regnum,
 	if (regnum > RTL9607C_PHYREGMAX)
 		return -EINVAL;
 
-	ocp_addr = RTL960X_PHY_OCP_ADDR_PHYREG_BASE + regnum * 2;
+	if (regnum == RTL960X_PHY_PAGE_SELECT) {
+		priv->phy_page[phy] = val & RTL960X_PHY_PAGE_MASK;
+		return 0;
+	}
+
+	ocp_addr = rtl960x_phy_ocp_addr(priv, phy, regnum);
 
 	ret = rtl960x_phy_ocp_write(priv, phy, ocp_addr, val);
 	if (ret) {
