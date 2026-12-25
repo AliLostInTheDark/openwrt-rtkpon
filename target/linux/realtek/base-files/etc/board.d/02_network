@@ -73,6 +73,70 @@ realtek_get_mac_xml()
 	echo "$mac"
 }
 
+# Read a MAC address from the hardware settings of the Realtek RTOS firmware, an
+# XML text with entries of the form <V N="..." V="001122334455"/>. The partition
+# starts with the big-endian 32-bit compressed length and a 32-bit additive sum
+# (mod 2^32) of big-endian 16-bit payload words (an odd trailing byte sits in
+# the high byte). The payload is LZSS with a 4096-byte space-filled window
+# starting at index 4096 - 18 and match lengths of 3 to 18 bytes.
+realtek_get_mac_lzss()
+{
+	local part
+	local name="$2"
+	local mac
+
+	part=$(find_mtd_part "$1")
+	[ -n "$part" ] || return
+
+	mac=$(hexdump -v -e '1/1 "%u\n"' "$part" | awk '
+		function put(c) {
+			win[r] = c
+			r = (r + 1) % 4096
+			printf "%c", c
+		}
+		{ d[NR - 1] = $1 }
+		END {
+			n = 8 + ((d[0] * 256 + d[1]) * 256 + d[2]) * 256 + d[3]
+			if (n > NR)
+				exit
+			csum = ((d[4] * 256 + d[5]) * 256 + d[6]) * 256 + d[7]
+			sum = 0
+			for (i = 8; i + 1 < n; i += 2)
+				sum = (sum + d[i] * 256 + d[i + 1]) % 4294967296
+			if (i < n)
+				sum = (sum + d[i] * 256) % 4294967296
+			if (sum != csum)
+				exit
+			for (i = 0; i < 4096; i++)
+				win[i] = 32
+			r = 4096 - 18
+			for (i = 8; i < n; ) {
+				flags = d[i++]
+				for (b = 0; b < 8 && i < n; b++) {
+					if (flags % 2) {
+						put(d[i++])
+					} else {
+						if (i + 1 >= n)
+							exit
+						pos = d[i] + int(d[i + 1] / 16) * 256
+						len = d[i + 1] % 16 + 3
+						i += 2
+						for (k = 0; k < len; k++)
+							put(win[(pos + k) % 4096])
+					}
+					flags = int(flags / 2)
+				}
+			}
+		}' | sed -n 's/.*<V N="'"$name"'" V="\([0-9A-Fa-f]*\)".*/\1/p' | head -n1)
+	mac=$(macaddr_canonicalize "$mac")
+	case "$mac" in
+	""|00:00:00:00:00:00) return ;;
+	esac
+	[ $((0x${mac%%:*} & 1)) -eq 0 ] || return
+
+	echo "$mac"
+}
+
 # Mount a JFFS2 filesystem inside an MTD partition (optionally at an offset)
 # via block2mtd and read a text MAC address file (used by OEM imi firmware).
 mtd_jffs2_get_mac_txt()
@@ -322,6 +386,16 @@ realtek_setup_macs()
 		[ -z "$lan_mac" ] || [ "$mac_prefix" = "00:e0:4c:00:00" ] && lan_mac=$(macaddr_random)
 		lan_mac_start=$lan_mac
 		eth0_mac=$lan_mac
+		;;
+	vsol,v2802rh)
+		lan_mac=$(realtek_get_mac_lzss config ELAN_MAC_ADDR)
+		[ -n "$lan_mac" ] || \
+			logger -t 02_network "$board: label MAC not found in config"
+		eth0_mac=$lan_mac
+		label_mac=$lan_mac
+		for port in $lan_list; do
+			[ -n "$lan_mac" ] && ucidef_set_network_device_mac $port $lan_mac
+		done
 		;;
 	xikestor,sks8300-8x)
 		lan_mac=$(mtd_get_mac_binary board-info 0x1f1)
