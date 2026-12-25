@@ -16,6 +16,12 @@
  *   7     2nd HSGMII, muxed with PCIE1 or GMAC2
  *   8     reserved / unused
  *   9,10  CPU ports (GMAC0 / GMAC1)
+ *
+ * RTL9601D port map (4 ports, 0..3):
+ *   0     SGMII or HSGMII
+ *   1     internal GPHY port
+ *   2     PON
+ *   3     CPU port (GMAC0)
  */
 
 #define RTL960X_MAX_PORTS	11
@@ -85,12 +91,16 @@ struct rtl960x_l2_layout {
 	struct rtl960x_entry_field valid;
 };
 
-/* VLAN entry, as masks of its only word */
+/*
+ * VLAN entry, as masks of its only word. @cpu_ext is set in entries that have
+ * a CPU port as member.
+ */
 struct rtl960x_vlan_layout {
 	u32 member;
 	u32 untag;
 	u32 fid;
 	u32 ivl;
+	u32 cpu_ext;
 };
 
 /**
@@ -106,10 +116,12 @@ struct rtl960x_vlan_layout {
  * @ablty_force_all: value of ablty_force_mode that forces every ability
  * @mib_rx_offset: offset of the RX counters from the TX counters
  * @isolation: egress port mask of each port
+ * @isolation_cpu_ext: added to a mask that has a CPU port
  * @learn_limit: number of addresses a port may learn, all ones for no limit
  * @learn_over: what to do with a frame of a port that is at its limit
  * @l2: layout of an L2 unicast entry
  * @vlan: layout of a VLAN entry
+ * @setup: optional, SoC specific setup before the PHYs are used
  * @cpu_tag_enable: use CPU tags on a CPU port
  * @set_max_len: set the length of the longest frame a port accepts
  * @phylink_get_caps: see &struct dsa_switch_ops
@@ -127,11 +139,13 @@ struct rtl960x_soc_data {
 	u32 ablty_force_all;
 	u32 mib_rx_offset;
 	struct rtl960x_port_field isolation;
+	u32 isolation_cpu_ext;
 	struct rtl960x_port_field learn_limit;
 	struct rtl960x_port_field learn_over;
 	struct rtl960x_l2_layout l2;
 	struct rtl960x_vlan_layout vlan;
 
+	int (*setup)(struct rtl960x_dsa *priv);
 	int (*cpu_tag_enable)(struct rtl960x_dsa *priv, int port);
 	int (*set_max_len)(struct rtl960x_dsa *priv, int port, u32 len);
 	void (*phylink_get_caps)(struct dsa_switch *ds, int port,

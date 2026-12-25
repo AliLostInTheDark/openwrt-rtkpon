@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * DSA switch driver for the Realtek RTL9607C family switch core.
+ * DSA switch driver for the switch core of the Realtek RTL9607C family and
+ * RTL9601D SoCs.
  *
- * The RTL9607C family of SoCs has an embedded 11 port switch controller.
- * rtl960x_dsa_phylink_get_caps() describes the ports this driver supports.
+ * The RTL9607C family has an embedded 11 port switch controller, the RTL9601D
+ * one with 4 ports. The phylink_get_caps callbacks describe the ports this
+ * driver supports.
  */
 
 #include <linux/bitfield.h>
@@ -37,6 +39,16 @@
 
 #define RTL9607C_CPU_TAG_INSERT_CTRL		(0x230f4)
 #define RTL9607C_CPU_TAG_AWARE_CTRL		(0x230f8)
+
+#define RTL9601D_CPU_TAG_CTRL			0x23030
+#define   RTL9601D_CPU_TAG_AWARE		BIT(9)
+#define   RTL9601D_CPU_TAG_INSERT		BIT(8)
+#define RTL9601D_CPU_TAG_LEN			8
+
+#define RTL9601D_CHIP_INFO			0x10004
+#define   RTL9601D_CHIP_INFO_EN			(0xaU << 28)
+#define   RTL9601D_CHIP_INFO_ID			GENMASK(15, 0)
+#define     RTL9601D_CHIP_ID_6485		0x6485
 
 /* PHY indirect access registers */
 #define RTL960X_GPHY_INDIRECT_WRITE_DATA_REG		0x0
@@ -128,6 +140,10 @@
 
 #define RTL9607C_ACCEPT_MAX_LEN(x)	(0x11028 + (x) * 4)
 #define   RTL960X_ACCEPT_MAX_LEN_MASK	GENMASK(13, 0)
+/* Selects one of two global limits, for link speeds below and at 1000 Mbit/s */
+#define RTL9601D_ACCEPT_MAX_LEN_SEL(x)	(0x11008 + (x) * 4)
+#define   RTL9601D_ACCEPT_MAX_LEN_CFG1	GENMASK(1, 0)
+#define RTL9601D_MAX_LEN_CFG1		0x11018
 #define RTL960X_MAX_PACKET_LENGTH	0x3fff
 /* Ethernet header, two stacked VLAN tags (802.1ad QinQ) and FCS */
 #define RTL960X_FRAME_OVERHEAD		(ETH_HLEN + 2 * VLAN_HLEN + ETH_FCS_LEN)
@@ -209,6 +225,9 @@ static int rtl960x_cpu_port_setup(struct rtl960x_dsa *priv, int port)
 static int rtl960x_port_set_isolation(struct rtl960x_dsa *priv, int port,
 				      u32 mask)
 {
+	if (mask & dsa_cpu_ports(priv->ds))
+		mask |= priv->soc->isolation_cpu_ext;
+
 	return rtl960x_port_field_write(priv, &priv->soc->isolation, port,
 					mask);
 }
@@ -978,6 +997,12 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
 	if (ret)
 		return ret;
 
+	if (priv->soc->setup) {
+		ret = priv->soc->setup(priv);
+		if (ret)
+			return ret;
+	}
+
 	return rtl960x_setup_user_mdio(ds);
 }
 
@@ -1150,35 +1175,40 @@ static void rtl960x_dsa_phylink_get_caps(struct dsa_switch *ds, int port,
 	priv->soc->phylink_get_caps(ds, port, config);
 }
 
+static void rtl960x_phy_port_get_caps(struct phylink_config *config)
+{
+	__set_bit(PHY_INTERFACE_MODE_INTERNAL, config->supported_interfaces);
+	/*
+	 * GMII is the default interface mode for phylib, so we have
+	 * to support it for ports with integrated PHY.
+	 */
+	__set_bit(PHY_INTERFACE_MODE_GMII, config->supported_interfaces);
+
+	config->mac_capabilities = MAC_SYM_PAUSE | MAC_ASYM_PAUSE |
+				   MAC_10 | MAC_100 | MAC_1000FD;
+}
+
+/* Forced to 1000/full without flow control in rtl960x_cpu_port_setup() */
+static void rtl960x_cpu_port_get_caps(struct phylink_config *config)
+{
+	__set_bit(PHY_INTERFACE_MODE_INTERNAL, config->supported_interfaces);
+
+	config->mac_capabilities = MAC_1000FD;
+}
+
 static void rtl9607c_phylink_get_caps(struct dsa_switch *ds, int port,
 				      struct phylink_config *config)
 {
 	switch (port) {
 	/* Ports connected to the integrated GPHYs. There is no MII pinout. */
 	case 0 ... 3:
-		__set_bit(PHY_INTERFACE_MODE_INTERNAL,
-			  config->supported_interfaces);
-		/*
-		 * GMII is the default interface mode for phylib, so we have
-		 * to support it for ports with integrated PHY.
-		 */
-		__set_bit(PHY_INTERFACE_MODE_GMII,
-			  config->supported_interfaces);
-
-		config->mac_capabilities = MAC_SYM_PAUSE | MAC_ASYM_PAUSE |
-					   MAC_10 | MAC_100 | MAC_1000FD;
+		rtl960x_phy_port_get_caps(config);
 		break;
 
-	/*
-	 * CPU ports connected to GMAC0 and GMAC1, forced to 1000/full without
-	 * flow control in rtl960x_cpu_port_setup().
-	 */
+	/* CPU ports connected to GMAC0 and GMAC1 */
 	case 9:
 	case 10:
-		__set_bit(PHY_INTERFACE_MODE_INTERNAL,
-			  config->supported_interfaces);
-
-		config->mac_capabilities = MAC_1000FD;
+		rtl960x_cpu_port_get_caps(config);
 		break;
 
 	/*
@@ -1443,7 +1473,153 @@ static const struct rtl960x_soc_data rtl9607c_soc_data = {
 	.phylink_get_caps = rtl9607c_phylink_get_caps,
 };
 
+static void rtl9601d_phylink_get_caps(struct dsa_switch *ds, int port,
+				      struct phylink_config *config)
+{
+	switch (port) {
+	case 1:
+		rtl960x_phy_port_get_caps(config);
+		break;
+	case 3:
+		rtl960x_cpu_port_get_caps(config);
+		break;
+	/* The SerDes of port 0 and the PON port 2 are not supported yet */
+	default:
+		break;
+	}
+}
+
+/*
+ * Undocumented setting of the internal PHY, taken from the vendor firmware.
+ * Without it, the link comes up but the port does not pass any packets.
+ */
+static int rtl9601d_phy_patch(struct rtl960x_dsa *priv)
+{
+	u16 sts;
+	u32 id;
+	int ret;
+
+	ret = regmap_write(priv->map, RTL9601D_CHIP_INFO,
+			   RTL9601D_CHIP_INFO_EN);
+	if (ret)
+		return ret;
+	ret = regmap_read(priv->map, RTL9601D_CHIP_INFO, &id);
+	if (ret)
+		return ret;
+	ret = regmap_write(priv->map, RTL9601D_CHIP_INFO, 0);
+	if (ret)
+		return ret;
+
+	if (FIELD_GET(RTL9601D_CHIP_INFO_ID, id) != RTL9601D_CHIP_ID_6485)
+		return 0;
+
+	ret = rtl960x_phy_ocp_write(priv, 1, 0xb844, 0xfffb);
+	if (ret)
+		return ret;
+
+	/* The sequence ends with two dummy reads of the status register */
+	ret = rtl960x_phy_ocp_read(priv, 1, 0xb906, &sts);
+	if (ret)
+		return ret;
+
+	return rtl960x_phy_ocp_read(priv, 1, 0xb906, &sts);
+}
+
+/* All ports share the limit. The frames of the CPU port also have a tag. */
+static int rtl9601d_set_max_len(struct rtl960x_dsa *priv, int port, u32 len)
+{
+	if (!dsa_is_cpu_port(priv->ds, port))
+		return 0;
+
+	return regmap_write(priv->map, RTL9601D_MAX_LEN_CFG1,
+			    min_t(u32, len + RTL9601D_CPU_TAG_LEN,
+				  RTL960X_MAX_PACKET_LENGTH));
+}
+
+static int rtl9601d_setup(struct rtl960x_dsa *priv)
+{
+	int port, ret;
+
+	for (port = 0; port < priv->ds->num_ports; port++) {
+		ret = regmap_write(priv->map, RTL9601D_ACCEPT_MAX_LEN_SEL(port),
+				   RTL9601D_ACCEPT_MAX_LEN_CFG1);
+		if (ret)
+			return ret;
+	}
+
+	/* DSA only reports the MTU of the CPU port when it changes */
+	ret = rtl9601d_set_max_len(priv, priv->soc->cpu_port,
+				   ETH_DATA_LEN + RTL960X_FRAME_OVERHEAD);
+	if (ret)
+		return ret;
+
+	return rtl9601d_phy_patch(priv);
+}
+
+static int rtl9601d_cpu_tag_enable(struct rtl960x_dsa *priv, int port)
+{
+	return regmap_set_bits(priv->map, RTL9601D_CPU_TAG_CTRL,
+			       RTL9601D_CPU_TAG_AWARE | RTL9601D_CPU_TAG_INSERT);
+}
+
+/*
+ * The port masks of the isolation and VLAN entries are followed by the mask of
+ * the extension ports, which are behind the CPU port. The first one is the CPU
+ * itself. The switch drops the frames for the CPU when it is not a member of
+ * their VLAN.
+ */
+static const struct rtl960x_soc_data rtl9601d_soc_data = {
+	.num_ports = 4,
+	.num_phys = 2,
+	.num_msti = 2,
+	.cpu_port = 3,
+	.tag_protocol = DSA_TAG_PROTO_RTL8_4AP_9601D,
+	.l2_table = RTL9601D_TBL_L2_UC,
+	.vlan_table = RTL9601D_TBL_VLAN,
+	.regs = {
+		.force_p_ablty = 0x180,
+		.ablty_force_mode = 0x1b4,
+		.wrap_gphy_misc = 0x110,
+		.l2_flush_ctrl = 0x17024,
+		.l2_flush_en = 0x17028,
+		.msti_ctrl = 0x1702c,
+		.bcast_flood = 0x1c020,
+		.mcast_flood = 0x1c024,
+		.ucast_flood = 0x1c028,
+		.stat_port_reset = 0x34010,
+		.stat_reset = 0x34014,
+		.stat_reset_config = 0x34018,
+	},
+	.ablty_force_all = 0xfff,
+	.mib_rx_offset = 0x200,
+	.isolation = { 0x27000, 11 },
+	.isolation_cpu_ext = BIT(4),
+	.learn_limit = { 0x17008, 11 },
+	.learn_over = { 0x1c00c, 2 },
+	.l2 = {
+		.vid = { 48, 12 },
+		.fid = { 60, 1 },
+		.is_static = { 62, 1 },
+		.ivl = { 63, 1 },
+		.port = { 65, 2 },
+		.age = { 67, 3 },
+		.valid = { 77, 1 },
+	},
+	.vlan = {
+		.member = GENMASK(3, 0),
+		.untag = GENMASK(7, 4),
+		.fid = BIT(8),
+		.ivl = BIT(10),
+		.cpu_ext = BIT(11),
+	},
+	.setup = rtl9601d_setup,
+	.cpu_tag_enable = rtl9601d_cpu_tag_enable,
+	.set_max_len = rtl9601d_set_max_len,
+	.phylink_get_caps = rtl9601d_phylink_get_caps,
+};
+
 static const struct of_device_id rtl960x_dsa_of_match[] = {
+	{ .compatible = "realtek,rtl9601d-switch", .data = &rtl9601d_soc_data },
 	{ .compatible = "realtek,rtl9607c-switch", .data = &rtl9607c_soc_data },
 	{ /* sentinel */ }
 };
@@ -1460,6 +1636,6 @@ static struct platform_driver rtl960x_dsa_driver = {
 };
 module_platform_driver(rtl960x_dsa_driver);
 
-MODULE_DESCRIPTION("Realtek RTL9607C family DSA switch driver");
+MODULE_DESCRIPTION("Realtek RTL9607C family and RTL9601D DSA switch driver");
 MODULE_AUTHOR("Taiga Ogawa");
 MODULE_LICENSE("GPL");

@@ -100,6 +100,8 @@ static int rtl960x_vlan_4k_write(struct rtl960x_dsa *priv,
 		  field_prep(l->untag, vlan4k->untag) |
 		  field_prep(l->fid, vlan4k->fid) |
 		  field_prep(l->ivl, vlan4k->ivl);
+	if (vlan4k->member & dsa_cpu_ports(priv->ds))
+		data[0] |= l->cpu_ext;
 
 	return otto_table_write(priv->soc->vlan_table, vlan4k->vid, &data);
 }
