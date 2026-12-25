@@ -1,18 +1,20 @@
 --- a/include/net/dsa.h
 +++ b/include/net/dsa.h
-@@ -61,6 +61,7 @@ struct tc_action;
+@@ -61,6 +61,8 @@ struct tc_action;
  #define DSA_TAG_PROTO_YT922X_VALUE		33
  #define DSA_TAG_PROTO_YT922X_4B_VALUE		34
  #define DSA_TAG_PROTO_RTL_OTTO_VALUE		35
 +#define DSA_TAG_PROTO_RTL8_4AP_VALUE		36
++#define DSA_TAG_PROTO_RTL8_4AP_9601D_VALUE	37
  
  enum dsa_tag_protocol {
  	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
-@@ -99,6 +100,7 @@ enum dsa_tag_protocol {
+@@ -99,6 +101,8 @@ enum dsa_tag_protocol {
  	DSA_TAG_PROTO_YT922X		= DSA_TAG_PROTO_YT922X_VALUE,
  	DSA_TAG_PROTO_YT922X_4B		= DSA_TAG_PROTO_YT922X_4B_VALUE,
  	DSA_TAG_PROTO_RTL_OTTO		= DSA_TAG_PROTO_RTL_OTTO_VALUE,
 +	DSA_TAG_PROTO_RTL8_4AP		= DSA_TAG_PROTO_RTL8_4AP_VALUE,
++	DSA_TAG_PROTO_RTL8_4AP_9601D	= DSA_TAG_PROTO_RTL8_4AP_9601D_VALUE,
  };
  
  struct dsa_switch;

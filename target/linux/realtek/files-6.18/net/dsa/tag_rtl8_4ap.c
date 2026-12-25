@@ -2,8 +2,9 @@
 /*
  * Handler for Realtek 8 byte switch tags
  *
- * NOTE: Currently only supports protocol "4" found in the RTL9607C family of
- * SoCs, or Realtek codenamed ApolloPro hence named tag_rtl8_4ap.
+ * NOTE: Supports protocol "4" found in the RTL9607C family (ApolloPro), hence
+ * named tag_rtl8_4ap, and the RTL9601D variant (rtl8_4ap_9601d), which sends
+ * REASON 0 instead of the codes for flooded and forwarded packets.
  *
  * Fundamentally identical to tag_rtl8_4 by being 8 byte, 4 protocol cpu tag
  * but the insides are a little different.
@@ -67,12 +68,14 @@
  */
 
 #define RTL8_4AP_NAME			"rtl8_4ap"
+#define RTL8_4AP_9601D_NAME		"rtl8_4ap_9601d"
 
 #define RTL8_4_TAG_LEN			8
 
 #define RTL8_4_PROTOCOL			GENMASK(15, 8)
 #define   RTL8_4_PROTOCOL_RTL9607C	0x04
 #define RTL8_4_REASON			GENMASK(7, 0)
+#define   RTL8_4AP_REASON_NONE		0
 #define   RTL8_4AP_REASON_FLOOD		202
 #define   RTL8_4AP_REASON_LUT		204
 
@@ -132,7 +135,7 @@ static struct sk_buff *rtl8_4ap_tag_xmit(struct sk_buff *skb,
 }
 
 static int rtl8_4ap_read_tag(struct sk_buff *skb, struct net_device *dev,
-			     void *tag)
+			     void *tag, bool accept_reason_zero)
 {
 	__be16 tag16[RTL8_4_TAG_LEN / 2];
 	u16 etype;
@@ -175,7 +178,8 @@ static int rtl8_4ap_read_tag(struct sk_buff *skb, struct net_device *dev,
 	/* Parse destination port mask */
 	dst_pmask = FIELD_GET(RTL8_4AP_DST_PMASK, ntohs(tag16[3]));
 
-	is_lut = reason == RTL8_4AP_REASON_LUT;
+	is_lut = reason == RTL8_4AP_REASON_LUT ||
+		 (accept_reason_zero && reason == RTL8_4AP_REASON_NONE);
 	if (!is_lut && reason != RTL8_4AP_REASON_FLOOD) {
 		dev_warn_ratelimited(&dev->dev, "Unknown reason code: %d\n", reason);
 	} else if (!is_lut || (dst_pmask & RTL8_4AP_DST_CPU_MASK)) {
@@ -185,13 +189,15 @@ static int rtl8_4ap_read_tag(struct sk_buff *skb, struct net_device *dev,
 	return 0;
 }
 
-static struct sk_buff *rtl8_4ap_tag_rcv(struct sk_buff *skb,
-					struct net_device *dev)
+static struct sk_buff *rtl8_4ap_rcv_common(struct sk_buff *skb,
+					   struct net_device *dev,
+					   bool accept_reason_zero)
 {
 	if (unlikely(!pskb_may_pull(skb, RTL8_4_TAG_LEN)))
 		return NULL;
 
-	if (unlikely(rtl8_4ap_read_tag(skb, dev, dsa_etype_header_pos_rx(skb))))
+	if (unlikely(rtl8_4ap_read_tag(skb, dev, dsa_etype_header_pos_rx(skb),
+				       accept_reason_zero)))
 		return NULL;
 
 	/* Remove tag and recalculate checksum */
@@ -200,6 +206,18 @@ static struct sk_buff *rtl8_4ap_tag_rcv(struct sk_buff *skb,
 	dsa_strip_etype_header(skb, RTL8_4_TAG_LEN);
 
 	return skb;
+}
+
+static struct sk_buff *rtl8_4ap_tag_rcv(struct sk_buff *skb,
+					struct net_device *dev)
+{
+	return rtl8_4ap_rcv_common(skb, dev, false);
+}
+
+static struct sk_buff *rtl8_4ap_9601d_tag_rcv(struct sk_buff *skb,
+					      struct net_device *dev)
+{
+	return rtl8_4ap_rcv_common(skb, dev, true);
 }
 
 /* Ethertype RTL9607C version */
@@ -211,15 +229,26 @@ static const struct dsa_device_ops rtl8_4ap_netdev_ops = {
 	.needed_headroom = RTL8_4_TAG_LEN,
 };
 
+static const struct dsa_device_ops rtl8_4ap_9601d_netdev_ops = {
+	.name = RTL8_4AP_9601D_NAME,
+	.proto = DSA_TAG_PROTO_RTL8_4AP_9601D,
+	.xmit = rtl8_4ap_tag_xmit,
+	.rcv = rtl8_4ap_9601d_tag_rcv,
+	.needed_headroom = RTL8_4_TAG_LEN,
+};
+
 DSA_TAG_DRIVER(rtl8_4ap_netdev_ops);
+DSA_TAG_DRIVER(rtl8_4ap_9601d_netdev_ops);
 
 MODULE_ALIAS_DSA_TAG_DRIVER(DSA_TAG_PROTO_RTL8_4AP, RTL8_4AP_NAME);
+MODULE_ALIAS_DSA_TAG_DRIVER(DSA_TAG_PROTO_RTL8_4AP_9601D, RTL8_4AP_9601D_NAME);
 
 static struct dsa_tag_driver *dsa_tag_drivers[] = {
 	&DSA_TAG_DRIVER_NAME(rtl8_4ap_netdev_ops),
+	&DSA_TAG_DRIVER_NAME(rtl8_4ap_9601d_netdev_ops),
 };
 
 module_dsa_tag_drivers(dsa_tag_drivers);
 
-MODULE_DESCRIPTION("DSA tag driver for Realtek 8 byte protocol 4 RTL9607C tag");
+MODULE_DESCRIPTION("DSA tag driver for Realtek 8 byte protocol 4 RTL9607C/RTL9601D tags");
 MODULE_LICENSE("GPL");
