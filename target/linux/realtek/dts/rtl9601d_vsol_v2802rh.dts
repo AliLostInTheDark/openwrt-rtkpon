@@ -15,11 +15,27 @@
 		led-failsafe = &led_power;
 		led-running = &led_power;
 		led-upgrade = &led_power;
+		mdio-gpio0 = &mdio;
 	};
 
 	memory@0 {
 		device_type = "memory";
 		reg = <0x0 0x2000000>;
+	};
+
+	mdio: mdio {
+		compatible = "virtual,mdio-gpio";
+		gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>, <&gpio0 10 GPIO_ACTIVE_HIGH>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		phy7: ethernet-phy@7 {
+			compatible = "ethernet-phy-ieee802.3-c45";
+			reg = <7>;
+			reset-gpios = <&gpio0 27 GPIO_ACTIVE_LOW>;
+			reset-assert-us = <30000>;
+			reset-deassert-us = <100000>;
+		};
 	};
 
 	keys {
@@ -103,6 +119,24 @@
 				reg = <0x3e0000 0x20000>;
 				read-only;
 			};
+		};
+	};
+};
+
+&switch0 {
+	ethernet-ports {
+		port@0 {
+			reg = <0>;
+			label = "lan2";
+			phy-handle = <&phy7>;
+			phy-mode = "2500base-x";
+		};
+
+		port@1 {
+			reg = <1>;
+			label = "lan1";
+			phy-handle = <&gphy1>;
+			phy-mode = "internal";
 		};
 	};
 };
