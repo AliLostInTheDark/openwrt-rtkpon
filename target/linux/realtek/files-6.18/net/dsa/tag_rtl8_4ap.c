@@ -118,6 +118,10 @@ static void rtl8_4ap_write_tag(struct sk_buff *skb, struct net_device *dev,
 static struct sk_buff *rtl8_4ap_tag_xmit(struct sk_buff *skb,
 					 struct net_device *dev)
 {
+	/* The switch does not pad the frame again after it removes the tag */
+	if (unlikely(__skb_put_padto(skb, ETH_ZLEN, false)))
+		return NULL;
+
 	skb_push(skb, RTL8_4_TAG_LEN);
 
 	dsa_alloc_etype_header(skb, RTL8_4_TAG_LEN);
