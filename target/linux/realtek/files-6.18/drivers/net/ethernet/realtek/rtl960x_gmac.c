@@ -18,9 +18,8 @@
 
 #include "rtl960x_gmac.h"
 
-#define RTL9607C_IO_CMD_CONFIG							\
+#define RTL960X_IO_CMD_CONFIG							\
 	(IO_CMD_MAX_DMA_128B |						\
-	 IO_CMD_EN_EARLY_TX |						\
 	 FIELD_PREP_CONST(IO_CMD_RX_INT_TRIG_L, IO_CMD_RX_INT_4PKTS) |	\
 	 FIELD_PREP_CONST(IO_CMD_RX_FIFO_THRESH, IO_CMD_RX_FIFO_64B) |	\
 	 FIELD_PREP_CONST(IO_CMD_RX_PKT_TMR_L, IO_CMD_RX_PKT_TMR_4TU) |	\
@@ -245,7 +244,7 @@ static void rtl960x_gmac_init_hw(struct rtl960x_gmac *priv)
 	/* CPUTAGCR_EN_RX bit of GMAC_CPUTAGCR register and TX_OPTS2_CPUTAG of
 	 * TX field descriptor make the CPU NIC itself handle the cpu tag frames,
 	 * from removing on switch->CPU and adding on CPU->switch respectively.
-	 * That is not needed as NET_DSA_TAG_RTL8_4AP now handles it.
+	 * That is not needed as the DSA tag driver handles it.
 	 */
 	regmap_write(priv->map32, GMAC_CPUTAGCR, 0);
 	regmap_write(priv->map32, GMAC_CPUTAG1CR, 0);
@@ -764,10 +763,17 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 static const struct rtl960x_gmac_soc_data rtl9607c_gmac_data = {
 	.rx_ring_size = 1024,
 	.tx_ring_size = 2048,
-	.io_cmd = RTL9607C_IO_CMD_CONFIG,
+	.io_cmd = RTL960X_IO_CMD_CONFIG | IO_CMD_EN_EARLY_TX,
+};
+
+static const struct rtl960x_gmac_soc_data rtl9601d_gmac_data = {
+	.rx_ring_size = 128,
+	.tx_ring_size = 256,
+	.io_cmd = RTL960X_IO_CMD_CONFIG,
 };
 
 static const struct of_device_id rtl960x_gmac_of_match[] = {
+	{ .compatible = "realtek,rtl9601d-gmac", .data = &rtl9601d_gmac_data },
 	{ .compatible = "realtek,rtl9607c-gmac", .data = &rtl9607c_gmac_data },
 	{ /* sentinel */ }
 };
