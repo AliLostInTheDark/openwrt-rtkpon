@@ -9,7 +9,7 @@ include $(INCLUDE_DIR)/target.mk
 
 PKG_NAME:=musl
 PKG_VERSION:=1.2.6
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://musl.libc.org/releases/
@@ -32,6 +32,8 @@ TARGET_CFLAGS+= $(if $(CONFIG_MUSL_DISABLE_CRYPT_SIZE_HACK),,-DCRYPT_SIZE_HACK)
 # directory in their debug information. crti.o and crtn.o are linked into
 # every shared library, which takes that path into its build ID.
 TARGET_CFLAGS+= $(call iremap,$(HOST_BUILD_DIR),$(notdir $(HOST_BUILD_DIR)))
+# The realtek-luna kernel does not emulate rdhwr
+TARGET_CFLAGS+= $(if $(CONFIG_TARGET_realtek_luna),-DRLX_LXC0_THREAD_POINTER)
 
 MUSL_CONFIGURE:= \
 	$(TARGET_CONFIGURE_OPTS) \
