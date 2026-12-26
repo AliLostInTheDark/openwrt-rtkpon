@@ -20,7 +20,7 @@ Signed-off-by: Taiga Ogawa <zectaiga@gmail.com>
 
 --- a/drivers/net/ethernet/realtek/Kconfig
 +++ b/drivers/net/ethernet/realtek/Kconfig
-@@ -146,4 +146,13 @@ config NET_RTL838X
+@@ -146,4 +146,14 @@ config NET_RTL838X
  	help
  	  Say Y here if you want to use the Realtek rtl838x Gbps Ethernet MAC.
  
@@ -28,6 +28,7 @@ Signed-off-by: Taiga Ogawa <zectaiga@gmail.com>
 +	tristate "Realtek RTL960X Ethernet MAC support"
 +	depends on RTL960X || RTL9601
 +	depends on OF
++	select PAGE_POOL
 +	select REGMAP_MMIO
 +	help
 +	  This driver supports the gigabit ethernet MACs in the
