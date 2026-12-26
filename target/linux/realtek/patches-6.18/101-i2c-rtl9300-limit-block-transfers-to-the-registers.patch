@@ -1,0 +1,110 @@
+From 8c9a1f5fe8a9201186a51f6da6a3c95b9f656f40 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 26 Dec 2026 09:21:26 +0530
+Subject: [PATCH 1/2] i2c: rtl9300: limit block transfers to the registers of
+ the SoC
+
+Block transfers always read and write four data registers. The
+controllers of the RTL9607C have only one, followed by the registers of
+the other controller and the address register. A block write therefore
+clears the address that has just been set, and the data goes to address
+0 of the device.
+
+Access only the registers that hold data. Also tell the users of the
+adapter that these controllers transfer at most four bytes at once. The
+length was checked before, but the adapter still announced 16 bytes, so
+regmap used transfers that the driver then refused.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/i2c/busses/i2c-rtl9300.c | 24 ++++++++++++++++++------
+ 1 file changed, 18 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/i2c/busses/i2c-rtl9300.c b/drivers/i2c/busses/i2c-rtl9300.c
+index 85afc3e..890a98b 100644
+--- a/drivers/i2c/busses/i2c-rtl9300.c
++++ b/drivers/i2c/busses/i2c-rtl9300.c
+@@ -69,6 +69,7 @@ struct rtl9300_i2c_drv_data {
+ 	int (*config_chan)(struct rtl9300_i2c *i2c, struct rtl9300_i2c_chan *chan);
+ 	void (*config_clock)(u32 clock_freq, struct rtl9300_i2c_chan *chan);
+ 	int (*misc_init)(struct rtl9300_i2c *i2c);
++	const struct i2c_adapter_quirks *quirks;
+ 	u32 rd_reg;
+ 	u32 wd_reg;
+ 	u8 max_nchan;
+@@ -251,7 +252,8 @@ static int rtl9300_i2c_read(struct rtl9300_i2c *i2c, u8 *buf, u8 len)
+ 	if (len > 16)
+ 		return -EIO;
+ 
+-	ret = regmap_bulk_read(i2c->regmap, i2c->rd_reg, vals, ARRAY_SIZE(vals));
++	ret = regmap_bulk_read(i2c->regmap, i2c->rd_reg, vals,
++			       DIV_ROUND_UP(len, 4));
+ 	if (ret)
+ 		return ret;
+ 
+@@ -278,7 +280,8 @@ static int rtl9300_i2c_write(struct rtl9300_i2c *i2c, u8 *buf, u8 len)
+ 		vals[reg] |= buf[i] << shift;
+ 	}
+ 
+-	return regmap_bulk_write(i2c->regmap, i2c->wd_reg, vals, ARRAY_SIZE(vals));
++	return regmap_bulk_write(i2c->regmap, i2c->wd_reg, vals,
++				 DIV_ROUND_UP(len, 4));
+ }
+ 
+ static int rtl9300_i2c_writel(struct rtl9300_i2c *i2c, u32 data)
+@@ -451,10 +454,16 @@ static const struct i2c_algorithm rtl9300_i2c_algo = {
+ 	.functionality	= rtl9300_i2c_func,
+ };
+ 
+-static struct i2c_adapter_quirks rtl9300_i2c_quirks = {
++static const struct i2c_adapter_quirks rtl9300_i2c_quirks = {
+ 	.flags		= I2C_AQ_NO_CLK_STRETCH | I2C_AQ_NO_ZERO_LEN,
+-	.max_read_len	= 16,
+-	.max_write_len	= 16,
++	.max_read_len	= RTL9300_I2C_MAX_DATA_LEN,
++	.max_write_len	= RTL9300_I2C_MAX_DATA_LEN,
++};
++
++static const struct i2c_adapter_quirks rtl9607_i2c_quirks = {
++	.flags		= I2C_AQ_NO_CLK_STRETCH | I2C_AQ_NO_ZERO_LEN,
++	.max_read_len	= RTL9607_I2C_MAX_DATA_LEN,
++	.max_write_len	= RTL9607_I2C_MAX_DATA_LEN,
+ };
+ 
+ static int rtl9300_i2c_init(struct rtl9300_i2c *i2c)
+@@ -549,7 +558,7 @@ static int rtl9300_i2c_probe(struct platform_device *pdev)
+ 		adap = &i2c->chans[i].adap;
+ 		adap->owner = THIS_MODULE;
+ 		adap->algo = &rtl9300_i2c_algo;
+-		adap->quirks = &rtl9300_i2c_quirks;
++		adap->quirks = drv_data->quirks;
+ 		adap->retries = 3;
+ 		adap->dev.parent = dev;
+ 		i2c_set_adapdata(adap, chan);
+@@ -594,6 +603,7 @@ static const struct rtl9300_i2c_drv_data rtl9300_i2c_drv_data = {
+ 	.config_chan = rtl9300_i2c_config_chan,
+ 	.config_clock = rtl9300_i2c_config_clock,
+ 	.misc_init = rtl9300_i2c_init,
++	.quirks = &rtl9300_i2c_quirks,
+ 	.rd_reg = RTL9300_I2C_MST_DATA_WORD0,
+ 	.wd_reg = RTL9300_I2C_MST_DATA_WORD0,
+ 	.max_nchan = RTL9300_I2C_MUX_NCHAN,
+@@ -621,6 +631,7 @@ static const struct rtl9300_i2c_drv_data rtl9310_i2c_drv_data = {
+ 	.config_chan = rtl9300_i2c_config_chan,
+ 	.config_clock = rtl9300_i2c_config_clock,
+ 	.misc_init = rtl9300_i2c_init,
++	.quirks = &rtl9300_i2c_quirks,
+ 	.rd_reg = RTL9310_I2C_MST_DATA_CTRL,
+ 	.wd_reg = RTL9310_I2C_MST_DATA_CTRL,
+ 	.max_nchan = RTL9310_I2C_MUX_NCHAN,
+@@ -646,6 +657,7 @@ static const struct rtl9300_i2c_drv_data rtl9607_i2c_drv_data = {
+ 	.config_chan = rtl9607_i2c_config_chan,
+ 	.config_clock = rtl9607_i2c_config_clock,
+ 	.misc_init = rtl9607_i2c_init,
++	.quirks = &rtl9607_i2c_quirks,
+ 	.rd_reg = RTL9607_I2C_IND_RD,
+ 	.wd_reg = RTL9607_I2C_IND_WD,
+ 	.max_nchan = RTL9607_I2C_MUX_NCHAN,
+-- 
+2.53.0
+
