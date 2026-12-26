@@ -188,6 +188,10 @@ static int rtl960x_cpu_port_setup(struct rtl960x_dsa *priv, int port)
 	const struct rtl960x_soc_data *soc = priv->soc;
 	int ret;
 
+	ret = soc->cpu_tag_enable(priv, port);
+	if (ret)
+		return ret;
+
 	/* Force the link to the GMAC up at 1000/full */
 	ret = regmap_write(priv->map, soc->regs.force_p_ablty + port * 4,
 			   RTL960X_FORCE_P_ABLTY_NWAY |
@@ -198,12 +202,8 @@ static int rtl960x_cpu_port_setup(struct rtl960x_dsa *priv, int port)
 	if (ret)
 		return ret;
 
-	ret = regmap_write(priv->map, soc->regs.ablty_force_mode + port * 4,
-			   soc->ablty_force_all);
-	if (ret)
-		return ret;
-
-	return soc->cpu_tag_enable(priv, port);
+	return regmap_write(priv->map, soc->regs.ablty_force_mode + port * 4,
+			    soc->ablty_force_all);
 }
 
 static int rtl960x_port_set_isolation(struct rtl960x_dsa *priv, int port,
