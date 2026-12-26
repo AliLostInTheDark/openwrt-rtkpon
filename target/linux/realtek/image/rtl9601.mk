@@ -9,11 +9,11 @@ define Device/vsol_v2802rh
   DEVICE_VENDOR := VSOL
   DEVICE_MODEL := V2802RH
   $(Device/kernel-lzma)
-  IMAGE_SIZE := 3684k
+  IMAGE_SIZE := 3904k
   # The full bootloader, and the U-Boot image SPL receives over YMODEM.
   ARTIFACTS := u-boot-with-spl.bin u-boot.img
   ARTIFACT/u-boot-with-spl.bin := append-rtl9601-uboot u-boot-with-spl.bin | \
-	check-size 132k
+	check-size 172k
   ARTIFACT/u-boot.img := append-rtl9601-uboot u-boot.img
 endef
 TARGET_DEVICES += vsol_v2802rh

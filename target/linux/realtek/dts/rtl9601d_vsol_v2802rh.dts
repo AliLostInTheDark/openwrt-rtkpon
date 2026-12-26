@@ -112,32 +112,13 @@
 
 			partition@0 {
 				label = "u-boot";
-				reg = <0x0 0x21000>;
+				reg = <0x0 0x2b000>;
 				read-only;
 			};
 
-			partition@21000 {
-				label = "vendor-env";
-				reg = <0x21000 0x4000>;
-				read-only;
-			};
-
-			partition@25000 {
-				label = "config";
-				reg = <0x25000 0x2000>;
-				read-only;
-			};
-
-			partition@27000 {
-				label = "firmware";
-				reg = <0x27000 0x399000>;
-				read-only;
-			};
-
-			partition@3df000 {
+			partition@2b000 {
 				label = "u-boot-env";
-				reg = <0x3df000 0x1000>;
-				read-only;
+				reg = <0x2b000 0x1000>;
 
 				nvmem-layout {
 					compatible = "u-boot,env";
@@ -148,10 +129,21 @@
 				};
 			};
 
-			partition@3e0000 {
-				label = "osk1fs";
-				reg = <0x3e0000 0x20000>;
+			/*
+			 * Copies of the vendor data: the "config" settings at
+			 * 0x0, the user settings at 0x1000 and the laser
+			 * calibration at 0x3c00.
+			 */
+			partition@2c000 {
+				label = "factory";
+				reg = <0x2c000 0x4000>;
 				read-only;
+			};
+
+			partition@30000 {
+				compatible = "openwrt,uimage", "denx,uimage";
+				label = "firmware";
+				reg = <0x30000 0x3d0000>;
 			};
 		};
 	};
