@@ -11,6 +11,7 @@
 	model = "VSOL V2802RH";
 
 	aliases {
+		label-mac-device = &gmac0;
 		led-boot = &led_power;
 		led-failsafe = &led_power;
 		led-running = &led_power;
@@ -90,6 +91,11 @@
 	};
 };
 
+&gmac0 {
+	nvmem-cells = <&macaddr_ubootenv_ethaddr 0>;
+	nvmem-cell-names = "mac-address";
+};
+
 &spi0 {
 	status = "okay";
 
@@ -132,6 +138,14 @@
 				label = "u-boot-env";
 				reg = <0x3df000 0x1000>;
 				read-only;
+
+				nvmem-layout {
+					compatible = "u-boot,env";
+
+					macaddr_ubootenv_ethaddr: ethaddr {
+						#nvmem-cell-cells = <1>;
+					};
+				};
 			};
 
 			partition@3e0000 {
