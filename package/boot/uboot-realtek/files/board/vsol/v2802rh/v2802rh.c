@@ -18,7 +18,7 @@
  * The vendor firmware stores its settings as an XML text compressed with LZSS.
  * A match refers to a window of 4 KiB, which starts out filled with spaces.
  */
-#define SETTINGS_ADDR		(CFG_SYS_FLASH_BASE + 0x25000)
+#define SETTINGS_ADDR		(CFG_SYS_FLASH_BASE + 0x2c000)
 #define SETTINGS_SIZE		SZ_4K
 #define SETTINGS_HEADER		8	/* length and checksum of the data */
 #define SETTINGS_MAC		"<V N=\"ELAN_MAC_ADDR\" V=\""
