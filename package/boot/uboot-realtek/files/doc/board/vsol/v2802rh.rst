@@ -30,6 +30,13 @@ From U-Boot, with the file on a TFTP server:
    sf probe
    sf update $loadaddr 0 $filesize
 
+MAC address
+-----------
+
+On the first start, U-Boot reads the MAC address from the settings of the vendor
+firmware and saves it as ``ethaddr``. Linux takes it from there. ``eraseenv``
+followed by a reset restores it.
+
 Recovery
 --------
 
