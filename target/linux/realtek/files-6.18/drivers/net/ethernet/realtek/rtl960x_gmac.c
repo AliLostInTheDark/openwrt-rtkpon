@@ -548,13 +548,14 @@ static int rtl960x_gmac_open(struct net_device *dev)
 	if (ret)
 		return ret;
 
+	napi_enable(&priv->napi);
+
 	ret = request_irq(priv->irq, rtl960x_gmac_isr, 0, dev->name, priv);
 	if (ret) {
 		netdev_err(dev, "failed to request irq %d: %d\n", priv->irq, ret);
-		goto err_free_rx;
+		goto err_disable_napi;
 	}
 
-	napi_enable(&priv->napi);
 	rtl960x_gmac_init_hw(priv);
 
 	netif_start_queue(dev);
@@ -570,7 +571,8 @@ static int rtl960x_gmac_open(struct net_device *dev)
 
 	return 0;
 
-err_free_rx:
+err_disable_napi:
+	napi_disable(&priv->napi);
 	rtl960x_gmac_free_rx(priv);
 	return ret;
 }
@@ -583,9 +585,11 @@ static int rtl960x_gmac_stop(struct net_device *dev)
 	netif_carrier_off(dev);
 
 	rtl960x_gmac_stop_hw(priv);
-
 	napi_disable(&priv->napi);
+	/* Delete after napi_disable() so an in-flight poll cannot re-arm it. */
 	timer_delete_sync(&priv->tx_timer);
+	/* An in-flight poll may have unmasked IRQs in napi_complete_done(). */
+	rtl960x_gmac_mask_irqs(priv);
 	free_irq(priv->irq, priv);
 
 	rtl960x_gmac_free_tx(priv);
