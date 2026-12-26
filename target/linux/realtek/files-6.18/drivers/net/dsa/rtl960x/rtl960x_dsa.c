@@ -54,6 +54,23 @@
 #define   RTL9601D_SDS_LINE_RATE_2500M		BIT(19)
 #define   RTL9601D_SDS_LINE_RATE_LIMIT		GENMASK(18, 0)	/* 16 kbit/s */
 
+/* Storm control, each port selects a meter for a class of frames */
+#define RTL9601D_STORM_BC_EN			0x17048
+#define RTL9601D_STORM_BC_METER			0x17058
+#define RTL9601D_STORM_DHCP_EN			0x17060
+#define RTL9601D_STORM_DHCP_METER		0x1706c
+#define   RTL9601D_STORM_METER_SHIFT(port)	((port) * 4)
+#define RTL9601D_STORM_FIRST_METER		8
+#define RTL9601D_STORM_RATE			256	/* packets/s */
+#define RTL9601D_STORM_BURST			0x3fff
+
+#define RTL9601D_METER_TICK			0x25000
+#define   RTL9601D_METER_TICK_VAL		0x12bbd
+#define RTL9601D_METER_RATE(x)			(0x25004 + (x) * 8)
+#define RTL9601D_METER_CFG(x)			(0x25008 + (x) * 8)
+#define   RTL9601D_METER_CFG_PACKETS		BIT(17)
+#define   RTL9601D_METER_CFG_BURST		GENMASK(16, 1)
+
 #define RTL9601D_CPU_TAG_CTRL			0x23030
 #define   RTL9601D_CPU_TAG_AWARE		BIT(9)
 #define   RTL9601D_CPU_TAG_INSERT		BIT(8)
@@ -1715,6 +1732,66 @@ static int rtl9601d_set_max_len(struct rtl960x_dsa *priv, int port, u32 len)
 				  RTL960X_MAX_PACKET_LENGTH));
 }
 
+static int rtl9601d_meter_setup(struct rtl960x_dsa *priv, unsigned int meter,
+				u32 rate)
+{
+	int ret;
+
+	ret = regmap_write(priv->map, RTL9601D_METER_RATE(meter), rate);
+	if (ret)
+		return ret;
+
+	return regmap_write(priv->map, RTL9601D_METER_CFG(meter),
+			    RTL9601D_METER_CFG_PACKETS |
+			    FIELD_PREP(RTL9601D_METER_CFG_BURST,
+				       RTL9601D_STORM_BURST));
+}
+
+static int rtl9601d_storm_setup(struct rtl960x_dsa *priv)
+{
+	static const struct {
+		u32 enable;
+		u32 meter;
+	} classes[] = {
+		{ RTL9601D_STORM_BC_EN, RTL9601D_STORM_BC_METER },
+		{ RTL9601D_STORM_DHCP_EN, RTL9601D_STORM_DHCP_METER },
+	};
+	unsigned int i, meter = RTL9601D_STORM_FIRST_METER;
+	struct dsa_port *dp;
+	int ret;
+
+	ret = regmap_write(priv->map, RTL9601D_METER_TICK,
+			   RTL9601D_METER_TICK_VAL);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < ARRAY_SIZE(classes); i++) {
+		u32 ports = 0, meters = 0;
+
+		/* A meter per port keeps a storm from affecting the others */
+		dsa_switch_for_each_user_port(dp, priv->ds) {
+			ret = rtl9601d_meter_setup(priv, meter,
+						   RTL9601D_STORM_RATE);
+			if (ret)
+				return ret;
+
+			meters |= meter << RTL9601D_STORM_METER_SHIFT(dp->index);
+			ports |= BIT(dp->index);
+			meter++;
+		}
+
+		ret = regmap_write(priv->map, classes[i].meter, meters);
+		if (ret)
+			return ret;
+
+		ret = regmap_write(priv->map, classes[i].enable, ports);
+		if (ret)
+			return ret;
+	}
+
+	return 0;
+}
+
 static int rtl9601d_setup(struct rtl960x_dsa *priv)
 {
 	int port, ret;
@@ -1729,6 +1806,10 @@ static int rtl9601d_setup(struct rtl960x_dsa *priv)
 	/* DSA only reports the MTU of the CPU port when it changes */
 	ret = rtl9601d_set_max_len(priv, priv->soc->cpu_port,
 				   ETH_DATA_LEN + RTL960X_FRAME_OVERHEAD);
+	if (ret)
+		return ret;
+
+	ret = rtl9601d_storm_setup(priv);
 	if (ret)
 		return ret;
 
