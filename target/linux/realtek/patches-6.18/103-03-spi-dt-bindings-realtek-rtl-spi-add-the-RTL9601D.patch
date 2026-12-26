@@ -1,0 +1,62 @@
+From d8145e9f426eba545242edce3eea3375a8e6fcac Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 27 Dec 2026 05:39:15 +0530
+Subject: [PATCH 3/5] spi: dt-bindings: realtek,rtl-spi: add the RTL9601D
+
+The RTL9601D is a GPON SoC. Its controller has the same registers as in the
+RTL838x. In addition, describe the window that maps the flash into memory
+and the source clock.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ .../bindings/spi/realtek,rtl-spi.yaml         | 26 +++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/Documentation/devicetree/bindings/spi/realtek,rtl-spi.yaml b/Documentation/devicetree/bindings/spi/realtek,rtl-spi.yaml
+index 70330d9..28ffb21 100644
+--- a/Documentation/devicetree/bindings/spi/realtek,rtl-spi.yaml
++++ b/Documentation/devicetree/bindings/spi/realtek,rtl-spi.yaml
+@@ -21,14 +21,40 @@ properties:
+       - realtek,rtl8391-spi
+       - realtek,rtl8392-spi
+       - realtek,rtl8393-spi
++      - realtek,rtl9601d-spi
+ 
+   reg:
++    minItems: 1
++    items:
++      - description: Registers
++      - description:
++          Window that maps the flash at chip select 0, enabled by the boot
++          loader
++
++  clocks:
++    description: Source of the SPI clock, before the divider
+     maxItems: 1
+ 
+ required:
+   - compatible
+   - reg
+ 
++if:
++  properties:
++    compatible:
++      contains:
++        const: realtek,rtl9601d-spi
++then:
++  properties:
++    reg:
++      minItems: 2
++  required:
++    - clocks
++else:
++  properties:
++    reg:
++      maxItems: 1
++
+ unevaluatedProperties: false
+ 
+ examples:
+-- 
+2.53.0
+

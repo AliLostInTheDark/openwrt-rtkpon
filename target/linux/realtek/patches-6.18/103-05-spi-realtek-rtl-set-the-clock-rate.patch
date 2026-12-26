@@ -1,0 +1,137 @@
+From 386d0a81da53c85f1a249e4018b9f43decc4342f Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 27 Dec 2026 05:39:15 +0530
+Subject: [PATCH 5/5] spi: realtek-rtl: set the clock rate
+
+The driver uses the clock divider that the boot loader has set, whatever
+the device tree allows. If the source clock is known, set the divider for
+the rate that the transfer asks for, and report the limits of the divider
+to the SPI core.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/spi/spi-realtek-rtl.c | 56 +++++++++++++++++++++++++++++++++--
+ 1 file changed, 53 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/spi/spi-realtek-rtl.c b/drivers/spi/spi-realtek-rtl.c
+index 265deb4..d499c8f 100644
+--- a/drivers/spi/spi-realtek-rtl.c
++++ b/drivers/spi/spi-realtek-rtl.c
+@@ -2,10 +2,13 @@
+ 
+ #include <linux/bitfield.h>
+ #include <linux/bits.h>
++#include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/io.h>
+ #include <linux/iopoll.h>
+ #include <linux/log2.h>
++#include <linux/math.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/mod_devicetable.h>
+@@ -16,10 +19,13 @@ struct rtspi {
+ 	void __iomem *base;
+ 	void __iomem *window;
+ 	resource_size_t window_size;
++	unsigned long clk_rate;
++	u32 speed_hz;
+ };
+ 
+ /* SPI Flash Configuration Register */
+ #define RTL_SPI_SFCR			0x00
++#define RTL_SPI_SFCR_CLK_DIV		GENMASK(31, 29)	/* 2 * (n + 1) */
+ #define RTL_SPI_SFCR_RBO		BIT(28)
+ #define RTL_SPI_SFCR_WBO		BIT(27)
+ 
+@@ -112,6 +118,38 @@ static void set_dual(struct rtspi *rtspi, bool dual)
+ 	__raw_writel(value, REG(RTL_SPI_SFCSR));
+ }
+ 
++/* Without a clock in the device tree, keep the divider of the boot loader */
++static void set_speed(struct rtspi *rtspi, u32 speed_hz)
++{
++	u32 value;
++
++	if (!rtspi->clk_rate || speed_hz == rtspi->speed_hz)
++		return;
++
++	value = __raw_readl(REG(RTL_SPI_SFCR));
++	value &= ~RTL_SPI_SFCR_CLK_DIV;
++	value |= FIELD_PREP(RTL_SPI_SFCR_CLK_DIV,
++			    DIV_ROUND_UP(rtspi->clk_rate, 2 * speed_hz) - 1);
++	__raw_writel(value, REG(RTL_SPI_SFCR));
++
++	rtspi->speed_hz = speed_hz;
++}
++
++/* Keep one rate for the whole message, the slowest that a transfer asks for */
++static int prepare_message(struct spi_controller *ctrl, struct spi_message *msg)
++{
++	struct rtspi *rtspi = spi_controller_get_devdata(ctrl);
++	u32 speed_hz = msg->spi->max_speed_hz;
++	struct spi_transfer *xfer;
++
++	list_for_each_entry(xfer, &msg->transfers, transfer_list)
++		speed_hz = min(speed_hz, xfer->speed_hz);
++
++	set_speed(rtspi, speed_hz);
++
++	return 0;
++}
++
+ static void send4(struct rtspi *rtspi, const u32 *buf)
+ {
+ 	wait_ready(rtspi);
+@@ -251,11 +289,13 @@ static void set_window_op(struct rtspi *rtspi, const struct spi_mem_op *op)
+ static ssize_t dirmap_read(struct spi_mem_dirmap_desc *desc, u64 offs,
+ 			   size_t len, void *buf)
+ {
+-	struct spi_controller *ctrl = desc->mem->spi->controller;
+-	struct rtspi *rtspi = spi_controller_get_devdata(ctrl);
++	const struct spi_mem_op *op = &desc->info.op_tmpl;
++	struct spi_device *spi = desc->mem->spi;
++	struct rtspi *rtspi = spi_controller_get_devdata(spi->controller);
+ 	int err;
+ 
+-	set_window_op(rtspi, &desc->info.op_tmpl);
++	set_speed(rtspi, min_not_zero(op->max_freq, spi->max_speed_hz));
++	set_window_op(rtspi, op);
+ 	memcpy_fromio(buf, rtspi->window + desc->info.offset + offs, len);
+ 
+ 	err = end_window_read(rtspi);
+@@ -288,6 +328,7 @@ static int realtek_rtl_spi_probe(struct platform_device *pdev)
+ 	struct spi_controller *ctrl;
+ 	struct resource *res;
+ 	struct rtspi *rtspi;
++	struct clk *clk;
+ 	int err;
+ 
+ 	ctrl = devm_spi_alloc_host(&pdev->dev, sizeof(*rtspi));
+@@ -304,6 +345,14 @@ static int realtek_rtl_spi_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
+ 	}
+ 
++	clk = devm_clk_get_optional_enabled(&pdev->dev, NULL);
++	if (IS_ERR(clk))
++		return dev_err_probe(&pdev->dev, PTR_ERR(clk),
++				     "Could not get the clock\n");
++	rtspi->clk_rate = clk_get_rate(clk);
++	ctrl->min_speed_hz = DIV_ROUND_UP(rtspi->clk_rate, 16);
++	ctrl->max_speed_hz = rtspi->clk_rate / 2;
++
+ 	res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
+ 	if (res) {
+ 		rtspi->window = devm_ioremap_resource(&pdev->dev, res);
+@@ -326,6 +375,7 @@ static int realtek_rtl_spi_probe(struct platform_device *pdev)
+ 	ctrl->dev.of_node = pdev->dev.of_node;
+ 	ctrl->flags = SPI_CONTROLLER_HALF_DUPLEX;
+ 	ctrl->mode_bits = SPI_RX_DUAL;
++	ctrl->prepare_message = prepare_message;
+ 	ctrl->set_cs = rt_set_cs;
+ 	ctrl->transfer_one = transfer_one;
+ 	ctrl->num_chipselect = 2;
+-- 
+2.53.0
+

@@ -52,11 +52,19 @@
 		clock-frequency = <197235200>;
 	};
 
+	/* Source of the flash clock, set up by the boot loader */
+	spiclk: clock-spi {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <250000000>;
+	};
+
 	soc: soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
 		#size-cells = <1>;
-		ranges = <0x0 0x18000000 0x20000>;
+		ranges = <0x0 0x18000000 0x20000>,
+			 <0x14000000 0x14000000 0x1000000>;
 
 		soc_init_rst: reset-controller@44 {
 			compatible = "snps,dw-low-reset";
@@ -71,8 +79,9 @@
 		};
 
 		spi0: spi@1200 {
-			compatible = "realtek,rtl8380-spi";
-			reg = <0x1200 0x100>;
+			compatible = "realtek,rtl9601d-spi";
+			reg = <0x1200 0x100>, <0x14000000 0x1000000>;
+			clocks = <&spiclk>;
 
 			#address-cells = <1>;
 			#size-cells = <0>;

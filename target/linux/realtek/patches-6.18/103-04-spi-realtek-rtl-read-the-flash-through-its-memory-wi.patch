@@ -1,0 +1,210 @@
+From b2384a1f867c9e0438bb08492352e4f893bc7493 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 27 Dec 2026 05:39:15 +0530
+Subject: [PATCH 4/5] spi: realtek-rtl: read the flash through its memory
+ window
+
+A read takes two register accesses for each word, and most of the time goes
+into these. The controller can also map the flash into memory, and then
+fetches the following data by itself.
+
+Use this for the direct mapping of the SPI memory core if the device tree
+describes the window. All other operations stay regular transfers. The
+sequential mode leaves the chip selected after a read, so deselect it.
+
+Do this at probe time as well. After a read of the boot loader, the first
+command got data of the flash as its answer, which gave a wrong JEDEC ID.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/spi/spi-realtek-rtl.c | 123 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 123 insertions(+)
+
+diff --git a/drivers/spi/spi-realtek-rtl.c b/drivers/spi/spi-realtek-rtl.c
+index 219dd63..265deb4 100644
+--- a/drivers/spi/spi-realtek-rtl.c
++++ b/drivers/spi/spi-realtek-rtl.c
+@@ -1,13 +1,21 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ 
++#include <linux/bitfield.h>
+ #include <linux/bits.h>
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/log2.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/spi/spi.h>
++#include <linux/spi/spi-mem.h>
+ 
+ struct rtspi {
+ 	void __iomem *base;
++	void __iomem *window;
++	resource_size_t window_size;
+ };
+ 
+ /* SPI Flash Configuration Register */
+@@ -15,6 +23,15 @@ struct rtspi {
+ #define RTL_SPI_SFCR_RBO		BIT(28)
+ #define RTL_SPI_SFCR_WBO		BIT(27)
+ 
++/* SPI Flash Configuration Register 2, how the window reads the flash */
++#define RTL_SPI_SFCR2			0x04
++#define RTL_SPI_SFCR2_OPCODE		GENMASK(31, 24)
++#define RTL_SPI_SFCR2_SEQUENTIAL	BIT(20)
++#define RTL_SPI_SFCR2_CMD_IO		GENMASK(19, 18)	/* 2^n lines */
++#define RTL_SPI_SFCR2_ADDR_IO		GENMASK(17, 16)
++#define RTL_SPI_SFCR2_DUMMY		GENMASK(15, 13)	/* 2 * n clocks */
++#define RTL_SPI_SFCR2_DATA_IO		GENMASK(12, 11)
++
+ /* SPI Flash Control and Status Register */
+ #define RTL_SPI_SFCSR			0x08
+ #define RTL_SPI_SFCSR_CSB0		BIT(31)
+@@ -25,6 +42,9 @@ struct rtspi {
+ #define RTL_SPI_SFCSR_LEN4		(0x03 << 28)
+ #define RTL_SPI_SFCSR_IO_WIDTH		GENMASK(26, 25)
+ #define RTL_SPI_SFCSR_IO_DUAL		BIT(25)
++#define RTL_SPI_SFCSR_CSB0_STS		BIT(11)
++#define RTL_SPI_SFCSR_CSB1_STS		BIT(10)
++#define RTL_SPI_SFCSR_IDLE		BIT(4)
+ 
+ /* SPI Flash Data Register */
+ #define RTL_SPI_SFDR			0x0c
+@@ -164,6 +184,90 @@ static int transfer_one(struct spi_controller *ctrl, struct spi_device *spi,
+ 	return 0;
+ }
+ 
++/*
++ * After a sequential read, the window keeps the flash selected to continue at
++ * the next address. A pulse on the chip selects ends this.
++ */
++static int end_window_read(struct rtspi *rtspi)
++{
++	u32 cs = RTL_SPI_SFCSR_CSB0 | RTL_SPI_SFCSR_CSB1;
++	u32 idle = RTL_SPI_SFCSR_CSB0_STS | RTL_SPI_SFCSR_CSB1_STS |
++		   RTL_SPI_SFCSR_RDY | RTL_SPI_SFCSR_IDLE;
++	u32 value;
++
++	value = __raw_readl(REG(RTL_SPI_SFCSR));
++	__raw_writel(value & ~cs, REG(RTL_SPI_SFCSR));
++	ndelay(200);
++	__raw_writel(value | cs, REG(RTL_SPI_SFCSR));
++	ndelay(200);
++
++	return read_poll_timeout_atomic(__raw_readl, value,
++					(value & idle) == idle, 0, 20000,
++					false, REG(RTL_SPI_SFCSR));
++}
++
++static unsigned int dummy_clocks(const struct spi_mem_op *op)
++{
++	if (!op->dummy.nbytes)
++		return 0;
++
++	return op->dummy.nbytes * 8 / op->dummy.buswidth;
++}
++
++static int dirmap_create(struct spi_mem_dirmap_desc *desc)
++{
++	struct spi_device *spi = desc->mem->spi;
++	struct rtspi *rtspi = spi_controller_get_devdata(spi->controller);
++	const struct spi_mem_op *op = &desc->info.op_tmpl;
++	unsigned int dummy = dummy_clocks(op);
++
++	if (spi_get_chipselect(spi, 0) || op->data.dir != SPI_MEM_DATA_IN ||
++	    op->addr.nbytes != 3 || op->cmd.dtr || op->data.buswidth > 2 ||
++	    dummy % 2 || !FIELD_FIT(RTL_SPI_SFCR2_DUMMY, dummy_clocks(op) / 2) ||
++	    desc->info.offset + desc->info.length > rtspi->window_size)
++		return -EOPNOTSUPP;
++
++	return 0;
++}
++
++/* The command that the window sends for a read */
++static void set_window_op(struct rtspi *rtspi, const struct spi_mem_op *op)
++{
++	u32 value;
++
++	value = __raw_readl(REG(RTL_SPI_SFCR2));
++	value &= ~(RTL_SPI_SFCR2_OPCODE | RTL_SPI_SFCR2_CMD_IO |
++		   RTL_SPI_SFCR2_ADDR_IO | RTL_SPI_SFCR2_DUMMY |
++		   RTL_SPI_SFCR2_DATA_IO);
++	value |= RTL_SPI_SFCR2_SEQUENTIAL |
++		 FIELD_PREP(RTL_SPI_SFCR2_OPCODE, op->cmd.opcode) |
++		 FIELD_PREP(RTL_SPI_SFCR2_CMD_IO, ilog2(op->cmd.buswidth)) |
++		 FIELD_PREP(RTL_SPI_SFCR2_ADDR_IO, ilog2(op->addr.buswidth)) |
++		 FIELD_PREP(RTL_SPI_SFCR2_DUMMY, dummy_clocks(op) / 2) |
++		 FIELD_PREP(RTL_SPI_SFCR2_DATA_IO, ilog2(op->data.buswidth));
++	__raw_writel(value, REG(RTL_SPI_SFCR2));
++}
++
++static ssize_t dirmap_read(struct spi_mem_dirmap_desc *desc, u64 offs,
++			   size_t len, void *buf)
++{
++	struct spi_controller *ctrl = desc->mem->spi->controller;
++	struct rtspi *rtspi = spi_controller_get_devdata(ctrl);
++	int err;
++
++	set_window_op(rtspi, &desc->info.op_tmpl);
++	memcpy_fromio(buf, rtspi->window + desc->info.offset + offs, len);
++
++	err = end_window_read(rtspi);
++
++	return err ?: len;
++}
++
++static const struct spi_controller_mem_ops realtek_rtl_spi_mem_ops = {
++	.dirmap_create = dirmap_create,
++	.dirmap_read = dirmap_read,
++};
++
+ static void init_hw(struct rtspi *rtspi)
+ {
+ 	u32 value;
+@@ -182,6 +286,7 @@ static void init_hw(struct rtspi *rtspi)
+ static int realtek_rtl_spi_probe(struct platform_device *pdev)
+ {
+ 	struct spi_controller *ctrl;
++	struct resource *res;
+ 	struct rtspi *rtspi;
+ 	int err;
+ 
+@@ -199,8 +304,25 @@ static int realtek_rtl_spi_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
+ 	}
+ 
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 1);
++	if (res) {
++		rtspi->window = devm_ioremap_resource(&pdev->dev, res);
++		if (IS_ERR(rtspi->window))
++			return PTR_ERR(rtspi->window);
++		rtspi->window_size = resource_size(res);
++		ctrl->mem_ops = &realtek_rtl_spi_mem_ops;
++	}
++
+ 	init_hw(rtspi);
+ 
++	/* The bootloader may have read through the window */
++	if (rtspi->window) {
++		err = end_window_read(rtspi);
++		if (err)
++			return dev_err_probe(&pdev->dev, err,
++					     "Controller is busy\n");
++	}
++
+ 	ctrl->dev.of_node = pdev->dev.of_node;
+ 	ctrl->flags = SPI_CONTROLLER_HALF_DUPLEX;
+ 	ctrl->mode_bits = SPI_RX_DUAL;
+@@ -224,6 +346,7 @@ static const struct of_device_id realtek_rtl_spi_of_ids[] = {
+ 	{ .compatible = "realtek,rtl8391-spi" },
+ 	{ .compatible = "realtek,rtl8392-spi" },
+ 	{ .compatible = "realtek,rtl8393-spi" },
++	{ .compatible = "realtek,rtl9601d-spi" },
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, realtek_rtl_spi_of_ids);
+-- 
+2.53.0
+
