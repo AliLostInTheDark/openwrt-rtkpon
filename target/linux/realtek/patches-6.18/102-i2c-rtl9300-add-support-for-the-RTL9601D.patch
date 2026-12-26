@@ -1,0 +1,117 @@
+From f19962f1288e0dec8793f065236f3a9fbc6c0108 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 26 Dec 2026 09:21:26 +0530
+Subject: [PATCH 2/2] i2c: rtl9300: add support for the RTL9601D
+
+The I2C controllers of the RTL9601D are the same as in the RTL9607C. Only
+the configuration register is at another offset. The pins are left to the
+pin controller, and the controller needs no other setup.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ .../bindings/i2c/realtek,rtl9301-i2c.yaml     | 13 +++++++--
+ drivers/i2c/busses/i2c-rtl9300.c              | 29 +++++++++++++++++--
+ 2 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/Documentation/devicetree/bindings/i2c/realtek,rtl9301-i2c.yaml b/Documentation/devicetree/bindings/i2c/realtek,rtl9301-i2c.yaml
+index fc07501..2048738 100644
+--- a/Documentation/devicetree/bindings/i2c/realtek,rtl9301-i2c.yaml
++++ b/Documentation/devicetree/bindings/i2c/realtek,rtl9301-i2c.yaml
+@@ -15,8 +15,8 @@ description:
+   assigned to either I2C controller.
+   RTL9310 SoCs have equal capabilities but support 12 common SDA lines which
+   can be assigned to either I2C controller.
+-  RTL9607C SoCs have equal capabilities but each controller only supports 1
+-  SCL/SDA line.
++  RTL9607C and RTL9601D SoCs have equal capabilities but each controller only
++  supports 1 SCL/SDA line.
+ 
+ properties:
+   compatible:
+@@ -36,6 +36,7 @@ properties:
+       - enum:
+           - realtek,rtl9301-i2c
+           - realtek,rtl9310-i2c
++          - realtek,rtl9601d-i2c
+           - realtek,rtl9607-i2c
+ 
+   reg:
+@@ -97,6 +98,14 @@ allOf:
+       required:
+         - realtek,scl
+         - clocks
++  - if:
++      properties:
++        compatible:
++          contains:
++            const: realtek,rtl9601d-i2c
++    then:
++      required:
++        - clocks
+ 
+ required:
+   - compatible
+diff --git a/drivers/i2c/busses/i2c-rtl9300.c b/drivers/i2c/busses/i2c-rtl9300.c
+index 890a98b..6280019 100644
+--- a/drivers/i2c/busses/i2c-rtl9300.c
++++ b/drivers/i2c/busses/i2c-rtl9300.c
+@@ -131,6 +131,7 @@ struct rtl9300_i2c_xfer {
+ #define RTL9310_I2C_MST_MEMADDR_CTRL			0x4
+ #define RTL9310_I2C_MST_DATA_CTRL			0x8
+ 
++#define RTL9601_I2C_CONFIG				0x22f54
+ #define RTL9607_I2C_CONFIG				0x22f50
+ #define RTL9607_IO_MODE_EN				0x23014
+ #define RTL9607_I2C_IND_WD				0x0
+@@ -571,9 +572,8 @@ static int rtl9300_i2c_probe(struct platform_device *pdev)
+ 			return ret;
+ 	}
+ 
+-	ret = drv_data->misc_init(i2c);
+-	if (ret)
+-		return ret;
++	if (drv_data->misc_init)
++		return drv_data->misc_init(i2c);
+ 
+ 	return 0;
+ }
+@@ -665,6 +665,28 @@ static const struct rtl9300_i2c_drv_data rtl9607_i2c_drv_data = {
+ 	.reg_addr_8bit_len = RTL9607_REG_ADDR_8BIT_LEN,
+ };
+ 
++static const struct rtl9300_i2c_drv_data rtl9601_i2c_drv_data = {
++	.field_desc = {
++		[F_DEV_ADDR]		= MST_REG_FIELD(RTL9601_I2C_CONFIG, 14, 20),
++		[F_MEM_ADDR_WIDTH]	= MST_REG_FIELD(RTL9601_I2C_CONFIG, 12, 13),
++		[F_DATA_WIDTH]		= MST_REG_FIELD(RTL9601_I2C_CONFIG, 10, 11),
++		[F_CLK_DIV]		= MST_REG_FIELD(RTL9601_I2C_CONFIG, 0, 9),
++		[F_I2C_FAIL]		= MST_REG_FIELD(RTL9607_I2C_IND_CMD, 3, 3),
++		[F_BUSY]		= MST_REG_FIELD(RTL9607_I2C_IND_CMD, 2, 2),
++		[F_RWOP]		= MST_REG_FIELD(RTL9607_I2C_IND_CMD, 1, 1),
++		[F_I2C_TRIG]		= MST_REG_FIELD(RTL9607_I2C_IND_CMD, 0, 0),
++		[F_MEM_ADDR]		= MST_REG_FIELD(RTL9607_I2C_IND_ADR, 0, 31),
++	},
++	.config_chan = rtl9607_i2c_config_chan,
++	.config_clock = rtl9607_i2c_config_clock,
++	.quirks = &rtl9607_i2c_quirks,
++	.rd_reg = RTL9607_I2C_IND_RD,
++	.wd_reg = RTL9607_I2C_IND_WD,
++	.max_nchan = RTL9607_I2C_MUX_NCHAN,
++	.max_data_len = RTL9607_I2C_MAX_DATA_LEN,
++	.reg_addr_8bit_len = RTL9607_REG_ADDR_8BIT_LEN,
++};
++
+ static const struct of_device_id i2c_rtl9300_dt_ids[] = {
+ 	{ .compatible = "realtek,rtl9301-i2c", .data = (void *) &rtl9300_i2c_drv_data },
+ 	{ .compatible = "realtek,rtl9302b-i2c", .data = (void *) &rtl9300_i2c_drv_data },
+@@ -674,6 +696,7 @@ static const struct of_device_id i2c_rtl9300_dt_ids[] = {
+ 	{ .compatible = "realtek,rtl9311-i2c", .data = (void *) &rtl9310_i2c_drv_data },
+ 	{ .compatible = "realtek,rtl9312-i2c", .data = (void *) &rtl9310_i2c_drv_data },
+ 	{ .compatible = "realtek,rtl9313-i2c", .data = (void *) &rtl9310_i2c_drv_data },
++	{ .compatible = "realtek,rtl9601d-i2c", .data = (void *) &rtl9601_i2c_drv_data },
+ 	{ .compatible = "realtek,rtl9607-i2c", .data = (void *) &rtl9607_i2c_drv_data },
+ 	{ .compatible = "realtek,rtl9607c-i2c", .data = (void *) &rtl9607_i2c_drv_data },
+ 	{}
+-- 
+2.53.0
+
