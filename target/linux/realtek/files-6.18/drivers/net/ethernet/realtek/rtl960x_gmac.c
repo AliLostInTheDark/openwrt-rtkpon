@@ -15,6 +15,7 @@
 #include <linux/regmap.h>
 #include <linux/reset.h>
 #include <linux/timer.h>
+#include <net/page_pool/helpers.h>
 
 #include "rtl960x_gmac.h"
 
@@ -37,6 +38,11 @@
 #define RX_BUF_SIZE		1600
 #define RX_SHIFT		2	/* HW writes the frame at buf + 2 bytes */
 #define RX_MAX_FRAME_LEN	(RX_BUF_SIZE - RX_SHIFT)
+#define RX_HEADROOM		NET_SKB_PAD
+/* Two of these fit in a page of 4 KiB */
+#define RX_TRUESIZE							\
+	(SKB_DATA_ALIGN(RX_HEADROOM + RX_BUF_SIZE) +			\
+	 SKB_DATA_ALIGN(sizeof(struct skb_shared_info)))
 #define TX_MIN_LEN		ETH_ZLEN
 /* SW failure backstop if a TX completion interrupt is missed. */
 #define TX_TIMER_DELAY		msecs_to_jiffies(10)
@@ -68,8 +74,8 @@ struct rtl960x_gmac {
 	/* RX ring */
 	struct rtl960x_rx_desc *rx_ring;
 	dma_addr_t rx_ring_dma;
-	struct sk_buff **rx_skb;
-	dma_addr_t *rx_buf_dma;
+	struct page_pool *rx_pool;
+	void **rx_buf;
 	u32 rx_head;
 
 	/* TX ring */
@@ -154,43 +160,80 @@ static void rtl960x_gmac_set_rx_mode(struct net_device *dev)
 	regmap_write(priv->map32, GMAC_RCR, rcr);
 }
 
+static void *rtl960x_gmac_get_rx_buf(struct rtl960x_gmac *priv, dma_addr_t *dma)
+{
+	unsigned int offset;
+	struct page *page;
+
+	page = page_pool_dev_alloc_frag(priv->rx_pool, &offset, RX_TRUESIZE);
+	if (!page)
+		return NULL;
+
+	*dma = page_pool_get_dma_addr(page) + offset + RX_HEADROOM;
+
+	return page_address(page) + offset;
+}
+
+static void rtl960x_gmac_put_rx_buf(struct rtl960x_gmac *priv, void *buf,
+				    bool in_napi)
+{
+	page_pool_put_full_page(priv->rx_pool, virt_to_head_page(buf), in_napi);
+}
+
 static void rtl960x_gmac_free_rx(struct rtl960x_gmac *priv)
 {
 	int i;
 
 	for (i = 0; i < priv->soc->rx_ring_size; i++) {
-		if (!priv->rx_skb[i])
+		if (!priv->rx_buf[i])
 			continue;
-		dma_unmap_single(priv->dma_dev, priv->rx_buf_dma[i], RX_BUF_SIZE,
-				 DMA_FROM_DEVICE);
-		dev_kfree_skb(priv->rx_skb[i]);
-		priv->rx_skb[i] = NULL;
+		rtl960x_gmac_put_rx_buf(priv, priv->rx_buf[i], false);
+		priv->rx_buf[i] = NULL;
 	}
+
+	page_pool_destroy(priv->rx_pool);
+	priv->rx_pool = NULL;
+}
+
+static int rtl960x_gmac_create_rx_pool(struct rtl960x_gmac *priv)
+{
+	const struct page_pool_params params = {
+		.flags = PP_FLAG_DMA_MAP | PP_FLAG_DMA_SYNC_DEV,
+		.pool_size = priv->soc->rx_ring_size / 2,
+		.nid = NUMA_NO_NODE,
+		.dev = priv->dma_dev,
+		.napi = &priv->napi,
+		.netdev = priv->dev,
+		.dma_dir = DMA_FROM_DEVICE,
+		.max_len = PAGE_SIZE,
+	};
+	struct page_pool *pool = page_pool_create(&params);
+
+	if (IS_ERR(pool))
+		return PTR_ERR(pool);
+
+	priv->rx_pool = pool;
+
+	return 0;
 }
 
 static int rtl960x_gmac_init_rings(struct rtl960x_gmac *priv)
 {
-	int i;
+	int i, ret;
+
+	ret = rtl960x_gmac_create_rx_pool(priv);
+	if (ret)
+		return ret;
 
 	/* Populate RX ring with buffers; HW owns each filled descriptor. */
 	for (i = 0; i < priv->soc->rx_ring_size; i++) {
 		struct rtl960x_rx_desc *d = &priv->rx_ring[i];
-		struct sk_buff *skb;
 		dma_addr_t dma;
 
-		skb = netdev_alloc_skb(priv->dev, RX_BUF_SIZE);
-		if (!skb)
+		priv->rx_buf[i] = rtl960x_gmac_get_rx_buf(priv, &dma);
+		if (!priv->rx_buf[i])
 			goto err_free_rx_bufs;
 
-		dma = dma_map_single(priv->dma_dev, skb->data, RX_BUF_SIZE,
-				     DMA_FROM_DEVICE);
-		if (dma_mapping_error(priv->dma_dev, dma)) {
-			dev_kfree_skb(skb);
-			goto err_free_rx_bufs;
-		}
-
-		priv->rx_skb[i] = skb;
-		priv->rx_buf_dma[i] = dma;
 		d->addr = dma;
 		d->opts2 = 0;
 		d->opts3 = 0;
@@ -309,9 +352,11 @@ static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
 	while (done < budget) {
 		struct rtl960x_rx_desc *d = &priv->rx_ring[priv->rx_head];
 		bool last = (priv->rx_head == priv->soc->rx_ring_size - 1);
-		struct sk_buff *skb, *new_skb;
-		u32 opts1;
+		void *buf = priv->rx_buf[priv->rx_head];
+		struct sk_buff *skb;
 		dma_addr_t new_dma;
+		void *new_buf;
+		u32 opts1;
 		int len;
 
 		opts1 = d->opts1;
@@ -325,7 +370,7 @@ static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
 		 * sane length. The bound applies to the raw descriptor length --
 		 * that is what the hardware wrote at buf + RX_SHIFT -- before any
 		 * FCS adjustment. Reject anything else and rearm the same buffer.
-		 * Note no allocation happens on this error path -- a fresh skb is
+		 * Note no allocation happens on this error path -- a fresh buffer is
 		 * taken only once the frame is known good, so runts, oversize and
 		 * multi-segment descriptors reuse the existing buffer as-is.
 		 */
@@ -338,33 +383,33 @@ static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
 
 		len -= ETH_FCS_LEN;
 
-		new_skb = netdev_alloc_skb(dev, RX_BUF_SIZE);
-		if (!new_skb) {
+		new_buf = rtl960x_gmac_get_rx_buf(priv, &new_dma);
+		if (!new_buf) {
 			dev->stats.rx_dropped++;
 			goto rearm_same;
 		}
-		new_dma = dma_map_single(priv->dma_dev, new_skb->data, RX_BUF_SIZE,
-					 DMA_FROM_DEVICE);
-		if (dma_mapping_error(priv->dma_dev, new_dma)) {
-			dev_kfree_skb(new_skb);
+
+		skb = napi_build_skb(buf, RX_TRUESIZE);
+		if (!skb) {
+			rtl960x_gmac_put_rx_buf(priv, new_buf, true);
 			dev->stats.rx_dropped++;
 			goto rearm_same;
 		}
+		skb_mark_for_recycle(skb);
 
 		/* Good frame: swap the filled buffer out for the fresh one. */
-		skb = priv->rx_skb[priv->rx_head];
-		dma_unmap_single(priv->dma_dev, priv->rx_buf_dma[priv->rx_head],
-				 RX_BUF_SIZE, DMA_FROM_DEVICE);
+		dma_sync_single_for_cpu(priv->dma_dev, d->addr, RX_BUF_SIZE,
+					DMA_FROM_DEVICE);
 
-		skb_reserve(skb, RX_SHIFT);	/* HW wrote the frame at buf + 2 */
+		/* HW wrote the frame at buf + 2 */
+		skb_reserve(skb, RX_HEADROOM + RX_SHIFT);
 		skb_put(skb, len);
 		skb->protocol = eth_type_trans(skb, dev);
 		dev->stats.rx_packets++;
 		dev->stats.rx_bytes += len;
 		napi_gro_receive(&priv->napi, skb);
 
-		priv->rx_skb[priv->rx_head] = new_skb;
-		priv->rx_buf_dma[priv->rx_head] = new_dma;
+		priv->rx_buf[priv->rx_head] = new_buf;
 		d->addr = new_dma;
 
 rearm_same:
@@ -715,13 +760,11 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 	if (!priv->tx_ring)
 		return -ENOMEM;
 
-	priv->rx_skb = devm_kcalloc(&pdev->dev, priv->soc->rx_ring_size,
-				    sizeof(*priv->rx_skb), GFP_KERNEL);
-	priv->rx_buf_dma = devm_kcalloc(&pdev->dev, priv->soc->rx_ring_size,
-					sizeof(*priv->rx_buf_dma), GFP_KERNEL);
+	priv->rx_buf = devm_kcalloc(&pdev->dev, priv->soc->rx_ring_size,
+				    sizeof(*priv->rx_buf), GFP_KERNEL);
 	priv->tx_skb = devm_kcalloc(&pdev->dev, priv->soc->tx_ring_size,
 				    sizeof(*priv->tx_skb), GFP_KERNEL);
-	if (!priv->rx_skb || !priv->rx_buf_dma || !priv->tx_skb)
+	if (!priv->rx_buf || !priv->tx_skb)
 		return -ENOMEM;
 
 	priv->gmac_rst = devm_reset_control_get_optional_exclusive(&pdev->dev,
