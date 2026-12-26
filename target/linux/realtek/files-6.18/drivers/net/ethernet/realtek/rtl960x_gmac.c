@@ -11,6 +11,7 @@
 #include <linux/module.h>
 #include <linux/netdevice.h>
 #include <linux/of.h>
+#include <linux/of_net.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/reset.h>
@@ -714,7 +715,7 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 	dev->min_mtu = ETH_MIN_MTU;
 	dev->max_mtu = RX_MAX_FRAME_LEN - ETH_HLEN - ETH_FCS_LEN;
 
-	ret = platform_get_ethdev_address(&pdev->dev, dev);
+	ret = of_get_ethdev_address(pdev->dev.of_node, dev);
 	if (ret == -EPROBE_DEFER)
 		return ret;
 	if (ret)
