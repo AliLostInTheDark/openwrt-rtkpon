@@ -127,6 +127,7 @@ struct rtl960x_vlan_layout {
  * @phylink_get_caps: see &struct dsa_switch_ops
  * @sds_pcs_ops: PCS of the SerDes, NULL if not supported
  * @sds_port: port with the SerDes, its link state is set by the driver
+ * @has_loop_detect: the switch can send probes to detect loops
  */
 struct rtl960x_soc_data {
 	u8 num_ports;
@@ -155,6 +156,7 @@ struct rtl960x_soc_data {
 
 	const struct phylink_pcs_ops *sds_pcs_ops;
 	u8 sds_port;
+	bool has_loop_detect;
 };
 
 struct rtl960x_dsa {
@@ -169,6 +171,11 @@ struct rtl960x_dsa {
 	 */
 	struct mutex l2_lock;
 	struct mutex map_lock;
+	struct mutex stp_lock;		/* protects stp_state and loop_* */
+	struct delayed_work loop_work;
+	unsigned long loop_end;		/* when to unblock the ports */
+	u32 loop_blocked;		/* ports blocked because of a loop */
+	u8 stp_state[RTL960X_MAX_PORTS];	/* state set by DSA */
 	struct phylink_pcs pcs;
 	u16 phy_page[RTL960X_MAX_PORTS];	/* page selected in each PHY */
 	u16 pvid[RTL960X_MAX_PORTS];	/* shadow of each port's PVID */

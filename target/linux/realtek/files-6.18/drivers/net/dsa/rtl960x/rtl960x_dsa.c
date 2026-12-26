@@ -71,6 +71,17 @@
 #define   RTL9601D_METER_CFG_PACKETS		BIT(17)
 #define   RTL9601D_METER_CFG_BURST		GENMASK(16, 1)
 
+/* Loop detection, the switch reports the port on which a probe comes back */
+#define RTL9601D_RLDP_CTRL			0x1a000
+#define   RTL9601D_RLDP_CTRL_EN			BIT(0)
+#define RTL9601D_RLDP_PORTS			0x1a01c
+#define RTL9601D_RLDP_LOOP			0x1a028
+#define RTL9601D_RLDP_PEER			0x1a02c
+#define   RTL9601D_RLDP_PEER_MASK(port)		(GENMASK(2, 0) << ((port) * 3))
+
+#define RTL9601D_LOOP_POLL_INTERVAL		HZ
+#define RTL9601D_LOOP_HOLD_TIME			(30 * HZ)
+
 #define RTL9601D_CPU_TAG_CTRL			0x23030
 #define   RTL9601D_CPU_TAG_AWARE		BIT(9)
 #define   RTL9601D_CPU_TAG_INSERT		BIT(8)
@@ -877,12 +888,17 @@ static void rtl960x_port_fast_age(struct dsa_switch *ds, int port)
 			port, ERR_PTR(ret));
 }
 
-static void rtl960x_port_stp_state_set(struct dsa_switch *ds, int port,
-				       u8 state)
+static void rtl960x_port_apply_stp_state(struct rtl960x_dsa *priv, int port)
 {
-	struct rtl960x_dsa *priv = ds->priv;
+	u8 state = priv->stp_state[port];
 	enum rtl960x_stp_state val;
 	int msti;
+
+	lockdep_assert_held(&priv->stp_lock);
+
+	/* A port with a loop stays blocked, whatever state DSA has set */
+	if ((priv->loop_blocked & BIT(port)) && state != BR_STATE_DISABLED)
+		state = BR_STATE_BLOCKING;
 
 	switch (state) {
 	case BR_STATE_DISABLED:
@@ -914,6 +930,129 @@ static void rtl960x_port_stp_state_set(struct dsa_switch *ds, int port,
 				   RTL960X_MSTI_CTRL_PORT_STATE_MASK(msti),
 				   field_prep(RTL960X_MSTI_CTRL_PORT_STATE_MASK(msti),
 					      val));
+}
+
+static void rtl960x_port_stp_state_set(struct dsa_switch *ds, int port,
+				       u8 state)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	guard(mutex)(&priv->stp_lock);
+
+	/* The port is disabled when it loses its link, which ends a loop */
+	if (state == BR_STATE_DISABLED)
+		priv->loop_blocked &= ~BIT(port);
+
+	priv->stp_state[port] = state;
+	rtl960x_port_apply_stp_state(priv, port);
+}
+
+static void rtl9601d_set_loop_blocked(struct rtl960x_dsa *priv, u32 ports)
+{
+	unsigned long changed = priv->loop_blocked ^ ports;
+	int port;
+
+	lockdep_assert_held(&priv->stp_lock);
+
+	priv->loop_blocked = ports;
+
+	for_each_set_bit(port, &changed, priv->soc->num_ports) {
+		if (ports & BIT(port))
+			dev_warn(priv->dev, "loop detected, blocking port %d\n",
+				 port);
+		else
+			dev_info(priv->dev, "loop ended, unblocking port %d\n",
+				 port);
+
+		rtl960x_port_apply_stp_state(priv, port);
+	}
+}
+
+static int rtl9601d_check_loops(struct rtl960x_dsa *priv)
+{
+	u32 val, peers, blocked;
+	unsigned long loops;
+	int port, peer, ret;
+
+	guard(mutex)(&priv->stp_lock);
+
+	ret = regmap_read(priv->map, RTL9601D_RLDP_LOOP, &val);
+	if (ret)
+		return ret;
+
+	ret = regmap_read(priv->map, RTL9601D_RLDP_PEER, &peers);
+	if (ret)
+		return ret;
+
+	loops = val & GENMASK(priv->soc->num_ports - 1, 0);
+	blocked = priv->loop_blocked;
+
+	for_each_set_bit(port, &loops, priv->soc->num_ports) {
+		peer = field_get(RTL9601D_RLDP_PEER_MASK(port), peers);
+
+		/* The report can be older than the loss of a link at either end */
+		if (priv->stp_state[port] == BR_STATE_DISABLED ||
+		    priv->stp_state[peer] == BR_STATE_DISABLED) {
+			__clear_bit(port, &loops);
+			continue;
+		}
+
+		/* It is enough to block one end of a loop between two ports */
+		if (!(blocked & BIT(peer)))
+			blocked |= BIT(port);
+	}
+
+	if (blocked != priv->loop_blocked) {
+		rtl9601d_set_loop_blocked(priv, blocked);
+
+		/* The loop moved addresses to the wrong port */
+		for_each_set_bit(port, &loops, priv->soc->num_ports)
+			rtl960x_port_fast_age(priv->ds, port);
+	}
+
+	/*
+	 * It is not known if the probes pass a blocked port in all cases, so do
+	 * not unblock it at once. A loop that still exists is detected again.
+	 */
+	if (loops)
+		priv->loop_end = jiffies + RTL9601D_LOOP_HOLD_TIME;
+	else if (blocked && time_after(jiffies, priv->loop_end))
+		rtl9601d_set_loop_blocked(priv, 0);
+
+	return 0;
+}
+
+static void rtl9601d_loop_work(struct work_struct *work)
+{
+	struct rtl960x_dsa *priv = container_of(to_delayed_work(work),
+						struct rtl960x_dsa, loop_work);
+	int ret;
+
+	ret = rtl9601d_check_loops(priv);
+	if (ret)
+		dev_err_ratelimited(priv->dev, "failed to check for loops: %pe\n",
+				    ERR_PTR(ret));
+
+	schedule_delayed_work(&priv->loop_work, RTL9601D_LOOP_POLL_INTERVAL);
+}
+
+static int rtl9601d_start_loop_detect(struct rtl960x_dsa *priv)
+{
+	int ret;
+
+	ret = regmap_write(priv->map, RTL9601D_RLDP_PORTS,
+			   dsa_user_ports(priv->ds));
+	if (ret)
+		return ret;
+
+	ret = regmap_write(priv->map, RTL9601D_RLDP_CTRL,
+			   RTL9601D_RLDP_CTRL_EN);
+	if (ret)
+		return ret;
+
+	schedule_delayed_work(&priv->loop_work, RTL9601D_LOOP_POLL_INTERVAL);
+
+	return 0;
 }
 
 static enum dsa_tag_protocol rtl960x_dsa_get_tag_protocol(struct dsa_switch *ds,
@@ -1059,7 +1198,25 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
 			return ret;
 	}
 
-	return rtl960x_setup_user_mdio(ds);
+	ret = rtl960x_setup_user_mdio(ds);
+	if (ret)
+		return ret;
+
+	if (priv->soc->has_loop_detect)
+		return rtl9601d_start_loop_detect(priv);
+
+	return 0;
+}
+
+static void rtl960x_dsa_teardown(struct dsa_switch *ds)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	if (!priv->soc->has_loop_detect)
+		return;
+
+	cancel_delayed_work_sync(&priv->loop_work);
+	regmap_write(priv->map, RTL9601D_RLDP_CTRL, 0);
 }
 
 static int rtl960x_port_bridge_join(struct dsa_switch *ds, int port,
@@ -1397,6 +1554,7 @@ static const struct phylink_mac_ops rtl960x_dsa_phylink_mac_ops = {
 static const struct dsa_switch_ops rtl960x_dsa_ops = {
 	.get_tag_protocol	= rtl960x_dsa_get_tag_protocol,
 	.setup			= rtl960x_dsa_setup,
+	.teardown		= rtl960x_dsa_teardown,
 	.preferred_default_local_cpu_port = rtl960x_dsa_preferred_default_local_cpu_port,
 	.phylink_get_caps	= rtl960x_dsa_phylink_get_caps,
 	.port_bridge_join	= rtl960x_port_bridge_join,
@@ -1456,6 +1614,12 @@ static int rtl960x_dsa_probe(struct platform_device *pdev)
 	ret = devm_mutex_init(dev, &priv->map_lock);
 	if (ret)
 		return ret;
+
+	ret = devm_mutex_init(dev, &priv->stp_lock);
+	if (ret)
+		return ret;
+
+	INIT_DELAYED_WORK(&priv->loop_work, rtl9601d_loop_work);
 
 	priv->map = syscon_node_to_regmap(dev->of_node);
 	if (IS_ERR(priv->map))
@@ -1878,6 +2042,7 @@ static const struct rtl960x_soc_data rtl9601d_soc_data = {
 	.phylink_get_caps = rtl9601d_phylink_get_caps,
 	.sds_pcs_ops = &rtl9601d_pcs_ops,
 	.sds_port = 0,
+	.has_loop_detect = true,
 };
 
 static const struct of_device_id rtl960x_dsa_of_match[] = {
