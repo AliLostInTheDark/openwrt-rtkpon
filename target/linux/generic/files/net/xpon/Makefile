@@ -15,4 +15,5 @@ xpon-y := \
 	rule.o \
 	uni.o \
 	leds.o \
+	genl.o \
 	ploam.o
