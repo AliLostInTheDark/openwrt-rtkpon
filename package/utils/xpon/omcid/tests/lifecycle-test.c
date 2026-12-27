@@ -93,6 +93,21 @@ static void identity_defaults(void)
 	omci_agent_cleanup(&dev);
 }
 
+static void test_vlan_map(void)
+{
+	struct omcid ctx = {};
+
+	CHECK(!parse_vlan_map(&ctx, " 100:10 s200:30") && ctx.vlan_maps == 2);
+	CHECK(ctx.vlan_map[0].wan == 100 && ctx.vlan_map[0].lan == 10 &&
+	      !ctx.vlan_map[0].stacked);
+	CHECK(ctx.vlan_map[1].wan == 200 && ctx.vlan_map[1].lan == 30 &&
+	      ctx.vlan_map[1].stacked);
+	CHECK(!parse_vlan_map(&ctx, "") && !ctx.vlan_maps);
+	CHECK(parse_vlan_map(&ctx, "100:4095") == -EINVAL);
+	CHECK(parse_vlan_map(&ctx, "100:10x") == -EINVAL);
+	CHECK(parse_vlan_map(&ctx, "100") == -EINVAL);
+}
+
 int main(void)
 {
 	struct omcid ctx = { .restoring = true };
@@ -104,6 +119,7 @@ int main(void)
 	struct omci_mib_object object;
 	unsigned int before;
 
+	test_vlan_map();
 	identity_defaults();
 	ctx.transport.family = 37;
 	ctx.transport.generation = 1;

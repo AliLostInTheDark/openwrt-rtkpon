@@ -800,6 +800,22 @@ static void put_vlan(struct omcid_request *r, const struct omci_backend_service 
 	put_u16(r, XPON_ATTR_ACT_OUTER_VID, s->vlan);
 }
 
+/* The LAN side of a VLAN is up to the user, whatever the OLT asks for. */
+static void map_vlan(const struct omcid *ctx, struct omci_backend_service *s)
+{
+	unsigned int i;
+
+	if (!(s->flags & OMCI_BACKEND_SVC_VLAN))
+		return;
+	for (i = 0; i < ctx->vlan_maps; i++) {
+		if (ctx->vlan_map[i].wan != s->vlan)
+			continue;
+		s->uni_vlan = ctx->vlan_map[i].lan;
+		s->uni_mode = ctx->vlan_map[i].stacked ? OMCI_UNI_VLAN_STACKED :
+							 OMCI_UNI_VLAN_TRANSLATE;
+	}
+}
+
 /*
  * Install a service as a rule. It has to wait (-EAGAIN) for its GEM port and
  * its T-CONT. Both follow when the OLT assigns the Alloc-ID, and the resulting
@@ -807,6 +823,7 @@ static void put_vlan(struct omcid_request *r, const struct omci_backend_service 
  */
 static int set_service(struct omcid *ctx, const struct omci_backend_service *s)
 {
+	struct omci_backend_service mapped = *s;
 	bool upstream = s->direction & OMCI_GEM_PORT_DIRECTION_UNI_TO_ANI;
 	const struct tcont *t = find_tcont(s->tcont_entity);
 	const struct gem *g = find_gem(s->gem_port);
@@ -826,14 +843,15 @@ static int set_service(struct omcid *ctx, const struct omci_backend_service *s)
 	put_u32(&r, XPON_ATTR_ID, s->cookie);
 	put_u8(&r, XPON_ATTR_RULE_DIR, s->flags & OMCI_BACKEND_SVC_MULTICAST ?
 	       XPON_UAPI_RULE_DOWNSTREAM : s->direction);
-	put_u16(&r, XPON_ATTR_RULE_PRIORITY, rule_priority(s));
+	map_vlan(ctx, &mapped);
+	put_u16(&r, XPON_ATTR_RULE_PRIORITY, rule_priority(&mapped));
 	put_u8(&r, XPON_ATTR_RULE_MULTICAST, !!(s->flags & OMCI_BACKEND_SVC_MULTICAST));
 	put_u16(&r, XPON_ATTR_UNI_ID, uni_id(ctx, s->uni_entity));
 	put_u16(&r, XPON_ATTR_WIRE_ID, s->gem_port);
 	put_u8(&r, XPON_ATTR_QUEUE, s->queue);
 	if (upstream)
 		put_u16(&r, XPON_ATTR_ALLOC_ID, t->alloc_id);
-	put_vlan(&r, s);
+	put_vlan(&r, &mapped);
 	return request(ctx, &r);
 }
 

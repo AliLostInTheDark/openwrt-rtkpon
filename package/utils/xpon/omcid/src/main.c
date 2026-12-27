@@ -489,6 +489,32 @@ static void set_identity(struct omcid *ctx)
 		fprintf(stderr, "omcid: invalid serial number \"%s\", not set\n", serial);
 }
 
+/*
+ * OMCID_VLAN_MAP: "100:10" gives VLAN 100 of the network the ID 10 on the LAN,
+ * and "s200:30" stands for tag 200 over tag 30.
+ */
+static int parse_vlan_map(struct omcid *ctx, const char *list)
+{
+	unsigned int wan, lan;
+	bool stacked;
+	int len;
+
+	ctx->vlan_maps = 0;
+	for (list += strspn(list, " "); *list; list += len) {
+		stacked = *list == 's';
+		list += stacked;
+		if (sscanf(list, "%u:%u %n", &wan, &lan, &len) != 2 ||
+		    !wan || wan > 4094 || !lan || lan > 4094)
+			return -EINVAL;
+		if (ctx->vlan_maps == OMCID_VLAN_MAPS)
+			return -ENOSPC;
+		ctx->vlan_map[ctx->vlan_maps++] = (struct omcid_vlan_map) {
+			.wan = wan, .lan = lan, .stacked = stacked,
+		};
+	}
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	struct omcid ctx = { .transport.fd = -1, .restoring = true };
@@ -500,6 +526,7 @@ int main(int argc, char **argv)
 	u32 device = 0;
 	int opt, ret, listener = -1, lock = -1;
 	bool initialized = false, fresh, enabled, trace = false, release = false;
+	const char *vlan_map = getenv("OMCID_VLAN_MAP");
 	const char *stage = "lock";
 
 	while ((opt = getopt(argc, argv, "d:s:p:trh")) != -1) {
@@ -539,6 +566,9 @@ int main(int argc, char **argv)
 	if (ret > 0)
 		fprintf(stderr, "omcid: loaded %d custom OLT profile(s) from %s\n",
 			ret, OMCI_OLT_PROFILES_DEFAULT_PATH);
+	if (vlan_map && parse_vlan_map(&ctx, vlan_map))
+		fprintf(stderr, "omcid: invalid VLAN map \"%s\", used up to the error\n",
+			vlan_map);
 	snprintf(state, sizeof(state), "/tmp/omcid-%u.state", device);
 	if (!ctx.checkpoint)
 		ctx.checkpoint = state;

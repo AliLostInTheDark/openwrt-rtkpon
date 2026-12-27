@@ -28,8 +28,12 @@ load_factory_identity() {
 	done < "$FACTORY_FILE"
 }
 
+add_vlan_map() {
+	append vlan_map "$2$1"
+}
+
 start_service() {
-	local mode trace transmit serial password
+	local mode trace transmit serial password vlan_map
 
 	config_load xpon
 	config_get mode main mode gpon
@@ -39,6 +43,8 @@ start_service() {
 	config_get_bool transmit main transmit 1
 	config_get serial main serial
 	config_get password main password
+	config_list_foreach main vlan_translate add_vlan_map
+	config_list_foreach main vlan_stack add_vlan_map s
 
 	mkdir -p /var/run
 	load_factory_identity
@@ -50,7 +56,8 @@ start_service() {
 	# range as soon as omcid owns the device; omci.main.transmit 0 holds it
 	[ "$transmit" = 1 ] && procd_append_param command -r
 	# A restart reloads /tmp/omcid-0.state; give up after repeated failures.
-	procd_set_param env OMCID_SERIAL="$serial" OMCID_PASSWORD="$password"
+	procd_set_param env OMCID_SERIAL="$serial" OMCID_PASSWORD="$password" \
+		OMCID_VLAN_MAP="$vlan_map"
 	procd_set_param respawn 3600 5 5
 	procd_set_param stdout 1
 	procd_set_param stderr 1
@@ -58,5 +65,5 @@ start_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger xpon
+	procd_add_reload_trigger xpon omci
 }

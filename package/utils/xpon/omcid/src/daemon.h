@@ -25,6 +25,13 @@ struct omcid_olt_watch {
 	bool active, down, had_outage;
 };
 
+/* A VLAN of the network that the user wants under another ID on the LAN */
+struct omcid_vlan_map {
+	u16 wan, lan;
+	bool stacked;	/* @wan is the outer tag over @lan */
+};
+#define OMCID_VLAN_MAPS 16
+
 struct omcid {
 	struct omcid_transport transport;
 	struct omci_device engine;
@@ -41,6 +48,8 @@ struct omcid {
 	u16 veip_saved;
 	/* A deferred checkpoint: when it is due, and when it first was. */
 	unsigned long save_due, save_first;
+	struct omcid_vlan_map vlan_map[OMCID_VLAN_MAPS];
+	unsigned int vlan_maps;
 	FILE *trace;
 	struct omcid_olt_watch olt;
 };

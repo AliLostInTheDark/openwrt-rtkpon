@@ -21,7 +21,7 @@ static unsigned int checks, writes;
 static struct { u16 id, slot, entity; } assigned[8];
 static unsigned int assigned_count;
 static struct { u16 port, alloc_id; } gems[8];
-static u16 service_alloc;
+static u16 service_alloc, match_vid, new_vid;
 
 int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	      struct omcid_message *out)
@@ -52,6 +52,10 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 		return 0;
 	case XPON_CMD_RULE_NEW:
 		service_alloc = alloc_id;
+		match_vid = tb[XPON_ATTR_MATCH_OUTER_VID] ?
+			get_u16(tb[XPON_ATTR_MATCH_OUTER_VID]) : 0;
+		new_vid = tb[XPON_ATTR_ACT_OUTER_VID] ?
+			get_u16(tb[XPON_ATTR_ACT_OUTER_VID]) : 0;
 		return 0;
 	case XPON_CMD_UNI_SET:
 		return get_u16(tb[XPON_ATTR_UNI_ID]) > 2 ? -ENOENT : 0;
@@ -143,6 +147,21 @@ int main(void)
 	CHECK(assigned[1].entity == TCONT_BASE && assigned[0].entity == TCONT_BASE + 1);
 	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
 				  NULL, 0) && service_alloc == 794);
+
+	/* The user's VLAN on the LAN wins over that of the OLT. */
+	service.flags = OMCI_BACKEND_SVC_VLAN;
+	service.vlan = 100;
+	service.uni_mode = OMCI_UNI_VLAN_SAME;
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
+				  NULL, 0) && match_vid == 100 && !new_vid);
+	ctx.vlan_map[0] = (struct omcid_vlan_map) { .wan = 100, .lan = 10 };
+	ctx.vlan_maps = 1;
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
+				  NULL, 0) && match_vid == 10 && new_vid == 100);
+	service.vlan = 101;
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
+				  NULL, 0) && match_vid == 101 && !new_vid);
+	ctx.vlan_maps = 0;
 
 	/* What the OLT writes comes first. */
 	CHECK(!tcont(&ctx, TCONT_BASE + 1, 794));
