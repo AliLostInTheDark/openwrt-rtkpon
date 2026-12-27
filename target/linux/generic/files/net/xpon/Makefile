@@ -17,3 +17,6 @@ xpon-y := \
 	leds.o \
 	genl.o \
 	ploam.o
+
+obj-$(CONFIG_XPON_DIAG) += xpon-diag.o
+xpon-diag-y := diag.o
