@@ -31,6 +31,10 @@ let retry_polls = 0;
 const MAX_EVENTS = 64;
 const GPON_REACTIVATE_PATH = '/sys/class/net/pon0/device/reactivate';
 const GPON_LOG_PATH = '/proc/gpon_log';
+
+/* The netlink interface of the xPON core, on the targets that have it. */
+let core = null;
+try { core = require('xpon.status'); } catch (e) {}
 let event_log = {};
 let prev_obs = {};
 
@@ -910,7 +914,9 @@ const methods = {
 			if (omci.mib_reset(device) == null)
 				return native_error(request, 're_register_mib_reset');
 			apply_uci_section(section, device);
-			if (access(GPON_REACTIVATE_PATH))
+			if (core)
+				driver_bounced = !!core.restart();
+			else if (access(GPON_REACTIVATE_PATH))
 				driver_bounced = !!writefile(GPON_REACTIVATE_PATH, '1\n');
 			record_event(device, 'control',
 				driver_bounced ? 'Manual PON re-registration triggered (O1->O5)' : 'Manual OMCI MIB reset & re-apply triggered');

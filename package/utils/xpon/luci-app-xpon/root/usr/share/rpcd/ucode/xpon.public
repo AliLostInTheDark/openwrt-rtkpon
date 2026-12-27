@@ -12,6 +12,10 @@ import { readfile, lsdir } from 'fs';
 
 const PON = '/sys/class/net/pon0/device';
 
+/* The netlink interface of the xPON core, on the targets that have it. */
+let core = null;
+try { core = require('xpon.status'); } catch (e) {}
+
 /* Fields of /var/run/epon-oamd.json that are status, not credentials. */
 const oam_fields = [
 	'generation', 'registered', 'oam', 'ctc', 'ctc_version', 'auth',
@@ -42,6 +46,9 @@ function words(raw) {
  * GPON driver exposes the BOSA through hwmon (mV, mA, uW).
  */
 function ddm() {
+	if (core)
+		return core.ddm();
+
 	let out = words(read(`${PON}/bosa_ddm`));
 	let dir = filter(lsdir(`${PON}/hwmon`) ?? [], (d) => match(d, /^hwmon[0-9]+$/))[0];
 
@@ -97,7 +104,8 @@ function management_links() {
 const methods = {
 	status: {
 		call: function() {
-			let mode = read('/sys/class/xpon/pon0/mode_current') || null;
+			let mode = core ? core.status()?.mode :
+				   read('/sys/class/xpon/pon0/mode_current') || null;
 			let out = {
 				mode,
 				management_links: management_links(),

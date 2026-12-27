@@ -265,6 +265,8 @@ static int recv_for_seq(struct omci_nl *ctx, uint32_t seq,
 	}
 }
 
+static int resolve_family(struct omci_nl *ctx);
+
 static int request_exec(struct omci_nl *ctx, struct nl_request *req,
 			bool expect_reply, reply_cb_t cb, void *arg)
 {
@@ -290,6 +292,16 @@ static int request_exec(struct omci_nl *ctx, struct nl_request *req,
 				return -EPROTO;
 			return expect_reply && cb ? cb(n, arg) : 0;
 		}
+	}
+	/*
+	 * Look the family up only if omcid did not answer. The kernel runs
+	 * modprobe for a family that it does not have.
+	 */
+	if (!req->nlh->nlmsg_type) {
+		ret = resolve_family(ctx);
+		if (ret)
+			return ret;
+		req->nlh->nlmsg_type = ctx->family_id;
 	}
 	ret = nl_send_request(ctx, req);
 	if (ret)
@@ -366,12 +378,7 @@ static int omci_nl_open(struct omci_nl *ctx)
 	}
 	ctx->portid = local.nl_pid;
 	ctx->seq = (uint32_t)getpid();
-	ret = resolve_family(ctx);
-	if (ret) {
-		close(ctx->fd);
-		ctx->fd = -1;
-		return ret;
-	}
+	ctx->family_version = OMCI_GENL_VERSION;
 	return 0;
 }
 
@@ -914,6 +921,14 @@ static uc_value_t *uc_family(uc_vm_t *vm, size_t nargs)
 	(void)nargs;
 
 	ret = omci_nl_open(&ctx);
+	if (!ret) {
+		ret = resolve_family(&ctx);
+		/* The xPON core has no OMCI family: only omcid answers. */
+		if (ret == -ENOENT)
+			ret = 0;
+		if (ret)
+			omci_nl_close(&ctx);
+	}
 	if (ret) {
 		set_errno_error(ret, "resolve OMCI Generic Netlink family");
 		return NULL;

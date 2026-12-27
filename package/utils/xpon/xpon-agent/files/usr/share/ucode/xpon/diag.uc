@@ -198,9 +198,7 @@ const config_names = [
 const readiness = [
 	'no netdev', 'no PHY', 'no laser driver', 'calibrating', 'ready', 'active', 'faulted'
 ];
-const registration = [
-	'down', 'discovery', 'ranging', 'registering', 'operational', 'popup', 'emergency stop'
-];
+const registration = require('xpon.status').registration;
 const secrets = { serial_number: true, password: true, reg_id: true, loid: true, loid_password: true };
 
 /* The whole state of the core, one line for each object. */

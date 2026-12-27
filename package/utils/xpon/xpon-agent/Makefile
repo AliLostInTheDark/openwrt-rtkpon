@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=5
+PKG_RELEASE:=6
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 PKG_FLAGS:=nonshared
@@ -57,6 +57,8 @@ ifdef CONFIG_TARGET_realtek_rtl9601
 	$(INSTALL_DIR) $(1)/usr/share/ucode/xpon
 	$(INSTALL_DATA) ./files/usr/share/ucode/xpon/diag.uc \
 		$(1)/usr/share/ucode/xpon/diag.uc
+	$(INSTALL_DATA) ./files/usr/share/ucode/xpon/status.uc \
+		$(1)/usr/share/ucode/xpon/status.uc
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/xpon-diag $(1)/usr/sbin/xpon-diag
   endef

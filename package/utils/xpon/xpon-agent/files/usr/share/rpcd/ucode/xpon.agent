@@ -12,6 +12,10 @@ const XPON_SYSFS = '/sys/class/xpon/pon0';
 const PON_DEV = '/sys/class/net/pon0/device';
 const ROGUE_FILE = '/etc/xpon-rogue';
 
+/* The netlink interface of the xPON core, on the targets that have it. */
+let core = null;
+try { core = require('xpon.status'); } catch (e) {}
+
 function read_str(path) {
 	return trim(readfile(path) ?? '');
 }
@@ -29,6 +33,9 @@ function parse_kv(raw) {
 }
 
 function read_ddm() {
+	if (core)
+		return core.ddm();
+
 	let out = parse_kv(read_str(`${PON_DEV}/bosa_ddm`));
 
 	if (length(out)) {
@@ -79,6 +86,10 @@ function read_epon() {
 const methods = {
 	status: {
 		call: function() {
+			if (core)
+				return { ...(core.status() ?? { mode: null, modes_available: [] }),
+					 ddm: core.ddm(), thresholds: {} };
+
 			let mode = read_str(`${XPON_SYSFS}/mode_current`) || null;
 			let avail = split(read_str(`${XPON_SYSFS}/mode_available`), /\s+/);
 			let out = {
@@ -121,6 +132,8 @@ const methods = {
 			c.set('xpon', 'main', 'mode', mode);
 			c.commit('xpon');
 
+			if (req.args.apply && core)
+				return { error: 'the mode applies after a restart' };
 			if (req.args.apply) {
 				if (writefile(`${XPON_SYSFS}/mode_current`, `${mode}\n`) == null)
 					return { error: 'failed to apply mode to kernel' };
