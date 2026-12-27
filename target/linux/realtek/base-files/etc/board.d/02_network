@@ -26,9 +26,11 @@ realtek_setup_interfaces()
 	case $board in
 	alphion,asee-1447|\
 	bt-pon,bt-g711ax|\
-	eltex,rg-5520|\
-	vsol,v2802rh)
+	eltex,rg-5520)
 		ucidef_set_interface_lan "$lan_list"
+		;;
+	vsol,v2802rh)
+		ucidef_set_interface_lan "$lan_list pon0"
 		;;
 	bananapi,bpi-rt2|\
 	buffalo,wsr-1500ax2s)

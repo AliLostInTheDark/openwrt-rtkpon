@@ -70,13 +70,13 @@
 			gpios = <&gpio1 9 GPIO_ACTIVE_LOW>;
 		};
 
-		led-pon {
+		led_pon: led-pon {
 			function = "pon";
 			color = <LED_COLOR_ID_GREEN>;
 			gpios = <&gpio1 3 GPIO_ACTIVE_LOW>;
 		};
 
-		led-los {
+		led_los: led-los {
 			function = "los";
 			color = <LED_COLOR_ID_RED>;
 			gpios = <&gpio0 26 GPIO_ACTIVE_LOW>;
@@ -94,6 +94,36 @@
 &gmac0 {
 	nvmem-cells = <&macaddr_ubootenv_ethaddr 0>;
 	nvmem-cell-names = "mac-address";
+};
+
+&i2c1 {
+	status = "okay";
+
+	i2c@0 {
+		reg = <0>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		clock-frequency = <400000>;
+
+		bosa: laser-driver@51 {
+			compatible = "semtech,gn25l95";
+			reg = <0x51>;
+			#bob-cells = <0>;
+			nvmem-cells = <&bosa_calibration>;
+			nvmem-cell-names = "calibration";
+			semtech,sff-image;
+			tx-disable-gpios = <&gpio0 13 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
+&pon {
+	status = "okay";
+
+	bobs = <&bosa>;
+	leds = <&led_pon>, <&led_los>;
+	led-names = "pon", "los";
+	xpon-unis = <&port_lan1>, <&port_lan2>;
 };
 
 &spi0 {
@@ -138,6 +168,16 @@
 				label = "factory";
 				reg = <0x2c000 0x4000>;
 				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					bosa_calibration: calibration@3c00 {
+						reg = <0x3c00 0x400>;
+					};
+				};
 			};
 
 			partition@30000 {
@@ -151,18 +191,31 @@
 
 &switch0 {
 	ethernet-ports {
-		port@0 {
+		port_lan2: port@0 {
 			reg = <0>;
 			label = "lan2";
 			phy-handle = <&phy7>;
 			phy-mode = "2500base-x";
 		};
 
-		port@1 {
+		port_lan1: port@1 {
 			reg = <1>;
 			label = "lan1";
 			phy-handle = <&gphy1>;
 			phy-mode = "internal";
+		};
+
+		port@2 {
+			reg = <2>;
+			label = "pon0";
+			phy-mode = "internal";
+			nvmem-cells = <&macaddr_ubootenv_ethaddr 1>;
+			nvmem-cell-names = "mac-address";
+
+			fixed-link {
+				speed = <2500>;
+				full-duplex;
+			};
 		};
 	};
 };
