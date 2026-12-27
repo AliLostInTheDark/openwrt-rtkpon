@@ -170,8 +170,7 @@ enum {
 
 #define OMCI_ANI_G_ENTITY_ID		0x8001
 #define OMCI_ETHERNET_SLOT		0x01
-#define OMCI_NOKIA_VEIP_ENTITY_ID	0x0601
-#define OMCI_VEIP_ENTITY_ID		0x0a01
+#define OMCI_VEIP_ENTITY_ID		0x0601
 #define OMCI_GPON_SLOT			0x80
 #define OMCI_ETHERNET_UNIT_TYPE		47
 #define OMCI_VEIP_UNIT_TYPE		48
@@ -971,9 +970,12 @@ omci_agent_seed_profile_locked(struct omci_device *odev, u8 profile)
 	}
 }
 
-static u16 omci_agent_veip_for_profile(const struct omci_agent *agent, u8 profile);
-static int omci_agent_move_veip_default(struct omci_device *odev, u16 entity);
-
+/*
+ * Replace the vendor MEs of @old_profile by those of @new_profile and resolve
+ * the services again. What the OLT provisioned stays. The new profile is only
+ * in effect while the services are resolved: the caller makes it permanent once
+ * the backend has accepted it too.
+ */
 static int
 omci_agent_profile_reconcile_locked(struct omci_device *odev,
 				    u8 old_profile, u8 new_profile)
@@ -998,20 +1000,6 @@ omci_agent_profile_reconcile_locked(struct omci_device *odev,
 	if (ret)
 		return ret;
 	agent->profile_effective = new_profile;
-	/*
-	 * The profile's own MEs name its VEIP; without an OLT MIB Reset
-	 * nothing else would move the ONU-created VEIP there.
-	 */
-	if (omci_agent_veip_for_profile(agent, old_profile) !=
-	    omci_agent_veip_for_profile(agent, new_profile)) {
-		ret = omci_agent_move_veip_default(odev,
-				omci_agent_veip_for_profile(agent, new_profile));
-		/* -EBUSY: the OLT already provisioned the current VEIP; it stays. */
-		if (ret && ret != -EBUSY) {
-			agent->profile_effective = old_profile;
-			return ret;
-		}
-	}
 	ret = omci_agent_reconcile_services_locked(odev);
 	agent->profile_effective = old_profile;
 	if (ret && ret != -EOPNOTSUPP)
@@ -1396,24 +1384,17 @@ omci_agent_add_equipment_default(struct omci_agent *agent,
 
 /*
  * G.988 9.5.5 lets the ONU choose the ME ID of its VEIP, but an OLT may be
- * provisioned for a fixed one: Nokia OLTs mostly for that of slot 6. An ID the
- * user configured takes precedence, then the one the OLT was seen to use.
+ * provisioned for a fixed one, mostly that of slot 6. An ID the user configured
+ * takes precedence, then the one the OLT was seen to use.
  */
-static u16 omci_agent_veip_for_profile(const struct omci_agent *agent, u8 profile)
+static u16 omci_agent_veip(const struct omci_agent *agent)
 {
 	if (agent->config.veip_slot)
 		return OMCI_UNI_ENTITY_ID(agent->config.veip_slot, 1);
 	if (agent->veip_learned)
 		return agent->veip_learned;
-	if (profile == OMCI_OLT_PROFILE_NOKIA_ALCL)
-		return OMCI_NOKIA_VEIP_ENTITY_ID;
 
 	return OMCI_VEIP_ENTITY_ID;
-}
-
-static u16 omci_agent_veip(const struct omci_agent *agent)
-{
-	return omci_agent_veip_for_profile(agent, agent->profile_effective);
 }
 
 /* Slot 0 has no equipment, and slot 1 holds that of the Ethernet UNIs. */

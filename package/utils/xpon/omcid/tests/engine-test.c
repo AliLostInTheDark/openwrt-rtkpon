@@ -127,7 +127,7 @@ int main(void)
 	CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_PRIORITY_QUEUE, 0x0007, &object));
 	CHECK(get_unaligned_be32(object.data + 9) == 0x01010007);
 	CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_PRIORITY_QUEUE, 0x0008, &object));
-	CHECK(get_unaligned_be16(object.data + 9) == 0x0a01 && get_unaligned_be16(object.data + 11) == 0);
+	CHECK(get_unaligned_be16(object.data + 9) == 0x0601 && get_unaligned_be16(object.data + 11) == 0);
 	CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_PRIORITY_QUEUE, 0x0010, &object) == -ENOENT);
 	put_unaligned_be16(0x8000, data);
 	put_unaligned_be16(256, data + 2);
@@ -246,12 +246,12 @@ int main(void)
 		u8 create[8];
 		u8 slot;
 
-		/* Default generic profile reports only 0x0a01 */
-		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0a01, &object));
+		/* The generic profile reports only 0x0601 */
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object));
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0301, &object) == -ENOENT);
-		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object) == -ENOENT);
+		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0a01, &object) == -ENOENT);
 
-		/* Under Nokia ALCL profile with default identity: VEIP is 0x0601 */
+		/* So does the Nokia ALCL profile */
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_OLT_PROFILE_FORCE, &profile, 1));
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object));
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0301, &object) == -ENOENT);
@@ -386,9 +386,10 @@ int main(void)
 		/* Back to generic profile */
 		profile = OMCI_OLT_PROFILE_GENERIC;
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_OLT_PROFILE_FORCE, &profile, 1));
-		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0a01, &object));
+		request(&odev, 97, 15, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object));
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0301, &object) == -ENOENT);
-		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object) == -ENOENT);
+		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0a01, &object) == -ENOENT);
 	}
 	omci_agent_channel_changed(&odev, false);
 	CHECK(!odev.agent.last_request && !odev.agent.table_snapshot);
@@ -452,7 +453,7 @@ int main(void)
 	{
 		/*
 		 * In permissive mode, an OLT Get on OMCI_CLASS_VEIP for a
-		 * different slot must move the profile's default VEIP, UNI-G
+		 * different slot must move the default VEIP, UNI-G
 		 * and TR-069 MEs before creating an OLT ghost instance, so
 		 * later Set/MIB reset sees only the learned slot.
 		 */

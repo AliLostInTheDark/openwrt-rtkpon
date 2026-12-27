@@ -79,7 +79,7 @@ int main(void)
 		unsigned long index;
 		unsigned int i;
 
-		/* Four UNIs take queues 0..31; the VEIP's eight moved with it to 0x601. */
+		/* Four UNIs take queues 0..31; the VEIP takes the next eight. */
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_PRIORITY_QUEUE, 0x20, &object));
 		CHECK(get_unaligned_be16(object.data + 9) == 0x0601);
 
