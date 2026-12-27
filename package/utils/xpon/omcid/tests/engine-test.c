@@ -257,6 +257,15 @@ int main(void)
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0301, &object) == -ENOENT);
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0a01, &object) == -ENOENT);
 
+		/* The equipment ID is padded with spaces wherever the OLT reads it */
+		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_EQUIPMENT_ID, "ABC", 3));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_ONU2_G, 0, &object) &&
+		      !memcmp(object.data, "ABC                 ", 20));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CARDHOLDER, 0x0101, &object) &&
+		      !memcmp(object.data + 3, "ABC                 ABC                 ", 40));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CIRCUIT_PACK, 0x0101, &object) &&
+		      !memcmp(object.data + 31, "ABC                 ", 20));
+
 		/* A cloned vendor does not pick the slot. */
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_VENDOR_ID, "ZYOT", 4));
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object));

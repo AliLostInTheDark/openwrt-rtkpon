@@ -1054,6 +1054,16 @@ static u16 omci_mib_count_class(struct omci_agent *agent, u16 class_id)
 	return count;
 }
 
+/* Padded with spaces, as the empty value of G.988 9.1.6 is all spaces. */
+static void omci_agent_put_equipment_id(const struct omci_agent *agent, u8 *data)
+{
+	size_t len = strnlen(agent->config.equipment_id,
+			     sizeof(agent->config.equipment_id));
+
+	memset(data, ' ', sizeof(agent->config.equipment_id));
+	memcpy(data, agent->config.equipment_id, len);
+}
+
 /*
  * Write the configured identity into the MEs that report it. The same values
  * appear in several of them, and the OLT may compare them.
@@ -1071,10 +1081,8 @@ static void omci_agent_refresh_identity_locked(struct omci_agent *agent)
 			       agent->config.software_version[object->entity_id],
 			       OMCI_SOFTWARE_VERSION_LEN);
 		} else if (object->class_id == OMCI_CLASS_CARDHOLDER) {
-			memcpy(object->data + 3, agent->config.equipment_id,
-			       sizeof(agent->config.equipment_id));
-			memcpy(object->data + 23, agent->config.equipment_id,
-			       sizeof(agent->config.equipment_id));
+			omci_agent_put_equipment_id(agent, object->data + 3);
+			omci_agent_put_equipment_id(agent, object->data + 23);
 		} else if (object->class_id == OMCI_CLASS_CIRCUIT_PACK) {
 			memcpy(object->data + 2, agent->config.serial_number,
 			       sizeof(agent->config.serial_number));
@@ -1082,8 +1090,7 @@ static void omci_agent_refresh_identity_locked(struct omci_agent *agent)
 			       sizeof(agent->config.version));
 			memcpy(object->data + 24, agent->config.vendor_id,
 			       sizeof(agent->config.vendor_id));
-			memcpy(object->data + 31, agent->config.equipment_id,
-			       sizeof(agent->config.equipment_id));
+			omci_agent_put_equipment_id(agent, object->data + 31);
 		}
 	}
 
@@ -1110,9 +1117,7 @@ static void omci_agent_refresh_identity_locked(struct omci_agent *agent)
 	object = omci_mib_lookup(agent, OMCI_CLASS_ONU2_G, 0);
 	if (object) {
 		memset(object->data, 0, sizeof(object->data));
-		memcpy(object->data, agent->config.equipment_id,
-		       min(sizeof(agent->config.equipment_id),
-			   sizeof(object->data)));
+		omci_agent_put_equipment_id(agent, object->data);
 		object->data[20] = agent->config.omcc_version;
 		queues = omci_mib_count_class(agent, OMCI_CLASS_PRIORITY_QUEUE);
 		put_unaligned_be16(queues, object->data + 25);
@@ -1330,10 +1335,8 @@ omci_cardholder_default_data(const struct omci_agent *agent, u8 unit_type,
 	data[0] = unit_type;
 	data[1] = unit_type;
 	data[2] = port_count;
-	memcpy(data + 3, agent->config.equipment_id,
-	       sizeof(agent->config.equipment_id));
-	memcpy(data + 23, agent->config.equipment_id,
-	       sizeof(agent->config.equipment_id));
+	omci_agent_put_equipment_id(agent, data + 3);
+	omci_agent_put_equipment_id(agent, data + 23);
 }
 
 static void
@@ -1358,8 +1361,7 @@ omci_circuit_pack_default_data(const struct omci_agent *agent,
 	data[29] = 0;
 	/* The default service model is bridged rather than routed. */
 	data[30] = 0;
-	memcpy(data + 31, agent->config.equipment_id,
-	       sizeof(agent->config.equipment_id));
+	omci_agent_put_equipment_id(agent, data + 31);
 	if (!ani)
 		return;
 
