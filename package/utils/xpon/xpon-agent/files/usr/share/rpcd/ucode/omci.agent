@@ -567,8 +567,11 @@ function apply_uci_section(section, device) {
 	return { success: true, device: device, applied: applied };
 }
 
-function refresh_applied_signature(success) {
-	let section = uci_main(true);
+/*
+ * Takes the section that was applied. UCI may have a newer commit by now,
+ * which the next poll must still see as a change.
+ */
+function refresh_applied_signature(section, success) {
 	let signature = config_signature(section);
 
 	last_config_signature = signature;
@@ -584,7 +587,7 @@ function apply_uci_values(request, device) {
 
 	/* A debug apply to a device other than the configured one must not suppress
 	 * the automatic apply for the device selected in UCI. */
-	refresh_applied_signature(result.success && device == device_from_section(section));
+	refresh_applied_signature(section, result.success && device == device_from_section(section));
 	if (!result.success)
 		return reply_native_error(request, result);
 
@@ -616,7 +619,7 @@ function auto_apply(trigger) {
 	auto_apply_busy = true;
 
 	let result = apply_uci_section(section, device_from_section(section));
-	refresh_applied_signature(result.success);
+	refresh_applied_signature(section, result.success);
 	auto_apply_busy = false;
 
 	if (!result.success)
