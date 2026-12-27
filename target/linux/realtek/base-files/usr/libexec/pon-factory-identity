@@ -1,0 +1,33 @@
+#!/bin/sh
+# Print the identity the vendor gave this ONU, as options of /etc/config/omci
+
+. /lib/functions.sh
+. /lib/functions/system.sh
+. /lib/functions/realtek-rtos.sh
+
+# print_options <settings> <option>=<entry>...
+print_options()
+{
+	local settings="$1"
+	local map value
+
+	shift
+	for map in "$@"; do
+		value=$(echo "$settings" | realtek_rtos_value "${map#*=}")
+		[ -n "$value" ] && echo "${map%%=*}=$value"
+	done
+}
+
+case "$(board_name)" in
+vsol,v2802rh)
+	print_options "$(realtek_rtos_settings factory)" \
+		serial=GPON_SN \
+		vendor_id=PON_VENDOR_ID \
+		equipment_id=GPON_ONU_MODEL \
+		hardware_version=HW_HWVER
+	print_options "$(realtek_rtos_settings factory 0x1000)" \
+		password=GPON_PLOAM_PASSWD \
+		software_version_0=OMCI_SW_VER1 \
+		software_version_1=OMCI_SW_VER2
+	;;
+esac
