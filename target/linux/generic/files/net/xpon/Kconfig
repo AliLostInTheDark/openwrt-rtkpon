@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menuconfig XPON
+	tristate "xPON subsystem"
+	depends on NETDEVICES
+	select XPON_PHY
+	help
+	  Vendor-neutral Passive Optical Network (xPON) subsystem for GPON
+	  and EPON devices.
+
+	  Provides asynchronous MAC/netdev/PHY/BoB bring-up, RFC 2863 netdev
+	  and ethtool link reporting, the GPON activation, ANI/UNI hardware
+	  offload rules and a Generic Netlink interface.
+
+	  OMCI and IEEE 802.3ah OAM are handled by a user space daemon, which
+	  exchanges the frames with the kernel through Generic Netlink.
