@@ -230,12 +230,12 @@ function decode_response(p, req) {
 	case 9: case 28: case 26: {
 		let mask = (b[at + 1] << 8) | b[at + 2];
 
-		r.attrs = attributes(p.class_id, mask, b, at + 3,
+		let masks = at + (p.extended ? 3 : 28);
+
+		r.attrs = attributes(p.class_id, mask, b, at + (p.extended ? 7 : 3),
 				       p.extended ? end : at + 28, true).attrs;
-		if (!p.extended) {
-			r.unsupported = (b[at + 28] << 8) | b[at + 29];
-			r.failed = (b[at + 30] << 8) | b[at + 31];
-		}
+		r.unsupported = (b[masks] << 8) | b[masks + 1];
+		r.failed = (b[masks + 2] << 8) | b[masks + 3];
 		break;
 	}
 	case 13:

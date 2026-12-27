@@ -351,6 +351,27 @@ static const struct omci_class_name omci_classes[] = {
 #define OMCI_R_SC	(OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_SET_CREATE)
 #define OMCI_W		OMCI_ATTR_ACCESS_WRITE
 
+static const struct omci_attr_desc omci_onu_data_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_bridge_service_profile_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 7, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 9, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 11, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(6, 13, 4, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_gal_ethernet_profile_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+};
+
 static const struct omci_attr_desc omci_software_image_attrs[] = {
 	OMCI_ATTR(15, 0, OMCI_SOFTWARE_VERSION_LEN, OMCI_R),
 	OMCI_ATTR(14, 14, 1, OMCI_R),
@@ -2391,6 +2412,19 @@ static const struct omci_attr_desc omci_vsol_30901_attrs[] = {
 			       OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_ZTE))
 
 static const struct omci_me_desc omci_me_descs[] = {
+	STANDARD_DESC(OMCI_CLASS_ONU_DATA, "ONU data", STANDARD_ACTIONS,
+		      OMCI_ME_F_ONU_CREATED, OMCI_BIT(15), OMCI_BIT(15), 1,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_NATIVE,
+		      omci_onu_data_attrs),
+	STANDARD_DESC(OMCI_CLASS_MAC_BRIDGE_SERVICE_PROFILE,
+		      "MAC bridge service profile", OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 17,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_bridge_service_profile_attrs),
+	STANDARD_DESC(OMCI_CLASS_GAL_ETHERNET_PROFILE, "GAL Ethernet profile",
+		      OLT_CREATED_ACTIONS, 0, OMCI_BIT(15), OMCI_BIT(15), 2,
+		      OMCI_CLASS_CATEGORY_ANI, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_gal_ethernet_profile_attrs),
 	STANDARD_DESC(OMCI_CLASS_SOFTWARE_IMAGE, "Software image",
 		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
 		      OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 17,
@@ -3589,7 +3623,7 @@ int omci_me_encode_data(const struct omci_me_desc *desc,
 		if (attr->offset + attr->len > OMCI_MAX_ATTR_DATA)
 			return -EINVAL;
 		if (len - used < attr->len)
-			break;
+			continue;
 		memcpy(data + used, object_data + attr->offset, attr->len);
 		used += attr->len;
 		encoded |= attr_mask;

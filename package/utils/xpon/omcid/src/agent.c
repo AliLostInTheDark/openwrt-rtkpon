@@ -338,6 +338,12 @@ struct omci_attr_layout {
 	u8 length;
 };
 
+/* The two masks of result 9 (G.988 A.2.7 and A.2.8) */
+struct omci_attr_status {
+	u16 unsupported;
+	u16 failed;
+};
+
 static const struct omci_attr_layout omci_priority_queue_layout[] = {
 	{ OMCI_PRIORITY_QUEUE_QUEUE_CONFIG_MASK, 0, 1 },
 	{ OMCI_PRIORITY_QUEUE_MAX_SIZE_MASK, 1, 2 },
@@ -384,51 +390,46 @@ static int omci_attr_parse_set(struct omci_mib_object *object, u16 mask,
 	return 0;
 }
 
-static int omci_attr_serialize(const struct omci_mib_object *object, u16 mask,
+static u16 omci_attr_serialize(const struct omci_mib_object *object, u16 mask,
 			       u8 *data, size_t len, size_t *encoded_len,
 			       const struct omci_attr_layout *layout,
-			       size_t layout_count, u16 supported_mask)
+			       size_t layout_count)
 {
 	size_t used = 0;
+	u16 encoded = 0;
 	size_t i;
 
-	if (mask & ~supported_mask)
-		return -EINVAL;
-
 	for (i = 0; i < layout_count; i++) {
-		if (!(mask & layout[i].mask))
+		if (!(mask & layout[i].mask) || len - used < layout[i].length)
 			continue;
-		if (len - used < layout[i].length)
-			return -ENOSPC;
 		memcpy(data + used, object->data + layout[i].offset,
 		       layout[i].length);
 		used += layout[i].length;
+		encoded |= layout[i].mask;
 	}
 
 	*encoded_len = used;
-	return 0;
+	return encoded;
 }
 
-static int
+static u16
 omci_priority_queue_serialize(const struct omci_mib_object *object,
 			      u16 mask, u8 *data, size_t len,
 			      size_t *encoded_len)
 {
 	return omci_attr_serialize(object, mask, data, len, encoded_len,
 				   omci_priority_queue_layout,
-				   ARRAY_SIZE(omci_priority_queue_layout),
-				   OMCI_PRIORITY_QUEUE_ATTR_MASK);
+				   ARRAY_SIZE(omci_priority_queue_layout));
 }
 
-static int
+static u16
 omci_traffic_scheduler_serialize(const struct omci_mib_object *object,
 				 u16 mask, u8 *data, size_t len,
 				 size_t *encoded_len)
 {
 	return omci_attr_serialize(object, mask, data, len, encoded_len,
 				   omci_traffic_scheduler_layout,
-				   ARRAY_SIZE(omci_traffic_scheduler_layout),
-				   OMCI_TRAFFIC_SCHEDULER_ATTR_MASK);
+				   ARRAY_SIZE(omci_traffic_scheduler_layout));
 }
 
 static int omci_mib_parse_create(struct omci_mib_object *object,
@@ -593,7 +594,8 @@ static u8 omci_agent_get_locked(struct omci_device *odev, u16 class_id,
 				u16 entity_id, const u8 *content,
 				size_t content_len, u8 *response_content,
 				size_t response_capacity,
-				size_t *response_len);
+				size_t *response_len,
+				struct omci_attr_status *status);
 static void omci_agent_reset_duplicate_locked(struct omci_agent *agent);
 
 static void omci_agent_free_object_array(struct xarray *objects)
@@ -2255,7 +2257,8 @@ static void omci_agent_sync_time_locked(struct omci_device *odev,
 static u8 omci_agent_get_current_locked(struct omci_device *odev, u16 class_id,
 					u16 entity_id, const u8 *content,
 					size_t content_len, u8 *response,
-					size_t capacity, size_t *response_len)
+					size_t capacity, size_t *response_len,
+					struct omci_attr_status *status)
 {
 	const struct omci_pm_class *pm = omci_pm_class(class_id);
 	struct omci_agent *agent = &odev->agent;
@@ -2269,12 +2272,12 @@ static u8 omci_agent_get_current_locked(struct omci_device *odev, u16 class_id,
 	    !omci_agent_pm_read(odev, object, now))
 		return omci_agent_get_locked(odev, class_id, entity_id, content,
 					     content_len, response, capacity,
-					     response_len);
+					     response_len, status);
 	memcpy(history, object->data, sizeof(history));
 	omci_agent_pm_fill(object, pm, now);
 	result = omci_agent_get_locked(odev, class_id, entity_id, content,
 				       content_len, response, capacity,
-				       response_len);
+				       response_len, status);
 	memcpy(object->data, history, sizeof(history));
 	return result;
 }
@@ -2824,26 +2827,26 @@ static u8 omci_agent_get_managed_entity_locked(struct omci_device *odev,
 			size_t len = strnlen(name, OMCI_CAPABILITY_NAME_LEN);
 
 			if (used + OMCI_CAPABILITY_NAME_LEN > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			memcpy(response_content + used, name, len);
 			used += OMCI_CAPABILITY_NAME_LEN;
 			break;
 		}
 		case OMCI_MANAGED_ENTITY_ACCESS_MASK:
 			if (used + 1 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			response_content[used++] = omci_agent_me_access(desc);
 			break;
 		case OMCI_MANAGED_ENTITY_ACTIONS_MASK:
 			if (used + 4 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			put_unaligned_be32(omci_agent_me_actions(desc, entity_id),
 					   response_content + used);
 			used += 4;
 			break;
 		case OMCI_MANAGED_ENTITY_SUPPORT_MASK:
 			if (used + 1 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			response_content[used++] = omci_agent_me_support(desc);
 			break;
 		default:
@@ -2939,7 +2942,7 @@ static u8 omci_agent_get_attribute_locked(struct omci_device *odev,
 			char name[OMCI_CAPABILITY_NAME_LEN + 1];
 
 			if (used + OMCI_CAPABILITY_NAME_LEN > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			snprintf(name, sizeof(name), "%u attribute %u",
 				 class_id, attr_index + 1);
 			memcpy(response_content + used, name,
@@ -2949,31 +2952,31 @@ static u8 omci_agent_get_attribute_locked(struct omci_device *odev,
 		}
 		case OMCI_ATTRIBUTE_SIZE_MASK:
 			if (used + 2 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			put_unaligned_be16(attr->len, response_content + used);
 			used += 2;
 			break;
 		case OMCI_ATTRIBUTE_ACCESS_MASK:
 			if (used + 1 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			response_content[used++] = attr->access & 0x7;
 			break;
 		case OMCI_ATTRIBUTE_FORMAT_MASK:
 			if (used + 1 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			response_content[used++] =
 				omci_agent_attr_format(class_id, attr);
 			break;
 		case OMCI_ATTRIBUTE_LOWER_LIMIT_MASK:
 		case OMCI_ATTRIBUTE_BIT_FIELD_MASK:
 			if (used + 4 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			put_unaligned_be32(0, response_content + used);
 			used += 4;
 			break;
 		case OMCI_ATTRIBUTE_UPPER_LIMIT_MASK:
 			if (used + 4 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			upper = attr->len >= sizeof(u32) ? U32_MAX :
 				GENMASK(attr->len * 8 - 1, 0);
 			put_unaligned_be32(upper, response_content + used);
@@ -2981,7 +2984,7 @@ static u8 omci_agent_get_attribute_locked(struct omci_device *odev,
 			break;
 		case OMCI_ATTRIBUTE_SUPPORT_MASK:
 			if (used + 1 > response_capacity)
-				return OMCI_RESULT_PARAMETER_ERROR;
+				continue;
 			response_content[used++] = 3;
 			break;
 		default:
@@ -4778,7 +4781,11 @@ static u8 omci_agent_set_locked(struct omci_device *odev, u16 class_id,
 			goto rollback_processing;
 	}
 	object->olt_written = object->origin == OMCI_MIB_ORIGIN_DEFAULT;
-	omci_agent_increment_mib_sync_locked(agent);
+	/* The OLT can write the counter itself. */
+	if (class_id == OMCI_CLASS_ONU_DATA)
+		omci_agent_set_mib_sync_locked(agent, object->data[0]);
+	else
+		omci_agent_increment_mib_sync_locked(agent);
 	ret = OMCI_RESULT_SUCCESS;
 	goto out_free_previous;
 
@@ -4816,6 +4823,139 @@ rollback_processing:
 out_free_previous:
 	kfree(previous);
 	return ret;
+}
+
+/* The length of an attribute in a Set, 0 when the ME does not have it */
+static u8 omci_agent_set_attr_len(const struct omci_agent *agent,
+				  const struct omci_me_desc *desc, u16 class_id,
+				  u16 mask, bool *writable)
+{
+	const struct omci_attr_layout *layout = NULL;
+	size_t i, count = 0;
+
+	*writable = true;
+	if (desc) {
+		for (i = 0; i < desc->num_attrs; i++) {
+			if (desc->attrs[i].mask != mask)
+				continue;
+			*writable = desc->attrs[i].access & OMCI_ATTR_ACCESS_WRITE;
+			return desc->attrs[i].len;
+		}
+		return 0;
+	}
+	if (class_id == OMCI_CLASS_ONU_G) {
+		*writable = agent->permissive ||
+			    mask & (BIT(10) | BIT(9) | BIT(4));
+		for (i = 0; i < ARRAY_SIZE(omci_onu_g_attr_layout); i++)
+			if (omci_onu_g_attr_layout[i].mask == mask)
+				return omci_onu_g_attr_layout[i].len;
+		return 0;
+	}
+	if (class_id == OMCI_CLASS_PRIORITY_QUEUE) {
+		layout = omci_priority_queue_layout;
+		count = ARRAY_SIZE(omci_priority_queue_layout);
+	} else if (class_id == OMCI_CLASS_TRAFFIC_SCHEDULER) {
+		layout = omci_traffic_scheduler_layout;
+		count = ARRAY_SIZE(omci_traffic_scheduler_layout);
+	}
+	for (i = 0; i < count; i++)
+		if (layout[i].mask == mask)
+			return layout[i].length;
+
+	return 0;
+}
+
+/*
+ * Keep the attributes of a Set that can be written, and note the others in
+ * @status. The length of an unsupported attribute is not known, so the values
+ * after it cannot be found and count as failed.
+ */
+static int omci_agent_filter_set(const struct omci_agent *agent, u16 class_id,
+				 u8 *content, size_t *content_len,
+				 struct omci_attr_status *status)
+{
+	const struct omci_me_desc *desc = omci_me_lookup(agent, class_id);
+	u16 mask = get_unaligned_be16(content), kept = 0;
+	size_t in = 2, out = 2;
+	unsigned int bit;
+
+	if (!desc && class_id != OMCI_CLASS_ONU_G &&
+	    class_id != OMCI_CLASS_PRIORITY_QUEUE &&
+	    class_id != OMCI_CLASS_TRAFFIC_SCHEDULER)
+		return 0;
+
+	for (bit = 0; bit < 16; bit++) {
+		u16 attr = BIT(15 - bit);
+		bool writable;
+		u8 len;
+
+		if (!(mask & attr))
+			continue;
+		len = omci_agent_set_attr_len(agent, desc, class_id, attr, &writable);
+		if (!len) {
+			status->unsupported |= attr;
+			continue;
+		}
+		if (status->unsupported) {
+			status->failed |= attr;
+			continue;
+		}
+		if (*content_len - in < len)
+			return -EINVAL;
+		if (writable) {
+			memmove(content + out, content + in, len);
+			out += len;
+			kept |= attr;
+		} else {
+			status->failed |= attr;
+		}
+		in += len;
+	}
+
+	if (kept == mask)
+		return 0;
+	put_unaligned_be16(kept, content);
+	*content_len = out;
+	return 0;
+}
+
+/* G.988 A.2.7: write what can be written, and name the rest in the response. */
+static u8 omci_agent_set_attrs_locked(struct omci_device *odev,
+				      const struct omci_wire_request *request,
+				      bool *profile_changed,
+				      struct omci_attr_status *status)
+{
+	u8 action = request->message_type & 0x1f;
+	struct omci_agent *agent = &odev->agent;
+	size_t len = request->payload_len;
+	u8 *content;
+	u8 result;
+
+	if (action != OMCI_MSG_TYPE_SET || len < 2 ||
+	    !omci_me_active(agent, request->class_id) ||
+	    !omci_me_action_allowed(agent, request->class_id, action))
+		return omci_agent_set_locked(odev, request->class_id,
+					     request->entity_id, action,
+					     request->payload, len, profile_changed);
+
+	content = kmemdup(request->payload, len, GFP_KERNEL);
+	if (!content)
+		return OMCI_RESULT_DEVICE_BUSY;
+	if (omci_agent_filter_set(agent, request->class_id, content, &len, status))
+		result = OMCI_RESULT_PARAMETER_ERROR;
+	else if ((status->unsupported || status->failed) &&
+		 !get_unaligned_be16(content))
+		result = agent->permissive || agent->fake_omci ||
+			 omci_mib_lookup(agent, request->class_id, request->entity_id) ?
+			 OMCI_RESULT_SUCCESS : OMCI_RESULT_UNKNOWN_INSTANCE;
+	else
+		result = omci_agent_set_locked(odev, request->class_id,
+					       request->entity_id, action,
+					       content, len, profile_changed);
+	kfree(content);
+	if (!result && (status->unsupported || status->failed))
+		result = OMCI_RESULT_ATTRIBUTE_FAILED;
+	return result;
 }
 
 /*
@@ -4935,57 +5075,38 @@ static u16 omci_bias_ua_to_test_level(u32 bias_ua)
 static u8 omci_agent_get_ani_g_telemetry(struct omci_device *odev, u16 mask,
 					 u8 *response_content,
 					 size_t response_capacity,
-					 size_t *response_len)
+					 size_t *response_len,
+					 struct omci_attr_status *status)
 {
 	struct omci_telemetry telemetry = {};
-	u8 *data = response_content + 3;
 	size_t used = 3;
 	u16 level;
-	int ret;
 
-	if (response_capacity < 3)
+	if (response_capacity < 7)
 		return OMCI_RESULT_PARAMETER_ERROR;
 	memset(response_content, 0, response_capacity);
-	ret = odev->ops->get_telemetry(odev, &telemetry);
-	if (ret)
+	if (odev->ops->get_telemetry(odev, &telemetry))
 		return OMCI_RESULT_PROCESSING_ERROR;
 
-	if ((mask & OMCI_ANI_G_RX_LEVEL_MASK) &&
-	    !(telemetry.valid & OMCI_TELEMETRY_F_BOSA_RX_POWER))
-		goto attribute_failed;
-	if ((mask & OMCI_ANI_G_TX_LEVEL_MASK) &&
-	    !(telemetry.valid & OMCI_TELEMETRY_F_BOSA_TX_POWER))
-		goto attribute_failed;
-	if (hweight16(mask & OMCI_ANI_G_OPTICAL_LEVEL_MASK) * sizeof(u16) >
-	    response_capacity - used)
-		goto attribute_failed;
+	if (!(telemetry.valid & OMCI_TELEMETRY_F_BOSA_RX_POWER))
+		status->failed |= mask & OMCI_ANI_G_RX_LEVEL_MASK;
+	if (!(telemetry.valid & OMCI_TELEMETRY_F_BOSA_TX_POWER))
+		status->failed |= mask & OMCI_ANI_G_TX_LEVEL_MASK;
+	mask &= ~status->failed;
 
-	response_content[0] = OMCI_RESULT_SUCCESS;
 	put_unaligned_be16(mask, response_content + 1);
 	if (mask & OMCI_ANI_G_RX_LEVEL_MASK) {
-		level = (u16)omci_power_nw_to_ani_g_level(
-			telemetry.bosa_rx_power_nw);
-		put_unaligned_be16(level, data);
-		data += 2;
+		level = (u16)omci_power_nw_to_ani_g_level(telemetry.bosa_rx_power_nw);
+		put_unaligned_be16(level, response_content + used);
 		used += 2;
 	}
 	if (mask & OMCI_ANI_G_TX_LEVEL_MASK) {
-		level = (u16)omci_power_nw_to_ani_g_level(
-			telemetry.bosa_tx_power_nw);
-		put_unaligned_be16(level, data);
+		level = (u16)omci_power_nw_to_ani_g_level(telemetry.bosa_tx_power_nw);
+		put_unaligned_be16(level, response_content + used);
 		used += 2;
 	}
 	*response_len = used;
 	return OMCI_RESULT_SUCCESS;
-
-attribute_failed:
-	if (response_capacity < 5)
-		return OMCI_RESULT_PARAMETER_ERROR;
-	response_content[0] = OMCI_RESULT_ATTRIBUTE_FAILED;
-	put_unaligned_be16(0, response_content + 1);
-	put_unaligned_be16(mask, response_content + 3);
-	*response_len = 5;
-	return OMCI_RESULT_ATTRIBUTE_FAILED;
 }
 
 static bool omci_agent_get_uses_ani_g_telemetry(u16 class_id, u16 entity_id,
@@ -5002,50 +5123,34 @@ static u8 omci_agent_get_masked_object(const u8 *object_data,
 				       size_t layout_len, u16 supported_mask,
 				       u16 mask, u8 *response_content,
 				       size_t response_capacity,
-				       size_t *response_len)
+				       size_t *response_len,
+				       struct omci_attr_status *status)
 {
-	u8 *data = response_content + 3;
-	size_t available;
+	u16 encoded = 0;
 	size_t used = 3;
 	unsigned int i;
 
 	if (response_capacity < 3)
 		return OMCI_RESULT_PARAMETER_ERROR;
 	memset(response_content, 0, response_capacity);
-	available = response_capacity - used;
-	if (!mask || mask & ~supported_mask)
-		goto attribute_failed;
+	status->unsupported = mask & ~supported_mask;
 
 	for (i = 0; i < layout_len; i++) {
 		const struct omci_get_attr_layout *attr = &layout[i];
 
-		if (!(mask & attr->mask))
+		if (!(mask & supported_mask & attr->mask) ||
+		    attr->len > response_capacity - used)
 			continue;
-		if (attr->len > available)
-			goto attribute_failed;
-
-		if (attr->offset == OMCI_ATTR_VALUE_ZERO)
-			memset(data, 0, attr->len);
-		else
-			memcpy(data, object_data + attr->offset, attr->len);
-		data += attr->len;
+		if (attr->offset != OMCI_ATTR_VALUE_ZERO)
+			memcpy(response_content + used, object_data + attr->offset,
+			       attr->len);
 		used += attr->len;
-		available -= attr->len;
+		encoded |= attr->mask;
 	}
 
-	response_content[0] = OMCI_RESULT_SUCCESS;
-	put_unaligned_be16(mask, response_content + 1);
+	put_unaligned_be16(encoded, response_content + 1);
 	*response_len = used;
 	return OMCI_RESULT_SUCCESS;
-
-attribute_failed:
-	if (response_capacity < 5)
-		return OMCI_RESULT_PARAMETER_ERROR;
-	response_content[0] = OMCI_RESULT_ATTRIBUTE_FAILED;
-	put_unaligned_be16(0, response_content + 1);
-	put_unaligned_be16(mask, response_content + 3);
-	*response_len = 5;
-	return OMCI_RESULT_ATTRIBUTE_FAILED;
 }
 
 static int
@@ -5123,14 +5228,16 @@ static u8 omci_agent_get_locked(struct omci_device *odev, u16 class_id,
 				u16 entity_id, const u8 *content,
 				size_t content_len, u8 *response_content,
 				size_t response_capacity,
-				size_t *response_len)
+				size_t *response_len,
+				struct omci_attr_status *attrs)
 {
 	struct omci_agent *agent = &odev->agent;
 	const struct omci_me_desc *desc;
 	struct omci_mib_object *transient = NULL;
 	struct omci_mib_object *object;
 	size_t encoded_len = 0;
-	u16 encoded_mask;
+	u16 encoded_mask = 0;
+	unsigned int i;
 	u16 mask;
 	u8 status;
 	int ret;
@@ -5164,7 +5271,7 @@ static u8 omci_agent_get_locked(struct omci_device *odev, u16 class_id,
 		return omci_agent_get_ani_g_telemetry(odev, mask,
 						      response_content,
 						      response_capacity,
-						      response_len);
+						      response_len, attrs);
 
 	object = omci_mib_lookup(agent, class_id, entity_id);
 	if (!object) {
@@ -5203,14 +5310,16 @@ static u8 omci_agent_get_locked(struct omci_device *odev, u16 class_id,
 		status = omci_agent_get_masked_object(
 			onu_g, omci_onu_g_attr_layout,
 			ARRAY_SIZE(omci_onu_g_attr_layout), OMCI_ONU_G_ATTR_MASK,
-			mask, response_content, response_capacity, response_len);
+			mask, response_content, response_capacity, response_len,
+			attrs);
 		goto out_free;
 	}
 	case OMCI_CLASS_ONU2_G:
 		status = omci_agent_get_masked_object(
 			object->data, omci_onu2_g_attr_layout,
 			ARRAY_SIZE(omci_onu2_g_attr_layout), OMCI_ONU2_G_ATTR_MASK,
-			mask, response_content, response_capacity, response_len);
+			mask, response_content, response_capacity, response_len,
+			attrs);
 		goto out_free;
 	default:
 		break;
@@ -5221,56 +5330,43 @@ static u8 omci_agent_get_locked(struct omci_device *odev, u16 class_id,
 		goto out_free;
 	}
 	memset(response_content, 0, response_capacity);
-	response_content[0] = OMCI_RESULT_SUCCESS;
+	status = OMCI_RESULT_SUCCESS;
 	if (class_id == OMCI_CLASS_PRIORITY_QUEUE) {
-		put_unaligned_be16(mask, response_content + 1);
-		ret = omci_priority_queue_serialize(object, mask,
-					    response_content + 3,
-					    response_capacity - 3,
-					    &encoded_len);
-		if (ret)
-			goto attribute_failed;
+		attrs->unsupported = mask & ~OMCI_PRIORITY_QUEUE_ATTR_MASK;
+		encoded_mask = omci_priority_queue_serialize(object, mask,
+							     response_content + 3,
+							     response_capacity - 3,
+							     &encoded_len);
 	} else if (class_id == OMCI_CLASS_TRAFFIC_SCHEDULER) {
-		put_unaligned_be16(mask, response_content + 1);
-		ret = omci_traffic_scheduler_serialize(object, mask,
-					       response_content + 3,
-					       response_capacity - 3,
-					       &encoded_len);
-		if (ret)
-			goto attribute_failed;
+		attrs->unsupported = mask & ~OMCI_TRAFFIC_SCHEDULER_ATTR_MASK;
+		encoded_mask = omci_traffic_scheduler_serialize(object, mask,
+								response_content + 3,
+								response_capacity - 3,
+								&encoded_len);
 	} else {
 		desc = omci_me_lookup(agent, class_id);
 		if (!desc) {
+			encoded_mask = mask;
 			encoded_len = min_t(size_t, object->data_len,
 					    response_capacity - 3);
-			put_unaligned_be16(mask, response_content + 1);
 			memcpy(response_content + 3, object->data, encoded_len);
-			*response_len = 3 + encoded_len;
-			status = OMCI_RESULT_SUCCESS;
-			goto out_free;
+		} else {
+			attrs->unsupported = mask & ~desc->valid_attr_mask;
+			for (i = 0; i < desc->num_attrs; i++)
+				if (!(desc->attrs[i].access & OMCI_ATTR_ACCESS_READ))
+					attrs->failed |= mask & desc->attrs[i].mask;
+			ret = omci_me_encode_attributes(desc, object, mask,
+							response_content + 3,
+							response_capacity - 3,
+							&encoded_mask, &encoded_len);
+			if (ret && ret != -ENOSPC) {
+				status = OMCI_RESULT_PROCESSING_ERROR;
+				goto out_free;
+			}
 		}
-		ret = omci_me_encode_attributes(desc, object, mask,
-						response_content + 3,
-						response_capacity - 3,
-						&encoded_mask, &encoded_len);
-		if (ret || encoded_mask != mask)
-			goto attribute_failed;
-		put_unaligned_be16(encoded_mask, response_content + 1);
 	}
+	put_unaligned_be16(encoded_mask, response_content + 1);
 	*response_len = 3 + encoded_len;
-	status = OMCI_RESULT_SUCCESS;
-	goto out_free;
-
-attribute_failed:
-	if (response_capacity < 5) {
-		status = OMCI_RESULT_PARAMETER_ERROR;
-		goto out_free;
-	}
-	response_content[0] = OMCI_RESULT_ATTRIBUTE_FAILED;
-	put_unaligned_be16(0, response_content + 1);
-	put_unaligned_be16(mask, response_content + 3);
-	*response_len = 5;
-	status = OMCI_RESULT_ATTRIBUTE_FAILED;
 
 out_free:
 	kfree(transient);
@@ -6293,6 +6389,33 @@ ssize_t omci_agent_show_traffic(struct omci_device *odev, char *buf)
 }
 
 /*
+ * The masks of result 9 follow the attribute mask in an extended Get response,
+ * and 25 bytes of values in a baseline one.
+ */
+#define OMCI_GET_BASELINE_VALUES_END	28
+
+static u8 omci_agent_finish_get(const struct omci_wire_request *request,
+				u8 *content, size_t *content_len,
+				const struct omci_attr_status *status)
+{
+	u8 *masks;
+
+	if (request->device_id == OMCI_BASELINE_DEV_ID) {
+		masks = content + OMCI_GET_BASELINE_VALUES_END;
+		*content_len = OMCI_GET_BASELINE_VALUES_END + 4;
+	} else {
+		masks = content + 3;
+		memmove(masks + 4, masks, *content_len - 3);
+		*content_len += 4;
+	}
+	put_unaligned_be16(status->unsupported, masks);
+	put_unaligned_be16(status->failed, masks + 2);
+	content[0] = status->unsupported || status->failed ?
+		     OMCI_RESULT_ATTRIBUTE_FAILED : OMCI_RESULT_SUCCESS;
+	return content[0];
+}
+
+/*
  * Carry out a request and write the content of its response. @unsupported and
  * @fake say that the request was refused or only acknowledged, so that the
  * caller can count it.
@@ -6308,6 +6431,8 @@ omci_agent_build_response_locked(struct omci_device *odev,
 	u8 action = request->message_type & 0x1f;
 	u16 class_id = request->class_id;
 	u16 entity_id = request->entity_id;
+	struct omci_attr_status status = {};
+	size_t get_capacity;
 	bool shadow_missing;
 	u16 sequence;
 	u16 mask = 0;
@@ -6345,10 +6470,8 @@ omci_agent_build_response_locked(struct omci_device *odev,
 		break;
 	case OMCI_MSG_TYPE_SET:
 	case OMCI_MSG_TYPE_SET_TABLE:
-		result = omci_agent_set_locked(odev, class_id, entity_id, action,
-					      request->payload,
-					      request->payload_len,
-					      profile_changed);
+		result = omci_agent_set_attrs_locked(odev, request, profile_changed,
+						     &status);
 		if (omci_agent_should_fake_result(agent, class_id, result)) {
 			result = OMCI_RESULT_SUCCESS;
 			*fake = true;
@@ -6361,22 +6484,33 @@ omci_agent_build_response_locked(struct omci_device *odev,
 		if (capacity < 5)
 			return -EMSGSIZE;
 		content[0] = result;
-		put_unaligned_be16(0, content + 1);
-		put_unaligned_be16(result ? mask : 0, content + 3);
+		if (result == OMCI_RESULT_ATTRIBUTE_FAILED) {
+			put_unaligned_be16(status.unsupported, content + 1);
+			put_unaligned_be16(status.failed, content + 3);
+		} else {
+			put_unaligned_be16(0, content + 1);
+			put_unaligned_be16(result ? mask : 0, content + 3);
+		}
 		*content_len = 5;
 		break;
 	case OMCI_MSG_TYPE_GET:
 	case OMCI_MSG_TYPE_GET_CURRENT_DATA:
+		get_capacity = request->device_id == OMCI_BASELINE_DEV_ID ?
+			       OMCI_GET_BASELINE_VALUES_END : capacity - 4;
 		if (action == OMCI_MSG_TYPE_GET_CURRENT_DATA)
 			result = omci_agent_get_current_locked(odev, class_id,
 					entity_id, request->payload,
 					request->payload_len, content,
-					capacity, content_len);
+					get_capacity, content_len, &status);
 		else
 			result = omci_agent_get_locked(odev, class_id, entity_id,
 						      request->payload,
 						      request->payload_len, content,
-						      capacity, content_len);
+						      get_capacity, content_len,
+						      &status);
+		if (!result)
+			result = omci_agent_finish_get(request, content, content_len,
+						       &status);
 		if (omci_agent_should_fake_result(agent, class_id, result)) {
 			content[0] = OMCI_RESULT_SUCCESS;
 			*content_len = 1;
@@ -6385,7 +6519,7 @@ omci_agent_build_response_locked(struct omci_device *odev,
 			   !agent->permissive && shadow_missing) {
 			*fake = true;
 		}
-		if (result && !*fake) {
+		if (result && result != OMCI_RESULT_ATTRIBUTE_FAILED && !*fake) {
 			content[0] = result;
 			*content_len = 1;
 		}

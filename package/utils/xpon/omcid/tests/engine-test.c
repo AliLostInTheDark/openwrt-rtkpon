@@ -603,6 +603,51 @@ int main(void)
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CTC_OLT_LOCATION, 0, &object));
 		CHECK(!memcmp(object.data + 14, area + 2, 8));
 	}
+	{
+		/* Result 9 names the refused attributes, and the others are done */
+		u8 get[2] = { 0xff, 0xff }, bfs[3] = { 0xc0, 0x00, 1 };
+		u8 onu[7] = { 0x82, 0x00, 'E', 'V', 'I', 'L', 1 };
+		u8 sync[3] = { 0x80, 0x00, 7 };
+		u8 ext[12] = { 0x12, 0x34, 0x49, 0x0b, 0x01, 0x00, 0, 0, 0, 2, 0xf0, 0 };
+		u8 permissive = 0, value;
+		unsigned int n;
+
+		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_AGENT_PERMISSIVE, &permissive, 1));
+		request(&odev, 200, 9, OMCI_CLASS_ONU_DATA, 0, get, 2);
+		CHECK(response[8] == 9 && get_unaligned_be16(response + 9) == 0x8000);
+		CHECK(get_unaligned_be16(response + 36) == 0x7fff && !response[38] && !response[39]);
+
+		/* What does not fit into 25 bytes is left out without an error */
+		put_unaligned_be16(0xffc0, get);
+		request(&odev, 201, 9, OMCI_CLASS_ONU_G, 0, get, 2);
+		CHECK(!response[8] && get_unaligned_be16(response + 9) == 0xdf80);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_ONU_G, 0, &object));
+		CHECK(!memcmp(response + 11, object.data, 18) && !get_unaligned_be32(response + 36));
+		value = object.data[29];
+		request(&odev, 202, 8, OMCI_CLASS_ONU_G, 0, onu, sizeof(onu));
+		CHECK(response[8] == 9 && !get_unaligned_be16(response + 9));
+		CHECK(get_unaligned_be16(response + 11) == 0x8000);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_ONU_G, 0, &object));
+		CHECK(memcmp(object.data, "EVIL", 4) && object.data[29] == 1 && value != 1);
+
+		/* The counter takes the value of the OLT */
+		request(&odev, 204, 8, OMCI_CLASS_ONU_DATA, 0, sync, sizeof(sync));
+		CHECK(!response[8] && odev.agent.mib_sync == 7);
+
+		/* Nothing left to write: no MIB change */
+		before = odev.agent.mib_sync;
+		put_unaligned_be16(0x0001, bfs);
+		request(&odev, 203, 8, OMCI_CLASS_PRIORITY_QUEUE, 0x8000, bfs, sizeof(bfs));
+		CHECK(response[8] == 9 && get_unaligned_be16(response + 9) == 0x0001);
+		CHECK(odev.agent.mib_sync == before);
+
+		/* The extended response has the masks before the values */
+		CHECK(!omci_native_receive(&odev, ext, sizeof(ext)));
+		CHECK(response[3] == 0x0b && !response[10]);
+		n = get_unaligned_be16(response + 8);
+		CHECK(response_len == 10 + n && n == 7 + 27 && !get_unaligned_be32(response + 13));
+		CHECK(get_unaligned_be16(response + 11) == 0xf000);
+	}
 	omci_agent_cleanup(&odev);
 	CHECK(!odev.agent.mib.count && !odev.agent.services.count);
 	printf("%u native MIB/transaction/rollback/table tests passed\n", checks);
