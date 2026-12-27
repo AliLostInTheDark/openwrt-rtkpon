@@ -10,3 +10,14 @@ config NET_DSA_RTL960X
 	  memory-mapped switch-core registers and uses the RTL960x GMAC as
 	  the DSA conduit with the rtl8_4ap tag protocol. The driver also
 	  gives access to the internal PHYs.
+
+config NET_DSA_RTL960X_PON
+	tristate "Realtek RTL960X PON support"
+	depends on NET_DSA_RTL960X && XPON
+	select CRC32
+	select MFD_SYSCON
+	select XPON_PHY
+	help
+	  This enables support for the GPON MAC, the PON SerDes and the PON
+	  packet buffer of the Realtek RTL9601D SoC. The PON is port 2 of the
+	  switch.
