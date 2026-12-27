@@ -4,7 +4,7 @@ SUBTARGET:=rtl9601
 CPU_TYPE:=rlx5281
 BOARD:=realtek
 BOARDNAME:=Realtek MIPS RTL9601
-DEVICE_TYPE:=router
+DEVICE_TYPE:=basic
 FEATURES+=low_mem small_flash source-only
 
 define Target/Description
