@@ -161,7 +161,12 @@ function updateManagement(ports) {
 	if (!/^br-(mgmt|lan(\.[0-9]+)?)$/.test(device))
 		return;
 
+	/* omci-vlan takes care of the VLAN it made for the simple mode */
+	if (!perPort && uci.get('network', 'omci_vlan'))
+		return;
+
 	if (perPort) {
+		uci.remove('network', 'omci_vlan');
 		/* Without any VLAN, the bridge drops all frames */
 		if (!vlanRows().length) {
 			var id = uci.add('network', 'bridge-vlan');
@@ -227,7 +232,8 @@ return view.extend({
 			});
 		};
 		m.chain('omci');
-		perPort = supported && uci.get('network', bridge['.name'], 'vlan_filtering') == '1';
+		perPort = supported && uci.get('network', bridge['.name'], 'vlan_filtering') == '1' &&
+			!uci.get('network', 'omci_vlan');
 
 		function policySection(section, advanced) {
 			var render = section.render, parse = section.parse;
@@ -255,7 +261,12 @@ return view.extend({
 			o.rmempty = false;
 			o.forcewrite = true;
 			o.cfgvalue = function() { return perPort ? '1' : '0'; };
-			o.description = _('Only the selected control applies.');
+			o.write = function(section_id, value) {
+				/* The simple mode can use a VLAN of the bridge as well */
+				if (value == '1' || !uci.get('network', 'omci_vlan'))
+					uci.set('network', section_id, 'vlan_filtering', value);
+			};
+			o.description = _('Only the selected control applies. The Tagged mode of the simple control replaces the VLANs of the table.');
 			o.onchange = function(ev, section_id, value) {
 				perPort = value == '1';
 				root.querySelectorAll('[data-vlan-policy]').forEach(function(node) {
@@ -313,7 +324,7 @@ return view.extend({
 			s.anonymous = true;
 			s.addremove = true;
 			s.sortable = true;
-			s.filter = function(id) { return uci.get('network', id, 'device') == 'br-lan'; };
+			s.filter = function(id) { return id != 'omci_vlan' && uci.get('network', id, 'device') == 'br-lan'; };
 			s.handleAdd = function(ev, name) {
 				var id = this.map.data.add('network', 'bridge-vlan', name);
 				uci.set('network', id, 'device', 'br-lan');

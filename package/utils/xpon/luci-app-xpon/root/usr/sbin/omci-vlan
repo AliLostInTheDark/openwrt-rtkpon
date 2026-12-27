@@ -20,6 +20,10 @@
  * With vlan_filtering set on br-lan, its bridge-vlan sections say how each port
  * carries a VLAN, and pon0 is a plain port of it. This needs a PON port that
  * belongs to the switch.
+ *
+ * Such a switch cannot forward the frames of pon0.<vid>. There, "tagged" is a
+ * bridge-vlan section with untagged LAN ports, and "olt" leaves pon0 as it is,
+ * because the classifier of the switch carries out the rules of the OLT.
  */
 
 import * as uloop from 'uloop';
@@ -103,6 +107,11 @@ function translating_rule(rules) {
 	return null;
 }
 
+/* The bridge offloads the VLANs of a port that is part of the switch (DSA). */
+function pon_is_switch_port() {
+	return length(lsdir(`/sys/class/net/${PON}/lower_eth0`)) > 0;
+}
+
 /* null while the OLT has not provisioned any VLAN object yet */
 function olt_vlan() {
 	let objects = conn.call('omci.agent', 'mib_list', {})?.objects;
@@ -140,7 +149,7 @@ function olt_vlan() {
 
 	/* Only tagged traffic is provisioned: it passes the bridge as it is */
 	rule = translating_rule(rules);
-	if (rule)
+	if (rule && !pon_is_switch_port())
 		return { error: sprintf('the OLT translates VLAN %d to %d, unsupported',
 					rule.filter_inner_vid, rule.treat_inner_vid) };
 
@@ -160,11 +169,6 @@ function bridge_section(uci) {
 
 function is_pon_port(port) {
 	return match(port, regexp(`^${PON}(\\.[0-9]+)?$`)) != null;
-}
-
-/* The bridge offloads the VLANs of a port that is part of the switch (DSA). */
-function pon_is_switch_port() {
-	return length(lsdir(`/sys/class/net/${PON}/lower_eth0`)) > 0;
 }
 
 /* The UNIs whose upstream priority the PON driver can set */
@@ -187,7 +191,7 @@ function resolve() {
 	let net = cursor(), bridge = bridge_section(net);
 
 	if (bridge && net.get('network', bridge, 'vlan_filtering') == '1' &&
-	    pon_is_switch_port())
+	    net.get('network', SECTION) != 'bridge-vlan' && pon_is_switch_port())
 		return { mode: 'bridge', source: 'network', port: PON };
 	let config = read_config();
 
@@ -198,6 +202,8 @@ function resolve() {
 	case 'tagged':
 		if (config.vid == null || config.vid < 1 || config.vid > 4094)
 			return { mode: 'tagged', error: 'invalid VLAN ID' };
+		if (config.vid >= SWITCH_RESERVED_VID && pon_is_switch_port())
+			return { mode: 'tagged', error: 'VLAN ID reserved by the switch' };
 		if (config.prio < 0 || config.prio > 7)
 			return { mode: 'tagged', error: 'invalid VLAN priority' };
 		return { mode: 'tagged', source: 'config', vid: config.vid,
@@ -240,7 +246,62 @@ function current_port() {
 	return bridge ? filter(pon_ports(uci, bridge), is_pon_port)[0] : null;
 }
 
-/* Routed: take the PON out of br-lan and drop the VLAN device made for it. */
+/* The interfaces on br-lan follow its untagged VLAN */
+function set_lan_device(uci, device) {
+	let changed = false;
+
+	uci.foreach('network', 'interface', (s) => {
+		if (match(s.device ?? '', /^br-(mgmt|lan(\.[0-9]+)?)$/))
+			changed = set_option(uci, s['.name'], 'device', device) || changed;
+	});
+	return changed;
+}
+
+/* Remove what apply() made for a VLAN */
+function drop_vlan(uci, bridge) {
+	let kind = uci.get('network', SECTION);
+
+	if (kind == null)
+		return false;
+
+	uci.delete('network', SECTION);
+	if (kind == 'bridge-vlan' && bridge) {
+		set_option(uci, bridge, 'vlan_filtering', '0');
+		set_lan_device(uci, BRIDGE);
+	}
+	return true;
+}
+
+/* The simple mode replaces the VLAN table: a port has one untagged VLAN only */
+function filter_vlan(uci, bridge, vid) {
+	let ports = map(filter(pon_ports(uci, bridge), (p) => !is_pon_port(p)),
+			(p) => `${p}:u*`);
+	let changed = false, others = [];
+
+	push(ports, `${PON}:t`);
+
+	uci.foreach('network', 'bridge-vlan', (s) => {
+		if (s.device == BRIDGE && s['.name'] != SECTION)
+			push(others, s['.name']);
+	});
+	for (let name in others) {
+		uci.delete('network', name);
+		changed = true;
+	}
+
+	if (uci.get('network', SECTION) != 'bridge-vlan') {
+		uci.delete('network', SECTION);
+		uci.set('network', SECTION, 'bridge-vlan');
+		changed = true;
+	}
+	changed = set_option(uci, SECTION, 'device', BRIDGE) || changed;
+	changed = set_option(uci, SECTION, 'vlan', `${vid}`) || changed;
+	changed = set_option(uci, SECTION, 'ports', ports) || changed;
+	changed = set_option(uci, bridge, 'vlan_filtering', '1') || changed;
+	return set_lan_device(uci, `${BRIDGE}.${vid}`) || changed;
+}
+
+/* Routed: take the PON out of br-lan and drop the VLAN made for it. */
 function unbridge() {
 	let uci = cursor();
 	let bridge = bridge_section(uci);
@@ -249,10 +310,7 @@ function unbridge() {
 	if (bridge)
 		changed = set_option(uci, bridge, 'ports',
 				     filter(pon_ports(uci, bridge), (p) => !is_pon_port(p)));
-	if (uci.get('network', SECTION) != null) {
-		uci.delete('network', SECTION);
-		changed = true;
-	}
+	changed = drop_vlan(uci, bridge) || changed;
 	if (changed) {
 		uci.commit('network');
 		conn.call('network', 'reload', {});
@@ -263,7 +321,8 @@ function unbridge() {
 function apply(vid, prio) {
 	let uci = cursor();
 	let bridge = bridge_section(uci);
-	let port = vid ? `${PON}.${vid}` : PON;
+	let filtered = vid && pon_is_switch_port();
+	let port = vid && !filtered ? `${PON}.${vid}` : PON;
 	let changed = false;
 
 	if (!bridge) {
@@ -271,7 +330,9 @@ function apply(vid, prio) {
 		return null;
 	}
 
-	if (port != PON) {
+	if (filtered) {
+		changed = filter_vlan(uci, bridge, vid);
+	} else if (port != PON) {
 		if (uci.get('network', SECTION) != 'device') {
 			uci.delete('network', SECTION);
 			uci.set('network', SECTION, 'device');
@@ -284,9 +345,8 @@ function apply(vid, prio) {
 		/* Bridged frames have priority 0: map it to the VLAN priority */
 		changed = set_option(uci, SECTION, 'egress_qos_mapping',
 				     prio ? [ `0:${prio}` ] : null) || changed;
-	} else if (uci.get('network', SECTION) != null) {
-		uci.delete('network', SECTION);
-		changed = true;
+	} else {
+		changed = drop_vlan(uci, bridge);
 	}
 
 	let wanted = filter(pon_ports(uci, bridge), (p) => !is_pon_port(p));
@@ -301,20 +361,18 @@ function apply(vid, prio) {
 	return port;
 }
 
-/* The VLAN table can give the frames of a port another upstream priority. */
-function sync_port_priority(vlan_table) {
-	let net = cursor(), bridge = bridge_section(net);
-	let priority = function(port) {
-		let pcp = vlan_table ? number(net.get('network', bridge, `omci_pcp_${port}`)) : null;
+/* The upstream priority of a port in the VLAN table, null to keep it */
+function table_priority(port) {
+	let net = cursor();
+	let pcp = number(net.get('network', bridge_section(net), `omci_pcp_${port}`));
 
-		return pcp != null && pcp >= 0 && pcp <= 7 ? pcp : -1;
-	};
+	return pcp >= 0 && pcp <= 7 ? pcp : null;
+}
 
+function sync_port_priority(priority) {
 	for (let uni in priority_unis()) {
-		let pcp = priority(uni.name);
+		let pcp = priority(uni.name) ?? PCP_KEEP;
 
-		if (pcp < 0)
-			pcp = PCP_KEEP;
 		if (uni.pcp != pcp && !xpon.uni_set(null, { id: uni.id, pcp }))
 			warn(`omci-vlan: could not set the priority of ${uni.name}\n`);
 	}
@@ -326,14 +384,17 @@ function update() {
 	if (next.mode == 'bridge') {
 		/* The simple modes may have left pon0.<vid> in the bridge */
 		next.port = apply(null, null);
-		sync_port_priority(true);
+		sync_port_priority(table_priority);
 	} else if (next.mode == 'routed') {
 		unbridge();
 	} else if (next.error || next.source == 'pending') {
 		next.port = current_port();
 	} else {
-		next.port = apply(next.vid, next.prio);
-		sync_port_priority(false);
+		let tagged = next.mode == 'tagged' || !pon_is_switch_port();
+
+		next.port = apply(tagged ? next.vid : null, next.prio);
+		/* Untagged frames already have priority 0 */
+		sync_port_priority(() => tagged ? next.prio || null : null);
 	}
 
 	if (next.error && next.error != state.error)
@@ -380,7 +441,7 @@ let object = conn.publish('omci.vlan', {
 
 update();
 
-if (state.mode == 'olt' || state.mode == 'bridge') {
+if (state.mode in [ 'olt', 'bridge', 'tagged' ]) {
 	let timer;
 	timer = uloop.timer(POLL * 1000, function() {
 		update();
