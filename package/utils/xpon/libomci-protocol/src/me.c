@@ -1752,6 +1752,602 @@ static const struct omci_attr_desc omci_ethernet_frame_ext_pm_64_attrs[] = {
 	OMCI_ATTR(0, 121, 8, OMCI_R),	/* Frames 1024 to 1518 octets */
 };
 
+static const struct omci_attr_desc omci_ont_system_mgmt_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_W),
+	OMCI_ATTR(14, 2, 2, OMCI_RW),
+	OMCI_ATTR(13, 4, 1, OMCI_RW),
+	OMCI_ATTR(12, 5, 1, OMCI_RW),
+	OMCI_ATTR(11, 6, 1, OMCI_RW),
+	OMCI_ATTR(10, 7, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_ont_self_loop_detect_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 2, OMCI_RW),
+	OMCI_ATTR(12, 4, 2, OMCI_RW),
+	OMCI_ATTR(11, 6, 1, OMCI_R),
+	OMCI_ATTR(10, 7, 1, OMCI_R),
+	OMCI_ATTR(9, 8, 1, OMCI_R),
+	OMCI_ATTR(8, 9, 1, OMCI_W),
+};
+
+static const struct omci_attr_desc omci_loop_detect_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_tellion_ont_stats_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_W),
+	OMCI_ATTR(14, 1, 4, OMCI_R),
+	OMCI_ATTR(13, 5, 4, OMCI_R),
+	OMCI_ATTR(12, 9, 4, OMCI_R),
+	OMCI_ATTR(11, 13, 4, OMCI_R),
+	OMCI_ATTR(10, 17, 4, OMCI_R),
+	OMCI_ATTR(9, 21, 4, OMCI_R),
+	OMCI_ATTR(8, 25, 4, OMCI_R),
+	OMCI_ATTR(7, 29, 4, OMCI_R),
+	OMCI_ATTR(6, 33, 4, OMCI_R),
+	OMCI_ATTR(5, 37, 4, OMCI_R),
+	OMCI_ATTR(4, 41, 4, OMCI_R),
+	OMCI_ATTR(3, 45, 4, OMCI_R),
+	OMCI_ATTR(2, 49, 4, OMCI_R),
+	OMCI_ATTR(1, 53, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_wan_ip_host_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_R),
+	OMCI_ATTR(14, 4, 4, OMCI_R),
+	OMCI_ATTR(13, 8, 4, OMCI_R),
+	OMCI_ATTR(12, 12, 4, OMCI_R),
+	OMCI_ATTR(11, 16, 4, OMCI_R),
+	OMCI_ATTR(10, 20, 4, OMCI_RW),
+	OMCI_ATTR(9, 24, 4, OMCI_RW),
+	OMCI_ATTR(8, 28, 4, OMCI_RW),
+	OMCI_ATTR(7, 32, 4, OMCI_RW),
+	OMCI_ATTR(6, 36, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_fh_device_message_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_R),
+	OMCI_ATTR(14, 16, 8, OMCI_R),
+	OMCI_ATTR(13, 24, 16, OMCI_R),
+	OMCI_ATTR(12, 40, 16, OMCI_R),
+	OMCI_ATTR(11, 56, 16, OMCI_R),
+	OMCI_ATTR(10, 72, 16, OMCI_R),
+	OMCI_ATTR(9, 88, 16, OMCI_R),
+	OMCI_ATTR(8, 104, 16, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65452_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_cuc_onu_cap_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_R),
+	OMCI_ATTR(14, 4, 1, OMCI_R),
+	OMCI_ATTR(13, 5, 1, OMCI_R),
+	OMCI_ATTR(12, 6, 1, OMCI_R),
+	OMCI_ATTR(11, 7, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_cuc_optical_info_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 1, OMCI_R),
+	OMCI_ATTR(11, 4, 2, OMCI_R),
+	OMCI_ATTR(10, 6, 2, OMCI_R),
+	OMCI_ATTR(9, 8, 16, OMCI_R),
+	OMCI_ATTR(8, 24, 16, OMCI_R),
+	OMCI_ATTR(7, 40, 16, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_vsol_30000_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_vsol_30001_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+};
+
+/* A baseline Create has no room for all of these, so they accept a Set too. */
+static const struct omci_attr_desc omci_vsol_30002_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 16, OMCI_RW_SC),
+	OMCI_ATTR(13, 17, 16, OMCI_RW_SC),
+	OMCI_ATTR(12, 33, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 34, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 35, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 37, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 38, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 39, 1, OMCI_RW_SC),
+	OMCI_ATTR(6, 40, 1, OMCI_RW_SC),
+	OMCI_ATTR(5, 41, 1, OMCI_RW_SC),
+	OMCI_ATTR(4, 42, 2, OMCI_RW_SC),
+	OMCI_ATTR(3, 44, 1, OMCI_RW_SC),
+	OMCI_ATTR(2, 45, 6, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30003_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 16, OMCI_RW_SC),
+	OMCI_ATTR(12, 18, 16, OMCI_RW_SC),
+	OMCI_ATTR(11, 34, 16, OMCI_RW_SC),
+	OMCI_ATTR(10, 50, 16, OMCI_RW_SC),
+	OMCI_ATTR(9, 66, 16, OMCI_RW_SC),
+	OMCI_ATTR(8, 82, 16, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30004_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30005_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW_SC),
+	OMCI_ATTR(14, 4, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 8, 4, OMCI_RW_SC),
+	OMCI_ATTR(12, 12, 4, OMCI_RW_SC),
+	OMCI_ATTR(11, 16, 4, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30006_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 4, OMCI_RW),
+	OMCI_ATTR(13, 5, 4, OMCI_RW),
+	OMCI_ATTR(12, 9, 4, OMCI_RW),
+	OMCI_ATTR(11, 13, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30007_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_RW_SC),
+	OMCI_ATTR(14, 16, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 20, 16, OMCI_RW_SC),
+	OMCI_ATTR(12, 36, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 37, 16, OMCI_RW_SC),
+	OMCI_ATTR(10, 53, 16, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30008_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30009_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 22, OMCI_RW_SC),
+	OMCI_ATTR(11, 25, 22, OMCI_RW_SC),
+	OMCI_ATTR(10, 47, 22, OMCI_RW_SC),
+	OMCI_ATTR(9, 69, 22, OMCI_RW_SC),
+	OMCI_ATTR(8, 91, 22, OMCI_RW_SC),
+	OMCI_ATTR(7, 113, 18, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30010_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 5, 4, OMCI_RW_SC),
+	OMCI_ATTR(12, 9, 16, OMCI_RW_SC),
+	OMCI_ATTR(11, 25, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30011_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 8, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 10, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 12, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30100_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30101_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_RW),
+	OMCI_ATTR(14, 16, 16, OMCI_RW),
+	OMCI_ATTR(13, 32, 1, OMCI_RW),
+	OMCI_ATTR(12, 33, 1, OMCI_RW),
+	OMCI_ATTR(11, 34, 1, OMCI_RW),
+	OMCI_ATTR(10, 35, 1, OMCI_RW),
+	OMCI_ATTR(9, 36, 22, OMCI_RW),
+	OMCI_ATTR(8, 58, 22, OMCI_RW),
+	OMCI_ATTR(7, 80, 20, OMCI_RW),
+	OMCI_ATTR(6, 100, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30102_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 22, OMCI_RW),
+	OMCI_ATTR(12, 24, 22, OMCI_RW),
+	OMCI_ATTR(11, 46, 22, OMCI_RW),
+	OMCI_ATTR(10, 68, 22, OMCI_RW),
+	OMCI_ATTR(9, 90, 22, OMCI_RW),
+	OMCI_ATTR(8, 112, 18, OMCI_RW),
+	OMCI_ATTR(7, 130, 4, OMCI_RW),
+	OMCI_ATTR(6, 134, 2, OMCI_RW),
+	OMCI_ATTR(5, 136, 16, OMCI_RW),
+	OMCI_ATTR(4, 152, 16, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30103_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 16, OMCI_RW),
+	OMCI_ATTR(12, 18, 16, OMCI_RW),
+	OMCI_ATTR(11, 34, 16, OMCI_RW),
+	OMCI_ATTR(10, 50, 16, OMCI_RW),
+	OMCI_ATTR(9, 66, 16, OMCI_RW),
+	OMCI_ATTR(8, 82, 16, OMCI_RW),
+	OMCI_ATTR(7, 98, 16, OMCI_RW),
+	OMCI_ATTR(6, 114, 16, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30104_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30105_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30203_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30205_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30208_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW),
+	OMCI_ATTR(14, 4, 20, OMCI_RW),
+	OMCI_ATTR(13, 24, 16, OMCI_RW),
+	OMCI_ATTR(12, 40, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30209_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 4, OMCI_RW),
+	OMCI_ATTR(13, 5, 4, OMCI_RW),
+	OMCI_ATTR(12, 9, 4, OMCI_RW),
+	OMCI_ATTR(11, 13, 4, OMCI_RW),
+	OMCI_ATTR(10, 17, 4, OMCI_RW),
+	OMCI_ATTR(9, 21, 4, OMCI_RW),
+	OMCI_ATTR(8, 25, 4, OMCI_RW),
+	OMCI_ATTR(7, 29, 4, OMCI_RW),
+	OMCI_ATTR(6, 33, 16, OMCI_RW),
+	OMCI_ATTR(5, 49, 16, OMCI_RW),
+	OMCI_ATTR(4, 65, 16, OMCI_RW),
+	OMCI_ATTR(3, 81, 16, OMCI_RW),
+	OMCI_ATTR(2, 97, 1, OMCI_RW),
+	OMCI_ATTR(1, 98, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30210_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_RW),
+	OMCI_ATTR(14, 16, 16, OMCI_RW),
+	OMCI_ATTR(13, 32, 16, OMCI_RW),
+	OMCI_ATTR(12, 48, 16, OMCI_RW),
+	OMCI_ATTR(11, 64, 2, OMCI_RW),
+	OMCI_ATTR(10, 66, 2, OMCI_RW),
+	OMCI_ATTR(9, 68, 1, OMCI_RW),
+	OMCI_ATTR(8, 69, 2, OMCI_RW),
+	OMCI_ATTR(7, 71, 2, OMCI_RW),
+	OMCI_ATTR(6, 73, 1, OMCI_RW),
+	OMCI_ATTR(5, 74, 2, OMCI_RW),
+	OMCI_ATTR(4, 76, 2, OMCI_RW),
+	OMCI_ATTR(3, 78, 1, OMCI_RW),
+	OMCI_ATTR(2, 79, 2, OMCI_RW),
+	OMCI_ATTR(1, 81, 2, OMCI_RW),
+	OMCI_ATTR(0, 83, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30213_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 22, OMCI_RW_SC),
+	OMCI_ATTR(13, 24, 22, OMCI_RW_SC),
+	OMCI_ATTR(12, 46, 20, OMCI_RW_SC),
+	OMCI_ATTR(11, 66, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 68, 22, OMCI_RW_SC),
+	OMCI_ATTR(9, 90, 22, OMCI_RW_SC),
+	OMCI_ATTR(8, 112, 20, OMCI_RW_SC),
+	OMCI_ATTR(7, 132, 2, OMCI_RW_SC),
+	OMCI_ATTR(6, 134, 22, OMCI_RW_SC),
+	OMCI_ATTR(5, 156, 22, OMCI_RW_SC),
+	OMCI_ATTR(4, 178, 20, OMCI_RW_SC),
+	OMCI_ATTR(3, 198, 22, OMCI_RW_SC),
+	OMCI_ATTR(2, 220, 22, OMCI_RW_SC),
+	OMCI_ATTR(1, 242, 20, OMCI_RW_SC),
+	OMCI_ATTR(0, 262, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30214_attrs[] = {
+	OMCI_ATTR(15, 0, 22, OMCI_RW),
+	OMCI_ATTR(14, 22, 22, OMCI_RW),
+	OMCI_ATTR(13, 44, 20, OMCI_RW),
+	OMCI_ATTR(12, 64, 2, OMCI_RW),
+	OMCI_ATTR(11, 66, 22, OMCI_RW),
+	OMCI_ATTR(10, 88, 22, OMCI_RW),
+	OMCI_ATTR(9, 110, 20, OMCI_RW),
+	OMCI_ATTR(8, 130, 2, OMCI_RW),
+	OMCI_ATTR(7, 132, 4, OMCI_RW),
+	OMCI_ATTR(6, 136, 1, OMCI_RW),
+	OMCI_ATTR(5, 137, 2, OMCI_RW),
+	OMCI_ATTR(4, 139, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30216_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 16, OMCI_RW),
+	OMCI_ATTR(13, 17, 16, OMCI_RW),
+	OMCI_ATTR(12, 33, 16, OMCI_RW),
+	OMCI_ATTR(11, 49, 16, OMCI_RW),
+	OMCI_ATTR(10, 65, 16, OMCI_RW),
+	OMCI_ATTR(9, 81, 16, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30217_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 28, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30310_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 4, OMCI_RW),
+	OMCI_ATTR(12, 6, 1, OMCI_RW),
+	OMCI_ATTR(11, 7, 20, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30311_attrs[] = {
+	OMCI_ATTR(15, 0, 22, OMCI_RW),
+	OMCI_ATTR(14, 22, 22, OMCI_RW),
+	OMCI_ATTR(13, 44, 22, OMCI_RW),
+	OMCI_ATTR(12, 66, 22, OMCI_RW),
+	OMCI_ATTR(11, 88, 22, OMCI_RW),
+	OMCI_ATTR(10, 110, 18, OMCI_RW),
+	OMCI_ATTR(9, 128, 22, OMCI_RW),
+	OMCI_ATTR(8, 150, 22, OMCI_RW),
+	OMCI_ATTR(7, 172, 20, OMCI_RW),
+	OMCI_ATTR(6, 192, 22, OMCI_RW),
+	OMCI_ATTR(5, 214, 22, OMCI_RW),
+	OMCI_ATTR(4, 236, 20, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30312_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 22, OMCI_RW),
+	OMCI_ATTR(13, 24, 22, OMCI_RW),
+	OMCI_ATTR(12, 46, 20, OMCI_RW),
+	OMCI_ATTR(11, 66, 22, OMCI_RW),
+	OMCI_ATTR(10, 88, 22, OMCI_RW),
+	OMCI_ATTR(9, 110, 20, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30314_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 22, OMCI_RW),
+	OMCI_ATTR(13, 23, 22, OMCI_RW),
+	OMCI_ATTR(12, 45, 22, OMCI_RW),
+	OMCI_ATTR(11, 67, 22, OMCI_RW),
+	OMCI_ATTR(10, 89, 22, OMCI_RW),
+	OMCI_ATTR(9, 111, 18, OMCI_RW),
+	OMCI_ATTR(8, 129, 2, OMCI_RW),
+	OMCI_ATTR(7, 131, 22, OMCI_RW),
+	OMCI_ATTR(6, 153, 22, OMCI_RW),
+	OMCI_ATTR(5, 175, 20, OMCI_RW),
+	OMCI_ATTR(4, 195, 22, OMCI_RW),
+	OMCI_ATTR(3, 217, 22, OMCI_RW),
+	OMCI_ATTR(2, 239, 20, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30400_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 16, OMCI_RW),
+	OMCI_ATTR(13, 17, 4, OMCI_RW),
+	OMCI_ATTR(12, 21, 4, OMCI_RW),
+	OMCI_ATTR(11, 25, 1, OMCI_RW),
+	OMCI_ATTR(10, 26, 16, OMCI_RW),
+	OMCI_ATTR(9, 42, 16, OMCI_RW),
+	OMCI_ATTR(8, 58, 1, OMCI_RW),
+	OMCI_ATTR(7, 59, 16, OMCI_RW),
+	OMCI_ATTR(6, 75, 16, OMCI_RW),
+	OMCI_ATTR(5, 91, 16, OMCI_RW),
+	OMCI_ATTR(4, 107, 16, OMCI_RW),
+	OMCI_ATTR(3, 123, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30401_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30405_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW_SC),
+	OMCI_ATTR(14, 4, 4, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30406_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30407_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW),
+	OMCI_ATTR(13, 3, 1, OMCI_RW),
+	OMCI_ATTR(12, 4, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30408_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30410_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW),
+	OMCI_ATTR(13, 3, 2, OMCI_RW),
+	OMCI_ATTR(12, 5, 2, OMCI_RW),
+	OMCI_ATTR(11, 7, 2, OMCI_RW),
+	OMCI_ATTR(10, 9, 1, OMCI_RW),
+	OMCI_ATTR(9, 10, 2, OMCI_RW),
+	OMCI_ATTR(8, 12, 1, OMCI_RW),
+	OMCI_ATTR(7, 13, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30413_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 1, OMCI_RW),
+	OMCI_ATTR(10, 5, 1, OMCI_RW),
+	OMCI_ATTR(9, 6, 1, OMCI_RW),
+	OMCI_ATTR(8, 7, 1, OMCI_RW),
+	OMCI_ATTR(7, 8, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30414_attrs[] = {
+	OMCI_ATTR(15, 0, 22, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30415_attrs[] = {
+	OMCI_ATTR(15, 0, 22, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30416_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 16, OMCI_RW),
+	OMCI_ATTR(13, 17, 1, OMCI_RW),
+	OMCI_ATTR(12, 18, 1, OMCI_RW),
+	OMCI_ATTR(11, 19, 1, OMCI_RW),
+	OMCI_ATTR(10, 20, 1, OMCI_RW),
+	OMCI_ATTR(9, 21, 4, OMCI_RW),
+	OMCI_ATTR(8, 25, 4, OMCI_RW),
+	OMCI_ATTR(7, 29, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30417_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 16, OMCI_RW),
+	OMCI_ATTR(13, 17, 1, OMCI_RW),
+	OMCI_ATTR(12, 18, 4, OMCI_RW),
+	OMCI_ATTR(11, 22, 1, OMCI_RW),
+	OMCI_ATTR(10, 23, 16, OMCI_RW),
+	OMCI_ATTR(9, 39, 16, OMCI_RW),
+	OMCI_ATTR(8, 55, 1, OMCI_RW),
+	OMCI_ATTR(7, 56, 16, OMCI_RW),
+	OMCI_ATTR(6, 72, 16, OMCI_RW),
+	OMCI_ATTR(5, 88, 16, OMCI_RW),
+	OMCI_ATTR(4, 104, 16, OMCI_RW),
+	OMCI_ATTR(3, 120, 4, OMCI_RW),
+	OMCI_ATTR(2, 124, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30418_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30419_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30420_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30421_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30423_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30425_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 20, OMCI_RW),
+	OMCI_ATTR(13, 21, 12, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30500_attrs[] = {
+	OMCI_ATTR(15, 0, 22, OMCI_RW_SC),
+	OMCI_ATTR(14, 22, 10, OMCI_RW_SC),
+	OMCI_ATTR(13, 32, 22, OMCI_RW_SC),
+	OMCI_ATTR(12, 54, 10, OMCI_RW_SC),
+	OMCI_ATTR(11, 64, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30501_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30502_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 4, OMCI_RW),
+	OMCI_ATTR(10, 8, 4, OMCI_RW),
+	OMCI_ATTR(9, 12, 1, OMCI_RW),
+	OMCI_ATTR(8, 13, 16, OMCI_RW),
+	OMCI_ATTR(7, 29, 4, OMCI_RW),
+	OMCI_ATTR(6, 33, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30700_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 8, 2, OMCI_RW_SC),
+	OMCI_ATTR(7, 10, 2, OMCI_RW_SC),
+	OMCI_ATTR(6, 12, 2, OMCI_RW_SC),
+	OMCI_ATTR(5, 14, 2, OMCI_RW_SC),
+	OMCI_ATTR(4, 16, 2, OMCI_RW_SC),
+	OMCI_ATTR(3, 18, 2, OMCI_RW_SC),
+	OMCI_ATTR(2, 20, 2, OMCI_RW_SC),
+	OMCI_ATTR(1, 22, 2, OMCI_RW_SC),
+	OMCI_ATTR(0, 24, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_vsol_30900_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_vsol_30901_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 6, OMCI_RW),
+	OMCI_ATTR(12, 8, 6, OMCI_RW),
+};
+
 #define STANDARD_ACTIONS (OMCI_ME_ACTION_GET | OMCI_ME_ACTION_SET)
 #define OLT_CREATED_ACTIONS (OMCI_ME_ACTION_CREATE | OMCI_ME_ACTION_DELETE | \
 			     OMCI_ME_ACTION_GET | OMCI_ME_ACTION_SET)
@@ -1780,6 +2376,19 @@ static const struct omci_attr_desc omci_ethernet_frame_ext_pm_64_attrs[] = {
 	  .mib_upload_mask = (_upload), .data_len = (_len), \
 	  .category = (_category), .support = (_support), \
 	  .attrs = (_attrs), .num_attrs = OMCI_ARRAY_SIZE(_attrs) }
+
+/* VSOL keeps its managed entities out of the MIB upload. */
+#define VSOL_DESC(_class, _name, _actions, _flags, _mask, _len, _attrs) \
+	VENDOR_DESC(_class, _name, OMCI_OLT_PROFILE_GENERIC, _actions, \
+		    (_flags) | OMCI_ME_F_NO_MIB_UPLOAD, _mask, 0, _len, \
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW, \
+		    _attrs)
+
+/* China Unicom runs OLTs of several vendors. */
+#define OMCI_PROFILE_CUC_MASK (OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_GENERIC) | \
+			       OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_HUAWEI) | \
+			       OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_FIBERHOME) | \
+			       OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_ZTE))
 
 static const struct omci_me_desc omci_me_descs[] = {
 	STANDARD_DESC(OMCI_CLASS_SOFTWARE_IMAGE, "Software image",
@@ -2473,6 +3082,231 @@ static const struct omci_me_desc omci_me_descs[] = {
 		    OLT_CREATED_ACTIONS, OMCI_ME_F_DATAPATH,
 		    OMCI_BIT(15), OMCI_BIT(15), 19, OMCI_CLASS_CATEGORY_VENDOR,
 		    OMCI_CLASS_SUPPORT_SHADOW, omci_nokia_65306_attrs),
+	VENDOR_DESC(OMCI_CLASS_ONT_SYSTEM_MGMT,
+		    "ONT system management", OMCI_OLT_PROFILE_GENERIC,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10), 9,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_ont_system_mgmt_attrs),
+	VENDOR_DESC(OMCI_CLASS_ONT_SELF_LOOP_DETECT,
+		    "ONT self loop detection", OMCI_OLT_PROFILE_GENERIC,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 10,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_ont_self_loop_detect_attrs),
+	VENDOR_DESC(OMCI_CLASS_LOOP_DETECT,
+		    "Loop detection", OMCI_OLT_PROFILE_GENERIC,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 4,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_loop_detect_attrs),
+	VENDOR_DESC(OMCI_CLASS_TELLION_ONT_STATS,
+		    "Tellion ONT statistics", OMCI_OLT_PROFILE_GENERIC,
+		    STANDARD_ACTIONS,
+		    OMCI_ME_F_ONU_CREATED | OMCI_ME_F_NO_MIB_UPLOAD,
+		    OMCI_GENMASK(15, 1), 0, 57,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_tellion_ont_stats_attrs),
+	VENDOR_DESC(OMCI_CLASS_WAN_IP_HOST,
+		    "WAN IP host configuration", OMCI_OLT_PROFILE_GENERIC,
+		    OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 40,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_wan_ip_host_attrs),
+	VENDOR_DESC(OMCI_CLASS_FH_DEVICE_MESSAGE,
+		    "FiberHome device message", OMCI_OLT_PROFILE_FIBERHOME,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 120,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_fh_device_message_attrs),
+	VENDOR_DESC(OMCI_CLASS_HUAWEI_65452,
+		    "Huawei ME 65452", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0,
+		    OMCI_BIT(15), OMCI_BIT(15), 2,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_huawei_65452_attrs),
+	VENDOR_MASK_DESC(OMCI_CLASS_CUC_ONU_CAP, "CUC ONU capability",
+			 OMCI_PROFILE_CUC_MASK,
+			 OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+			 OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 8,
+			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+			 omci_cuc_onu_cap_attrs),
+	VENDOR_MASK_DESC(OMCI_CLASS_CUC_OPTICAL_INFO, "CUC optical transceiver info",
+			 OMCI_PROFILE_CUC_MASK,
+			 OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+			 OMCI_GENMASK(15, 7), OMCI_GENMASK(15, 7), 56,
+			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+			 omci_cuc_optical_info_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_ONT_CODE, "VSOL ONT code",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 2, omci_vsol_30000_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_COUNT, "VSOL WAN count",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30001_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_CONFIG, "VSOL WAN configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 2), 51, omci_vsol_30002_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_PPPOE, "VSOL WAN PPPoE configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 8), 98, omci_vsol_30003_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_PORT_BIND, "VSOL WAN port binding",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 14), 2, omci_vsol_30004_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_STATIC_IP, "VSOL WAN static IPv4 configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 11), 20, omci_vsol_30005_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_LAN_BIND_MODE, "VSOL LAN port or VLAN binding",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 11), 17, omci_vsol_30006_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_STATIC_IPV6, "VSOL WAN static IPv6 configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 10), 69, omci_vsol_30007_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_DHCPV6, "VSOL WAN DHCPv6 configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 13), 3, omci_vsol_30008_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_DS_LITE, "VSOL WAN DS-Lite configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 7), 131, omci_vsol_30009_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_6RD, "VSOL WAN 6rd configuration",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 11), 26, omci_vsol_30010_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WAN_VLAN_MODE, "VSOL WAN VLAN mode",
+		  OLT_CREATED_ACTIONS, 0,
+		  OMCI_GENMASK(15, 8), 14, omci_vsol_30011_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WIFI_CONTROL, "VSOL WiFi control",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 11), 5, omci_vsol_30100_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WIFI_SSID, "VSOL WiFi SSID configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 6), 104, omci_vsol_30101_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WIFI_RADIUS, "VSOL WiFi RADIUS configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 4), 168, omci_vsol_30102_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WIFI_WEP, "VSOL WiFi WEP configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 6), 130, omci_vsol_30103_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WIFI_CHANNEL_WIDTH, "VSOL WiFi channel width",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30104_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_WIFI_MESH, "VSOL WiFi mesh",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30105_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_POTS_CONFIG, "VSOL POTS configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 11), 5, omci_vsol_30203_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_NGN_CONFIG, "VSOL NGN configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 14), 2, omci_vsol_30205_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_POTS_STATUS, "VSOL POTS status",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 12), 42, omci_vsol_30208_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_VOIP_GLOBAL_1, "VSOL VoIP global configuration 1",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 1), 99, omci_vsol_30209_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_VOIP_GLOBAL_2, "VSOL VoIP global configuration 2",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 0), 84, omci_vsol_30210_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_VOIP_SIP_1, "VSOL VoIP SIP configuration 1",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 0), 264, omci_vsol_30213_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_VOIP_SIP_2, "VSOL VoIP SIP configuration 2",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 4), 141, omci_vsol_30214_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_VOIP_POTS, "VSOL VoIP POTS account",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 9), 97, omci_vsol_30216_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_VOIP_DIGIT_MAP, "VSOL VoIP digit map",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 14), 29, omci_vsol_30217_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_TR069_CONFIG, "VSOL TR-069 configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 11), 27, omci_vsol_30310_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_ACS_SERVER, "VSOL TR-069 ACS server",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 4), 256, omci_vsol_30311_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_TR069_CONN_REQUEST, "VSOL TR-069 connection request",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 9), 130, omci_vsol_30312_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_STUN_CONFIG, "VSOL STUN configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 2), 259, omci_vsol_30314_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_DHCP_SERVER, "VSOL DHCP server",
+		  OMCI_ME_ACTION_CREATE | OMCI_ME_ACTION_SET | OMCI_ME_ACTION_GET,
+		  OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 3), 124, omci_vsol_30400_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_IGMP_ENABLE, "VSOL IGMP enable",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30401_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_PON_SPEED_LIMIT, "VSOL PON speed limit",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 14), 8, omci_vsol_30405_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_MAC_AGING_TIME, "VSOL MAC aging time",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 2, omci_vsol_30406_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_MAC_LIMIT, "VSOL MAC address limit",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 12), 6, omci_vsol_30407_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_PORT_ISOLATION, "VSOL port isolation",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30408_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_LOOP_CHECK, "VSOL loop check configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 7), 14, omci_vsol_30410_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_DHCP_OPTION82, "VSOL DHCP option 82",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 7), 9, omci_vsol_30413_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_CIRCUIT_ID_FORMAT, "VSOL circuit ID format",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 22, omci_vsol_30414_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_REMOTE_ID_FORMAT, "VSOL remote ID format",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 22, omci_vsol_30415_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_LAN_IPV6_PREFIX, "VSOL LAN IPv6 prefix",
+		  OMCI_ME_ACTION_CREATE | OMCI_ME_ACTION_SET | OMCI_ME_ACTION_GET,
+		  OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 7), 30, omci_vsol_30416_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_DHCPV6_SERVER, "VSOL DHCPv6 server",
+		  OMCI_ME_ACTION_CREATE | OMCI_ME_ACTION_SET | OMCI_ME_ACTION_GET,
+		  OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 2), 128, omci_vsol_30417_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_NAT_TYPE, "VSOL NAT type",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30418_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_UPNP_CONFIG, "VSOL UPnP configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 14), 2, omci_vsol_30419_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_DEVICE_TYPE_SWITCH, "VSOL device type switch",
+		  STANDARD_ACTIONS, 0,
+		  OMCI_GENMASK(15, 14), 2, omci_vsol_30420_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_DHCP_INTERFACE, "VSOL DHCP server interface",
+		  OMCI_ME_ACTION_CREATE | OMCI_ME_ACTION_SET | OMCI_ME_ACTION_GET,
+		  OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 14), 2, omci_vsol_30421_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_RESET_BUTTON, "VSOL reset button",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30423_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_ROUTER_CONNECTION, "VSOL router connection",
+		  OLT_CREATED_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 13), 33, omci_vsol_30425_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_LOGIN_CONFIG, "VSOL login configuration",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 11), 65, omci_vsol_30500_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_FIREWALL_LEVEL, "VSOL firewall level",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_BIT(15), 1, omci_vsol_30501_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_ACCESS_CONTROL, "VSOL access control",
+		  STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		  OMCI_GENMASK(15, 6), 35, omci_vsol_30502_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_CAPABILITY, "VSOL ONU capability",
+		  OMCI_ME_ACTION_CREATE | OMCI_ME_ACTION_DELETE | OMCI_ME_ACTION_GET,
+		  0,
+		  OMCI_GENMASK(15, 0), 26, omci_vsol_30700_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_IGMP_MAC_ACL, "VSOL IGMP MAC ACL",
+		  STANDARD_ACTIONS, 0,
+		  OMCI_GENMASK(15, 14), 2, omci_vsol_30900_attrs),
+	VSOL_DESC(OMCI_CLASS_VSOL_IGMP_MAC_ACL_LIST, "VSOL IGMP MAC ACL list",
+		  OMCI_ME_ACTION_SET, 0,
+		  OMCI_GENMASK(15, 12), 14, omci_vsol_30901_attrs),
 };
 
 static bool omci_class_name_contains(const char *name, const char *needle)

@@ -619,6 +619,7 @@ export const classes = {
 	'65453': [ 'Huawei extended WAN data 3', [
 		[ 'attr_1', 1, 'c' ], [ 'attr_2', 1, 'c' ], [ 'data', 12, 'c', 'hex' ]
 	] ],
+	'65452': [ 'Huawei ME 65452', numbered([ 2 ]) ],
 	'65454': [ 'Huawei extended 802.11 management', [
 		[ 'attr_1', 2 ], [ 'attr_2', 2 ], [ 'attr_3', 2 ], [ 'attr_4', 4 ],
 		[ 'attr_5', 8, '', 'hex' ], [ 'attr_6', 6, '', 'hex' ], [ 'attr_7', 6, '', 'hex' ]
@@ -671,6 +672,14 @@ export const classes = {
 	] ],
 	'65324': [ 'FiberHome WAN port binding', [
 		[ 'fe_bind_mask', 1, 'c', 'hex' ], [ 'ssid_bind_mask', 1, 'c', 'hex' ]
+	] ],
+	'65325': [ 'FiberHome device message', [
+		[ 'equipment_id', 16, '', 'str' ], [ 'manufacturer_oui', 8, '', 'str' ],
+		[ 'hardware_version1', 16, '', 'str' ],
+		[ 'hardware_version2', 16, '', 'str' ],
+		[ 'software_version1', 16, '', 'str' ],
+		[ 'software_version2', 16, '', 'str' ],
+		[ 'serial_number1', 16, '', 'str' ], [ 'serial_number2', 16, '', 'str' ]
 	] ],
 	'65326': [ 'FiberHome WiFi station management 1', [
 		[ 'ssid_enable', 1 ], [ 'wifi_standard', 1 ], [ 'ssid_hide', 1 ],
@@ -813,6 +822,363 @@ export const classes = {
 		[ 'unauthorized_join_behaviour', 1 ], [ 'ds_igmp_mcast_tci', 3, 'c', 'hex' ]
 	] ],
 
+	/* China Unicom */
+	'65457': [ 'CUC ONU capability', [
+		[ 'operator_id', 4 ], [ 'spec_version', 1 ], [ 'onu_type', 1 ],
+		[ 'tx_power_control', 1 ], [ 'customized_onu_type', 1 ]
+	] ],
+	'65458': [ 'CUC optical transceiver info', [
+		[ 'module_type', 1 ], [ 'module_sub_type', 1 ], [ 'used_type', 1 ],
+		[ 'encapsulation', 1 ], [ 'tx_wavelength', 2 ], [ 'rx_wavelength', 2 ],
+		[ 'vendor_name', 16, '', 'str' ], [ 'vendor_pn', 16, '', 'str' ],
+		[ 'vendor_sn', 16, '', 'str' ]
+	] ],
+
+	/* VSOL */
+	'30000': [ 'VSOL ONT code', [
+		[ 'ont_code', 2 ]
+	] ],
+	'30001': [ 'VSOL WAN count', [
+		[ 'wan_number', 1, 'c' ]
+	] ],
+	'30002': [ 'VSOL WAN configuration', [
+		[ 'wan_index', 1, 'c' ], [ 'name1', 16, 'c', 'str' ],
+		[ 'name2', 16, 'c', 'str' ], [ 'wan_conn_mode', 1, 'c' ],
+		[ 'wan_conn_type', 1, 'c' ], [ 'wan_vlan_id', 2, 'c' ],
+		[ 'wan_vlan_priority', 1, 'c' ], [ 'wan_nat_en', 1, 'c' ],
+		[ 'wan_address_mode', 1, 'c' ], [ 'wan_qos_en', 1, 'c' ],
+		[ 'wan_conn_status', 1, 'c' ], [ 'wan_mtu', 2, 'c' ],
+		[ 'wan_ip_protocol', 1, 'c' ], [ 'wan_mac', 6, 'c', 'mac' ]
+	] ],
+	'30003': [ 'VSOL WAN PPPoE configuration', [
+		[ 'pppoe_proxy_en', 1, 'c' ], [ 'pppoe_dial_pattern', 1, 'c' ],
+		[ 'username1', 16, 'c', 'secret' ], [ 'username2', 16, 'c', 'secret' ],
+		[ 'password1', 16, 'c', 'secret' ], [ 'password2', 16, 'c', 'secret' ],
+		[ 'service_name1', 16, 'c', 'str' ], [ 'service_name2', 16, 'c', 'str' ]
+	] ],
+	'30004': [ 'VSOL WAN port binding', [
+		[ 'fe_bind_mask', 1, 'c', 'hex' ], [ 'ssid_bind_mask', 1, 'c', 'hex' ]
+	] ],
+	'30005': [ 'VSOL WAN static IPv4 configuration', [
+		[ 'ip_address', 4, 'c', 'ip' ], [ 'mask', 4, 'c', 'ip' ],
+		[ 'gateway', 4, 'c', 'ip' ], [ 'primary_dns', 4, 'c', 'ip' ],
+		[ 'secondary_dns', 4, 'c', 'ip' ]
+	] ],
+	'30006': [ 'VSOL LAN port or VLAN binding', [
+		[ 'bind_mode', 1 ], [ 'vlan0', 4 ], [ 'vlan1', 4 ], [ 'vlan2', 4 ],
+		[ 'vlan3', 4 ]
+	] ],
+	'30007': [ 'VSOL WAN static IPv6 configuration', [
+		[ 'ipv6_address', 16, 'c', 'hex' ], [ 'ipv6_netmask', 4, 'c', 'hex' ],
+		[ 'ipv6_gateway', 16, 'c', 'hex' ], [ 'request_dns_mode', 1, 'c' ],
+		[ 'ipv6_primary_dns', 16, 'c', 'hex' ],
+		[ 'ipv6_secondary_dns', 16, 'c', 'hex' ]
+	] ],
+	'30008': [ 'VSOL WAN DHCPv6 configuration', [
+		[ 'ipv6_address_mode', 1, 'c' ],
+		[ 'dhcpv6_client_request_address', 1, 'c' ],
+		[ 'dhcpv6_client_request_prefix', 1, 'c' ]
+	] ],
+	'30009': [ 'VSOL WAN DS-Lite configuration', [
+		[ 'ds_lite_enable', 1, 'c' ], [ 'ds_lite_aftr_mode', 1, 'c' ],
+		[ 'ds_lite_address_type', 1, 'c' ],
+		[ 'ds_lite_address1', 22, 'c', 'str' ],
+		[ 'ds_lite_address2', 22, 'c', 'str' ],
+		[ 'ds_lite_address3', 22, 'c', 'str' ],
+		[ 'ds_lite_address4', 22, 'c', 'str' ],
+		[ 'ds_lite_address5', 22, 'c', 'str' ],
+		[ 'ds_lite_address6', 18, 'c', 'str' ]
+	] ],
+	'30010': [ 'VSOL WAN 6rd configuration', [
+		[ 'wan_6rd_enable', 1, 'c' ], [ 'wan_6rd_router_address', 4, 'c', 'ip' ],
+		[ 'wan_6rd_ipv4_mask_len', 4, 'c' ],
+		[ 'wan_6rd_ipv6_prefix', 16, 'c', 'hex' ],
+		[ 'wan_6rd_ipv6_prefix_len', 1, 'c' ]
+	] ],
+	'30011': [ 'VSOL WAN VLAN mode', [
+		[ 'vlan_mode', 2, 'c' ], [ 'translation_enable', 1, 'c' ],
+		[ 'translation_vlan', 2, 'c' ], [ 'translation_cos', 2, 'c' ],
+		[ 'qinq_enable', 1, 'c' ], [ 'tpid', 2, 'c', 'hex' ], [ 'svlan', 2, 'c' ],
+		[ 'svlan_cos', 2, 'c' ]
+	] ],
+	'30100': [ 'VSOL WiFi control', [
+		[ 'wlan_ap_module_enable', 1 ], [ 'wlan_country', 1 ],
+		[ 'wlan_channel', 1 ], [ 'wlan_standard', 1 ], [ 'wlan_power', 1 ]
+	] ],
+	'30101': [ 'VSOL WiFi SSID configuration', [
+		[ 'ssid_name1', 16, '', 'str' ], [ 'ssid_name2', 16, '', 'str' ],
+		[ 'ssid_enable', 1 ], [ 'ssid_hide', 1 ], [ 'auth_mode', 1 ],
+		[ 'encryption_type', 1 ], [ 'preshared_key1', 22, '', 'secret' ],
+		[ 'preshared_key2', 22, '', 'secret' ],
+		[ 'preshared_key3', 20, '', 'secret' ], [ 'wpa_rekey_interval', 4 ]
+	] ],
+	'30102': [ 'VSOL WiFi RADIUS configuration', [
+		[ 'radius_serv_ip_type', 1 ], [ 'radius_serv_ip_len', 1 ],
+		[ 'radius_serv_ip1', 22, '', 'str' ],
+		[ 'radius_serv_ip2', 22, '', 'str' ],
+		[ 'radius_serv_ip3', 22, '', 'str' ],
+		[ 'radius_serv_ip4', 22, '', 'str' ],
+		[ 'radius_serv_ip5', 22, '', 'str' ],
+		[ 'radius_serv_ip6', 18, '', 'str' ], [ 'radius_serv_ip_prefix_len', 4 ],
+		[ 'radius_port', 2 ], [ 'radius_key1', 16, '', 'secret' ],
+		[ 'radius_key2', 16, '', 'secret' ]
+	] ],
+	'30103': [ 'VSOL WiFi WEP configuration', [
+		[ 'wlan_wep_encryption_level', 1 ], [ 'wlan_wep_key_index', 1 ],
+		[ 'wlan_wep_key1_1', 16, '', 'secret' ],
+		[ 'wlan_wep_key1_2', 16, '', 'secret' ],
+		[ 'wlan_wep_key2_1', 16, '', 'secret' ],
+		[ 'wlan_wep_key2_2', 16, '', 'secret' ],
+		[ 'wlan_wep_key3_1', 16, '', 'secret' ],
+		[ 'wlan_wep_key3_2', 16, '', 'secret' ],
+		[ 'wlan_wep_key4_1', 16, '', 'secret' ],
+		[ 'wlan_wep_key4_2', 16, '', 'secret' ]
+	] ],
+	'30104': [ 'VSOL WiFi channel width', [
+		[ 'channel_width', 1 ]
+	] ],
+	'30105': [ 'VSOL WiFi mesh', [
+		[ 'enable', 1 ]
+	] ],
+	'30203': [ 'VSOL POTS configuration', [
+		[ 'vad', 1 ], [ 'echo_cancel', 1 ], [ 'input_gain', 1 ],
+		[ 'output_gain', 1 ], [ 'dtmf_mode', 1 ]
+	] ],
+	'30205': [ 'VSOL NGN configuration', [
+		[ 'pots_id', 1 ], [ 'action', 1 ]
+	] ],
+	'30208': [ 'VSOL POTS status', [
+		[ 'pots_status', 4 ], [ 'termination_id', 20, '', 'str' ],
+		[ 'rtp_name', 16, '', 'str' ], [ 'rtp_port', 2 ]
+	] ],
+	'30209': [ 'VSOL VoIP global configuration 1', [
+		[ 'ip_config_mode', 1 ], [ 'ip', 4, '', 'ip' ], [ 'mask', 4, '', 'ip' ],
+		[ 'gateway', 4, '', 'ip' ], [ 'rtp_ip', 4, '', 'ip' ],
+		[ 'rtp_ip_mask', 4, '', 'ip' ], [ 'rtp_gateway', 4, '', 'ip' ],
+		[ 'primary_dns', 4, '', 'ip' ], [ 'secondary_dns', 4, '', 'ip' ],
+		[ 'pppoe_username1', 16, '', 'secret' ],
+		[ 'pppoe_username2', 16, '', 'secret' ],
+		[ 'pppoe_password1', 16, '', 'secret' ],
+		[ 'pppoe_password2', 16, '', 'secret' ], [ 'pppoe_auth', 1 ],
+		[ 'dhcp_op60_en', 1 ]
+	] ],
+	'30210': [ 'VSOL VoIP global configuration 2', [
+		[ 'dhcp_op60_base1', 16, '', 'str' ],
+		[ 'dhcp_op60_base2', 16, '', 'str' ],
+		[ 'dhcp_op60_value1', 16, '', 'str' ],
+		[ 'dhcp_op60_value2', 16, '', 'str' ], [ 'svlan_tpid', 2, '', 'hex' ],
+		[ 'svlan_id', 2 ], [ 'svlan_cos', 1 ], [ 'cvlan_tpid', 2, '', 'hex' ],
+		[ 'cvlan_id', 2 ], [ 'cvlan_cos', 1 ], [ 'rtp_svlan_tpid', 2, '', 'hex' ],
+		[ 'rtp_svlan_id', 2 ], [ 'rtp_svlan_cos', 1 ],
+		[ 'rtp_cvlan_tpid', 2, '', 'hex' ], [ 'rtp_cvlan_id', 2 ],
+		[ 'rtp_cvlan_cos', 1 ]
+	] ],
+	'30213': [ 'VSOL VoIP SIP configuration 1', [
+		[ 'mg_port_no', 2, 'c' ], [ 'sip_proxy_serv_ip1', 22, 'c', 'str' ],
+		[ 'sip_proxy_serv_ip2', 22, 'c', 'str' ],
+		[ 'sip_proxy_serv_ip3', 20, 'c', 'str' ],
+		[ 'sip_proxy_serv_com_port_no', 2, 'c' ],
+		[ 'backup_sip_proxy_serv_ip1', 22, 'c', 'str' ],
+		[ 'backup_sip_proxy_serv_ip2', 22, 'c', 'str' ],
+		[ 'backup_sip_proxy_serv_ip3', 20, 'c', 'str' ],
+		[ 'backup_sip_proxy_serv_com_port_no', 2, 'c' ],
+		[ 'active_sip_proxy_server1', 22, 'c', 'str' ],
+		[ 'active_sip_proxy_server2', 22, 'c', 'str' ],
+		[ 'active_sip_proxy_server3', 20, 'c', 'str' ],
+		[ 'sip_reg_serv_ip1', 22, 'c', 'str' ],
+		[ 'sip_reg_serv_ip2', 22, 'c', 'str' ],
+		[ 'sip_reg_serv_ip3', 20, 'c', 'str' ],
+		[ 'sip_reg_serv_com_port_no', 2, 'c' ]
+	] ],
+	'30214': [ 'VSOL VoIP SIP configuration 2', [
+		[ 'backup_sip_reg_serv_ip1', 22, '', 'str' ],
+		[ 'backup_sip_reg_serv_ip2', 22, '', 'str' ],
+		[ 'backup_sip_reg_serv_ip3', 20, '', 'str' ],
+		[ 'backup_sip_reg_serv_com_port_no', 2 ],
+		[ 'out_bound_serv_ip1', 22, '', 'str' ],
+		[ 'out_bound_serv_ip2', 22, '', 'str' ],
+		[ 'out_bound_serv_ip3', 20, '', 'str' ], [ 'out_bound_serv_port_no', 2 ],
+		[ 'sip_reg_interval', 4 ], [ 'heartbeat_switch', 1 ],
+		[ 'heartbeat_cycle', 2 ], [ 'heartbeat_count', 2 ]
+	] ],
+	'30216': [ 'VSOL VoIP POTS account', [
+		[ 'manage', 1 ], [ 'account', 16, '', 'secret' ],
+		[ 'password', 16, '', 'secret' ], [ 'name1', 16, '', 'str' ],
+		[ 'name2', 16, '', 'str' ], [ 'tid_name1', 16, '', 'str' ],
+		[ 'tid_name2', 16, '', 'str' ]
+	] ],
+	'30217': [ 'VSOL VoIP digit map', [
+		[ 'manage', 1 ], [ 'digit_map', 28, '', 'str' ]
+	] ],
+	'30310': [ 'VSOL TR-069 configuration', [
+		[ 'tr069_enable', 1 ], [ 'inform_enable', 1 ], [ 'inform_interval', 4 ],
+		[ 'certificate_enable', 1 ], [ 'id', 20, '', 'str' ]
+	] ],
+	'30311': [ 'VSOL TR-069 ACS server', [
+		[ 'acs_server_url1', 22, '', 'str' ],
+		[ 'acs_server_url2', 22, '', 'str' ],
+		[ 'acs_server_url3', 22, '', 'str' ],
+		[ 'acs_server_url4', 22, '', 'str' ],
+		[ 'acs_server_url5', 22, '', 'str' ],
+		[ 'acs_server_url6', 18, '', 'str' ],
+		[ 'acs_server_username1', 22, '', 'secret' ],
+		[ 'acs_server_username2', 22, '', 'secret' ],
+		[ 'acs_server_username3', 20, '', 'secret' ],
+		[ 'acs_server_password1', 22, '', 'secret' ],
+		[ 'acs_server_password2', 22, '', 'secret' ],
+		[ 'acs_server_password3', 20, '', 'secret' ]
+	] ],
+	'30312': [ 'VSOL TR-069 connection request', [
+		[ 'port', 2 ], [ 'username1', 22, '', 'secret' ],
+		[ 'username2', 22, '', 'secret' ], [ 'username3', 20, '', 'secret' ],
+		[ 'password1', 22, '', 'secret' ], [ 'password2', 22, '', 'secret' ],
+		[ 'password3', 20, '', 'secret' ]
+	] ],
+	'30314': [ 'VSOL STUN configuration', [
+		[ 'status', 1 ], [ 'stun_server_address1', 22, '', 'str' ],
+		[ 'stun_server_address2', 22, '', 'str' ],
+		[ 'stun_server_address3', 22, '', 'str' ],
+		[ 'stun_server_address4', 22, '', 'str' ],
+		[ 'stun_server_address5', 22, '', 'str' ],
+		[ 'stun_server_address6', 18, '', 'str' ], [ 'stun_server_port', 2 ],
+		[ 'stun_server_username1', 22, '', 'secret' ],
+		[ 'stun_server_username2', 22, '', 'secret' ],
+		[ 'stun_server_username3', 20, '', 'secret' ],
+		[ 'stun_server_password1', 22, '', 'secret' ],
+		[ 'stun_server_password2', 22, '', 'secret' ],
+		[ 'stun_server_password3', 20, '', 'secret' ]
+	] ],
+	'30400': [ 'VSOL DHCP server', [
+		[ 'ip_type', 1 ], [ 'lan_ip_address', 16, '', 'hex' ],
+		[ 'lan_subnet_mask', 4, '', 'ip' ], [ 'lease_time', 4 ],
+		[ 'enable_dhcp_server', 1 ], [ 'dhcp_pool_start', 16, '', 'hex' ],
+		[ 'dhcp_pool_end', 16, '', 'hex' ], [ 'dhcp_pool_type', 1 ],
+		[ 'dhcp_pri_dns', 16, '', 'hex' ], [ 'dhcp_sec_dns', 16, '', 'hex' ],
+		[ 'dhcp_gateway', 16, '', 'hex' ],
+		[ 'dhcp_server_ip_addr', 16, '', 'hex' ], [ 'dhcp_dns_mode', 1 ]
+	] ],
+	'30401': [ 'VSOL IGMP enable', [
+		[ 'enable', 1 ]
+	] ],
+	'30405': [ 'VSOL PON speed limit', [
+		[ 'up_speed_limit', 4, 'c' ], [ 'down_speed_limit', 4, 'c' ]
+	] ],
+	'30406': [ 'VSOL MAC aging time', [
+		[ 'mac_aging_time', 2 ]
+	] ],
+	'30407': [ 'VSOL MAC address limit', [
+		[ 'pon_mac_limit_en', 1 ], [ 'pon_mac_limit_cnt', 2 ],
+		[ 'lan_mac_limit_en', 1 ], [ 'lan_mac_limit_cnt', 2 ]
+	] ],
+	'30408': [ 'VSOL port isolation', [
+		[ 'port_isolate', 1 ]
+	] ],
+	'30410': [ 'VSOL loop check configuration', [
+		[ 'loop_check_status', 1 ], [ 'loop_check_interval', 2 ],
+		[ 'recover_interval', 2 ], [ 'ethernet_type', 2, '', 'hex' ],
+		[ 'vlan', 2 ], [ 'dest_mac_type', 1 ], [ 'port_closing_time', 2 ],
+		[ 'alarm_ena', 1 ], [ 'port_dis_looped_ena', 1 ]
+	] ],
+	'30413': [ 'VSOL DHCP option 82', [
+		[ 'option82_switch', 1 ], [ 'pppoe_switch', 1 ],
+		[ 'dhcp_v6_option18_switch', 1 ], [ 'dhcp_v6_option37_switch', 1 ],
+		[ 'slot_id', 1 ], [ 'pon_id', 1 ], [ 'onu_id', 1 ],
+		[ 'circuit_id_format_mode', 1 ], [ 'remote_id_format_mode', 1 ]
+	] ],
+	'30414': [ 'VSOL circuit ID format', [
+		[ 'circuit_id_format', 22, '', 'str' ]
+	] ],
+	'30415': [ 'VSOL remote ID format', [
+		[ 'remote_id_format', 22, '', 'str' ]
+	] ],
+	'30416': [ 'VSOL LAN IPv6 prefix', [
+		[ 'lan_ipv6_prefix_mode', 1 ], [ 'lan_ipv6_prefix', 16, '', 'hex' ],
+		[ 'dhcp_dns_mode', 1 ], [ 'ra_enable', 1 ],
+		[ 'ra_manage_config_flag', 1 ], [ 'ra_other_config_flag', 1 ],
+		[ 'ra_max_interval', 4 ], [ 'ra_min_interval', 4 ],
+		[ 'lan_ipv6_prefix_length', 1 ]
+	] ],
+	'30417': [ 'VSOL DHCPv6 server', [
+		[ 'ipv6_type', 1 ], [ 'lan_ipv6_address', 16, '', 'hex' ],
+		[ 'lan_net_mask_ipv6', 1 ], [ 'lease_time_ipv6', 4 ],
+		[ 'enable_dhcp_server_ipv6', 1 ],
+		[ 'dhcp_pool_start_ipv6', 16, '', 'hex' ],
+		[ 'dhcp_pool_end_ipv6', 16, '', 'hex' ], [ 'dhcp_pool_type_ipv6', 1 ],
+		[ 'dhcp_pri_dns_ipv6', 16, '', 'hex' ],
+		[ 'dhcp_sec_dns_ipv6', 16, '', 'hex' ],
+		[ 'dhcp_gateway_ipv6', 16, '', 'hex' ],
+		[ 'dhcp_server_ip_addr', 16, '', 'hex' ], [ 'preferred_lifetime', 4 ],
+		[ 'valid_lifetime', 4 ]
+	] ],
+	'30418': [ 'VSOL NAT type', [
+		[ 'nat_type', 1, 'c' ]
+	] ],
+	'30419': [ 'VSOL UPnP configuration', [
+		[ 'upnp_status', 1, 'c' ], [ 'wan_index', 1, 'c' ]
+	] ],
+	'30420': [ 'VSOL device type switch', [
+		[ 'status', 1, 'c' ], [ 'mode', 1, 'c' ]
+	] ],
+	'30421': [ 'VSOL DHCP server interface', [
+		[ 'support_interface', 1 ], [ 'interface', 1 ]
+	] ],
+	'30423': [ 'VSOL reset button', [
+		[ 'enable', 1 ]
+	] ],
+	'30425': [ 'VSOL router connection', [
+		[ 'status', 1 ], [ 'device1', 20, '', 'str' ],
+		[ 'device2', 12, '', 'str' ]
+	] ],
+	'30500': [ 'VSOL login configuration', [
+		[ 'login_username1', 22, 'c', 'secret' ],
+		[ 'login_username2', 10, 'c', 'secret' ],
+		[ 'login_pwd1', 22, 'c', 'secret' ], [ 'login_pwd2', 10, 'c', 'secret' ],
+		[ 'login_change', 1 ]
+	] ],
+	'30501': [ 'VSOL firewall level', [
+		[ 'firewall_level', 1, 'c' ]
+	] ],
+	'30502': [ 'VSOL access control', [
+		[ 'enable', 1 ], [ 'lan_en', 1 ], [ 'wan_en', 1 ], [ 'wan_ipv4_ctl', 1 ],
+		[ 'wan_ipv4_addr', 4, '', 'ip' ], [ 'wan_ipv4_mask', 4, '', 'ip' ],
+		[ 'wan_ipv6_ctl', 1 ], [ 'wan_ipv6_addr', 16, '', 'hex' ],
+		[ 'wan_ipv6_mask', 4, '', 'hex' ], [ 'port', 2 ]
+	] ],
+	'30700': [ 'VSOL ONU capability', [
+		[ 'wan_ge_ports', 1, 'c' ], [ 'wan_fe_ports', 1, 'c' ],
+		[ 'wan_pots_ports', 1, 'c' ], [ 'wifi_ssid_number', 1, 'c' ],
+		[ 'catv_number', 1, 'c' ], [ 'support_catv', 2, 'c' ],
+		[ 'support_private', 1, 'c' ], [ 'support_wan', 2, 'c' ],
+		[ 'support_wifi', 2, 'c' ], [ 'support_dhcp', 2, 'c' ],
+		[ 'support_security', 2, 'c' ], [ 'support_voip', 2, 'c' ],
+		[ 'support_port', 2, 'c' ], [ 'support_control', 2, 'c' ],
+		[ 'support_rstp', 2, 'c' ], [ 'support_application', 2, 'c' ]
+	] ],
+	'30900': [ 'VSOL IGMP MAC ACL', [
+		[ 'status', 1 ], [ 'mode', 1 ]
+	] ],
+	'30901': [ 'VSOL IGMP MAC ACL list', [
+		[ 'action', 1 ], [ 'group_num', 1 ], [ 'mac_address', 6, '', 'mac' ],
+		[ 'mac_address_mask', 6, '', 'mac' ]
+	] ],
+
+	/* Any other OLT */
+	'240': [ 'ONT system management', [
+		[ 'disable_transceiver', 2 ], [ 'polling_interval', 2 ],
+		[ 'rogue_ont_polling_count', 1 ], [ 'enable_alarm', 1 ],
+		[ 'alarming_count', 1 ], [ 'no_response_wait', 2 ]
+	] ],
+	'244': [ 'ONT self loop detection', [
+		[ 'enable_loop_detect', 1 ], [ 'detect_action', 1 ],
+		[ 'sending_period', 2 ], [ 'block_timer', 2 ],
+		[ 'onu_uni_detect_state', 1 ], [ 'onu_uni_block_state', 1 ],
+		[ 'unblock_reason', 1 ], [ 'unblock_uni', 1 ]
+	] ],
+	'253': [ 'Loop detection', [
+		[ 'admin_state', 1 ], [ 'arc', 1 ], [ 'arc_interval', 1 ],
+		[ 'eth_loop_detect_cfg', 1 ]
+	] ],
+
 	/* Nokia/ALCL */
 	'65295': [ 'Nokia optical supervision', numbered([ 1, 2, 1, 2, 1, 2, 1, 2, 1, 2 ]) ],
 	'65296': [ 'Nokia ONT generic V2', numbered([ 1, 1, 4, 1, 1, 1, 4, 1, 1, 12, 4, 25 ]) ],
@@ -823,8 +1189,9 @@ export const classes = {
 
 /*
  * Classes the OLT vendors share by number. The layout follows the OLT profile
- * (omci.agent: 3 nokia-alcl, 5 huawei, 6 fiberhome, 7 zte, 8 genexis); a
- * variant without profiles is the default. classes above holds the default.
+ * (omci.agent: 1 generic, 3 nokia-alcl, 5 huawei, 6 fiberhome, 7 zte,
+ * 8 genexis); a variant without profiles is the default. classes above holds
+ * the default.
  */
 const ip_filter = [
 	[ 'state', 1, 'c' ], [ 'mode', 1, 'c' ], [ 'protocol', 1, 'c' ],
@@ -840,12 +1207,34 @@ export const variants = {
 			[ 'rx_traffic_kbps', 4 ], [ 'tx_rate_pps', 4 ], [ 'rx_rate_pps', 4 ],
 			[ 'tx_octets', 4 ], [ 'rx_octets', 4 ], [ 'tx_discards', 4 ],
 			[ 'rx_discards', 4 ], [ 'tx_errors', 4 ], [ 'rx_errors', 4 ]
+		] },
+		{ profiles: [ 1 ], vendor: 'other', name: 'Tellion ONT statistics', attrs: [
+			[ 'reset', 1 ], [ 'up_total_frame', 4 ], [ 'up_pause_frame', 4 ],
+			[ 'up_error_frame', 4 ], [ 'up_uc_frame', 4 ],
+			[ 'up_mc_frame', 4 ], [ 'up_bc_frame', 4 ],
+			[ 'up_drop_frame', 4 ], [ 'down_total_frame', 4 ],
+			[ 'down_pause_frame', 4 ], [ 'down_error_frame', 4 ],
+			[ 'down_uc_frame', 4 ], [ 'down_mc_frame', 4 ],
+			[ 'down_bc_frame', 4 ], [ 'down_drop_frame', 4 ]
 		] }
 	],
 	'65305': [
 		{ profiles: [ 7 ], vendor: 'zte', name: 'ZTE IP flow filter', attrs: ip_filter },
 		{ profiles: [ 8 ], vendor: 'genexis', name: 'Genexis IP flow filter', attrs: ip_filter },
 		{ vendor: 'nokia', name: 'Nokia VLAN downstream supplemental', attrs: numbered([ 1, 6 ]) }
+	],
+	'65306': [
+		{ profiles: [ 1 ], vendor: 'other', name: 'WAN IP host configuration', attrs: [
+			[ 'current_address', 4, '', 'ip' ],
+			[ 'current_mask', 4, '', 'ip' ],
+			[ 'current_gateway', 4, '', 'ip' ],
+			[ 'current_primary_dns', 4, '', 'ip' ],
+			[ 'current_secondary_dns', 4, '', 'ip' ],
+			[ 'ip_address', 4, '', 'ip' ], [ 'mask', 4, '', 'ip' ],
+			[ 'gateway', 4, '', 'ip' ], [ 'primary_dns', 4, '', 'ip' ],
+			[ 'secondary_dns', 4, '', 'ip' ]
+		] },
+		{ vendor: 'nokia', name: 'Nokia VLAN upstream policer', attrs: numbered([ 19 ]) }
 	],
 	'65321': [
 		{ profiles: [ 6 ], vendor: 'fiberhome', name: 'FiberHome WAN profile', attrs: [
@@ -896,7 +1285,8 @@ export const results = {
 };
 
 export function vendor_class(class_id) {
-	return (class_id >= 240 && class_id <= 255) || class_id >= 65280;
+	return (class_id >= 240 && class_id <= 255) ||
+	       (class_id >= 30000 && class_id <= 30999) || class_id >= 65280;
 }
 
 /*

@@ -228,7 +228,8 @@ function classifySection(o) {
 	if (id == 250 || id == 65282 || id == 65320 || id == 65321 || id == 65408 || id == 65527 || (id >= 65380 && id <= 65386) ||
 	    id == 65523 || (id >= 65528 && id <= 65531))
 		return 'vendor_ctc';
-	if ((id >= 240 && id <= 255) || (id >= 350 && id <= 399) || id >= 65280)
+	if ((id >= 240 && id <= 255) || (id >= 350 && id <= 399) ||
+	    (id >= 30000 && id <= 30999) || id >= 65280)
 		return 'vendor_other';
 
 	if (id == 2 || id == 5 || id == 6 || id == 7 || id == 133 || id == 159 || id == 160 ||

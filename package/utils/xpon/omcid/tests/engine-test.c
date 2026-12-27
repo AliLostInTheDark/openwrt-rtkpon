@@ -577,10 +577,23 @@ int main(void)
 	}
 	{
 		/* A vendor ME longer than a baseline Create, and one of the ONU */
-		u8 create[32] = { 1 };
+		u8 create[32] = { 1 }, name[18] = { 0x20, 0x00, 'w', 'a', 'n' };
 		u8 area[10] = { 0x04, 0x00, 1, 2, 3, 4, 5, 6, 7, 8 };
+		u8 mask[2] = { 0x40, 0x00 };
 
-		memcpy(create + 1, "user", 4);
+		memcpy(create + 1, "internet", 8);
+		request(&odev, 130, 4, OMCI_CLASS_VSOL_WAN_CONFIG, 1, create, sizeof(create));
+		CHECK(response[8] == 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VSOL_WAN_CONFIG, 1, &object));
+		CHECK(object.attr_mask == 0xc000 && !memcmp(object.data + 1, "internet", 8));
+		request(&odev, 131, 8, OMCI_CLASS_VSOL_WAN_CONFIG, 1, name, sizeof(name));
+		CHECK(response[8] == 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VSOL_WAN_CONFIG, 1, &object));
+		CHECK(!memcmp(object.data + 17, "wan", 3));
+		request(&odev, 132, 9, OMCI_CLASS_VSOL_WAN_CONFIG, 1, mask, 2);
+		CHECK(response[8] == 0 && !memcmp(response + 11, "internet", 8));
+		CHECK(!omci_me_active_profile(OMCI_OLT_PROFILE_NOKIA_ALCL, OMCI_CLASS_VSOL_WAN_CONFIG));
+
 		request(&odev, 133, 4, OMCI_CLASS_CTC_WAN_PROFILE, 1, create, sizeof(create));
 		CHECK(response[8] == 0);
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_AGENT_PERMISSIVE,
