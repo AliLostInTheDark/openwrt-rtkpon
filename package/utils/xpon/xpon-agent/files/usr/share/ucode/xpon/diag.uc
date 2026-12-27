@@ -12,7 +12,7 @@ const errors = {
 	'11': 'try again', '12': 'out of memory', '16': 'busy',
 	'17': 'exists already', '22': 'invalid argument', '28': 'no space left',
 	'34': 'out of range', '71': 'wrong state', '95': 'not supported',
-	'107': 'not connected', '110': 'timed out'
+	'107': 'not connected', '110': 'timed out', '126': 'no key'
 };
 
 const ploam_hints = {
@@ -150,6 +150,44 @@ export function rejects_text(list, now) {
 			out += `    hint: ${r.hint}\n`;
 	}
 	return out || 'Nothing was refused.\n';
+}
+
+/* G.988 actions whose request or response has no attribute values in it. */
+const plain_requests = {
+	'6': true, '9': true, '11': true, '12': true, '13': true, '14': true, '15': true,
+	'24': true, '25': true, '26': true, '28': true
+};
+const plain_responses = {
+	'4': true, '6': true, '8': true, '11': true, '12': true, '13': true, '15': true,
+	'16': true, '24': true, '25': true, '29': true
+};
+
+function mask_pdu(hexdata, response) {
+	let p = g.omci_pdu(hexdata);
+
+	if (!p)
+		return '<REDACTED>';
+
+	/* A MIB upload answer has the header of ONU data, then the one of the instance. */
+	let class_id = response && p.action == 14 && p.at + 2 <= p.end ?
+		       (p.b[p.at] << 8) | p.b[p.at + 1] : p.class_id;
+
+	if (exists(response ? plain_responses : plain_requests, `${p.action}`) ||
+	    g.shareable(class_id))
+		return hexdata;
+	return substr(hexdata, 0, 2 * p.at) + '<REDACTED>';
+}
+
+/*
+ * Hide the attribute values of a trace that may name the subscriber. The module
+ * itself masks the PLOAM messages.
+ */
+export function mask_trace(text) {
+	return join('\n', map(split(text, '\n'), (line) => {
+		let m = match(line, /^(.* OMCI_(RX|TX) .* pdu=)([0-9a-fA-F]+)$/);
+
+		return m ? m[1] + mask_pdu(m[3], m[2] == 'TX') : line;
+	}));
 }
 
 /* enum xpon_config_key */

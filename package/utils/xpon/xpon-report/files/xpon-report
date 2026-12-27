@@ -11,7 +11,7 @@ usage() {
 	  -o FILE  write here (default /tmp/xpon-report-DATE.txt; - for stdout)
 	  -f       also read full driver and packet engine snapshots
 	  -O       compact OLT onboarding report (OLT-G, quirks, non-zero OMCI replies, MIB)
-	  -u       do not mask serial numbers, passwords and LOIDs
+	  -u       do not mask serial numbers, passwords, LOIDs and OMCI contents
 	No extra diagnostics module is needed. The full GPON dump (-f) reads
 	hardware PM counters, which may clear on read.
 	EOT
@@ -31,6 +31,9 @@ while getopts "o:fOuh" opt; do
 	*) usage ;;
 	esac
 done
+
+mask_values=-m
+[ "$unmasked" = 1 ] && mask_values=
 
 PON=/sys/class/net/pon0/device
 XPON=/sys/class/xpon/pon0
@@ -154,7 +157,7 @@ collect_taurus() {
 	section "OMCI"
 	show /tmp/omcid-olt-diag.txt /etc/omci/olt-profiles.conf
 	run omcictl mib list
-	if [ "$full" = 1 ]; then run omci-report; else run omci-report -b; fi
+	if [ "$full" = 1 ]; then run omci-report $mask_values; else run omci-report -b $mask_values; fi
 	run logread -e omcid
 
 	section "Services and LAN VLAN"
@@ -221,7 +224,7 @@ collect_core() {
 	section "PLOAM and OMCI trace"
 	run xpon-diag status
 	if [ -r /sys/kernel/debug/xpon-diag/trace ]; then
-		run omci-report -d /sys/kernel/debug/xpon-diag/trace $brief
+		run omci-report -d /sys/kernel/debug/xpon-diag/trace $brief $mask_values
 	else
 		echo "No trace. For one that covers the registration, install kmod-xpon-diag,"
 		echo "run \"xpon-diag boot on\", restart, and run xpon-report again."
@@ -272,7 +275,7 @@ collect() {
 			show /proc/gpon /proc/ethdump
 		fi
 		if command -v omci-report >/dev/null 2>&1; then
-			if [ "$full" = 1 ]; then run omci-report; else run omci-report -b; fi
+			if [ "$full" = 1 ]; then run omci-report $mask_values; else run omci-report -b $mask_values; fi
 		fi
 	fi
 
@@ -335,7 +338,7 @@ collect_olt() {
 	run omcictl mib list
 
 	section "OMCI Activity"
-	run omci-report -b
+	run omci-report -b $mask_values
 	run logread -e omcid
 }
 

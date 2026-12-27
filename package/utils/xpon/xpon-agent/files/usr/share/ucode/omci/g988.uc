@@ -894,6 +894,21 @@ export function vendor_class(class_id) {
 	return (class_id >= 240 && class_id <= 255) || class_id >= 65280;
 }
 
+/*
+ * The classes of the datapath, whose values name neither the subscriber nor the
+ * equipment. The values of any other class do not belong in a public report.
+ */
+const datapath_classes = {
+	'2': true, '5': true, '7': true, '11': true, '45': true, '47': true, '78': true, '84': true,
+	'130': true, '131': true, '171': true, '262': true, '263': true, '264': true,
+	'266': true, '268': true, '277': true, '278': true, '280': true, '281': true,
+	'309': true, '310': true, '311': true, '329': true
+};
+
+export function shareable(class_id) {
+	return exists(datapath_classes, `${class_id}`);
+}
+
 export function class_name(class_id) {
 	let c = classes[class_id];
 

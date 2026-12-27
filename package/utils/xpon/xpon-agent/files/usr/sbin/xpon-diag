@@ -20,7 +20,7 @@ Always available:
                             T-CONTs, GEM ports, VLAN rules, UNIs, optics
 
 With the kernel module kmod-xpon-diag:
-  report [-b]               Decode the trace: every PLOAM and OMCI message,
+  report [-b] [--unmasked]  Decode the trace: every PLOAM and OMCI message,
                             failures, and the services the OLT has set up.
                             -b leaves out the single messages
   boot on|off               Start the trace at boot, before the registration
@@ -36,12 +36,16 @@ With the kernel module kmod-xpon-diag:
                               --buf-kb N     Ring buffer size in KiB at load (default 256)
   stop                      Unload xpon-diag.ko (zero runtime overhead)
   clear                     Clear ring buffer and reset counters
-  trace                     Print captured PLOAM/OMCI event ring buffer
+  trace [--unmasked]        Print captured PLOAM/OMCI event ring buffer
   snapshot                  Print current xPON device/PLOAM/OMCI/T-CONT/GEM snapshot
   stats                     Print capture counters (including OMCI RTT & errors)
-  pcap [FILE|-]             Export captured OMCI PDUs from ring buffer as .pcap (0x88b5)
+  pcap [FILE|-]             Export captured OMCI PDUs from ring buffer as .pcap (0x88b5),
+                            with their full contents
   set <param> <value>       Update runtime param:
                               ploam_log|omci_log|omci_dump|omci_dump_max|dmesg_log|mask|monitor
+
+Unless --unmasked is given, the output has no attribute values that may name the
+subscriber.
 EOF
 }
 
@@ -73,12 +77,38 @@ cmd_state() {
 }
 
 cmd_report() {
+	local brief= mask=-m
+
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-b) brief=-b ;;
+		--unmasked) mask= ;;
+		*) usage >&2; return 2 ;;
+		esac
+		shift
+	done
 	ensure_debugfs
 	[ -r "$DBG_DIR/trace" ] || { echo "xpon-diag not loaded (run: xpon-diag start)" >&2; return 1; }
 	echo "== Refused by the OLT or the ONU"
 	cmd_rejects
 	echo
-	omci-report -d "$DBG_DIR/trace" "$@"
+	omci-report -d "$DBG_DIR/trace" $brief $mask
+}
+
+cmd_trace() {
+	ensure_debugfs
+	[ -r "$DBG_DIR/trace" ] || { echo "xpon-diag not loaded" >&2; return 1; }
+	case "${1:-}" in
+	--unmasked) cat "$DBG_DIR/trace" ;;
+	'')
+		ucode -e '
+			import { readfile } from "fs";
+			import { mask_trace } from "xpon.diag";
+			print(mask_trace(readfile(ARGV[0]) ?? ""));
+		' -- "$DBG_DIR/trace"
+		;;
+	*) usage >&2; return 2 ;;
+	esac
 }
 
 cmd_boot() {
@@ -313,11 +343,7 @@ case "$cmd" in
 		printf 'clear\n' > "$DBG_DIR/trace"
 		echo "cleared=1"
 		;;
-	trace)
-		ensure_debugfs
-		[ -r "$DBG_DIR/trace" ] || { echo "xpon-diag not loaded" >&2; exit 1; }
-		cat "$DBG_DIR/trace"
-		;;
+	trace) cmd_trace "$@" ;;
 	snapshot)
 		ensure_debugfs
 		[ -r "$DBG_DIR/snapshot" ] || { echo "xpon-diag not loaded" >&2; exit 1; }

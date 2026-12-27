@@ -7,9 +7,10 @@
  * and the datapath the OLT provisioned. Reads files only, so a copy of a
  * trace can be analysed off the board too.
  *
- *   omci-report [-t omcid-trace] [-p ploamcap] [-d xpon-diag-trace] [-b] [-q]
+ *   omci-report [-t omcid-trace] [-p ploamcap] [-d xpon-diag-trace] [-b] [-m] [-q]
  *     -d  read PLOAM and OMCI from a trace of the xpon-diag module instead
  *     -b  brief: leave out the message-by-message conversation
+ *     -m  for a public report: leave out all values that may name the subscriber
  *     -q  no PLOAM section (OMCI only)
  *
  * Identity fields that authenticate the ONU are redacted.
@@ -19,7 +20,7 @@ import { readfile } from 'fs';
 import * as g from 'omci.g988';
 
 let trace_path = '/tmp/omcid-trace.txt', ploam_path = '/proc/ploamcap';
-let diag_path = null, brief = false, with_ploam = true;
+let diag_path = null, brief = false, masked = false, with_ploam = true;
 
 for (let i = 0; i < length(ARGV); i++) {
 	switch (ARGV[i]) {
@@ -27,9 +28,10 @@ for (let i = 0; i < length(ARGV); i++) {
 	case '-p': ploam_path = ARGV[++i]; break;
 	case '-d': diag_path = ARGV[++i]; break;
 	case '-b': brief = true; break;
+	case '-m': masked = true; break;
 	case '-q': with_ploam = false; break;
 	default:
-		warn('usage: omci-report [-t omcid-trace] [-p ploamcap] [-d xpon-diag-trace] [-b] [-q]\n');
+		warn('usage: omci-report [-t omcid-trace] [-p ploamcap] [-d xpon-diag-trace] [-b] [-m] [-q]\n');
 		exit(2);
 	}
 }
@@ -170,6 +172,18 @@ let omci = {
 	upload_classes: {}
 };
 
+/* The identity classes are of use without the serial number. */
+function attributes(class_id, ...args) {
+	let r = g.attributes(class_id, ...args);
+	let identity = class_id == 256 || class_id == 257;
+
+	if (masked && !g.shareable(class_id))
+		for (let a in r.attrs)
+			if (!identity || a.name == 'serial')
+				a.value = '<redacted>';
+	return r;
+}
+
 function class_stats(class_id) {
 	return omci.classes[class_id] ??= { ops: {}, failed: 0 };
 }
@@ -182,21 +196,21 @@ function decode_request(p) {
 		let mask = g.create_mask(p.class_id);
 
 		if (mask != null)
-			return g.attributes(p.class_id, mask, b, at, end);
-		return { attrs: [ { name: 'data', value: '0x' + join('', map(slice(b, at, end),
-						(x) => sprintf('%02x', x))) } ], complete: false };
+			return attributes(p.class_id, mask, b, at, end);
+		return { attrs: [ { name: 'data', value: masked ? '<redacted>' :
+					    '0x' + join('', map(slice(b, at, end), (x) => sprintf('%02x', x))) } ], complete: false };
 	}
 	case 8: {
 		let mask = (b[at] << 8) | b[at + 1];
 
-		return { mask, ...g.attributes(p.class_id, mask, b, at + 2, end) };
+		return { mask, ...attributes(p.class_id, mask, b, at + 2, end) };
 	}
 	case 9: case 28: case 26:
 		return { mask: (b[at] << 8) | b[at + 1] };
 	case 14:
 		return { seq: (b[at] << 8) | b[at + 1] };
 	case 29:
-		return g.attributes(p.class_id, (b[at] << 8) | b[at + 1], b, at + 2, end);
+		return attributes(p.class_id, (b[at] << 8) | b[at + 1], b, at + 2, end);
 	}
 	return {};
 }
@@ -216,7 +230,7 @@ function decode_response(p, req) {
 	case 9: case 28: case 26: {
 		let mask = (b[at + 1] << 8) | b[at + 2];
 
-		r.attrs = g.attributes(p.class_id, mask, b, at + 3,
+		r.attrs = attributes(p.class_id, mask, b, at + 3,
 				       p.extended ? end : at + 28, true).attrs;
 		if (!p.extended) {
 			r.unsupported = (b[at + 28] << 8) | b[at + 29];
@@ -232,7 +246,7 @@ function decode_response(p, req) {
 		let mask = (b[at + 4] << 8) | b[at + 5];
 
 		r = { result: 0, class_id: cls, entity: ent };
-		r.attrs = g.attributes(cls, mask, b, at + 6, end).attrs;
+		r.attrs = attributes(cls, mask, b, at + 6, end).attrs;
 		break;
 	}
 	case 11:
@@ -346,7 +360,7 @@ function load_trace() {
 			if (p.action == 17) {
 				let mask = (p.b[p.at] << 8) | p.b[p.at + 1];
 
-				n.attrs = g.attributes(p.class_id, mask, p.b, p.at + 2, p.end).attrs;
+				n.attrs = attributes(p.class_id, mask, p.b, p.at + 2, p.end).attrs;
 			}
 			push(omci.notifications, n);
 			continue;
