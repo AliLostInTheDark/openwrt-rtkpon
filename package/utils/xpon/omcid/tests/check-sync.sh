@@ -22,6 +22,6 @@ for target in realtek-luna/files-6.18 taurus/files-6.18; do
     same ../../libomci-protocol/src/include/linux/omci.h "$kernel/include/uapi/linux/omci.h"
 done
 kernel=../../../../../target/linux/realtek-luna/files-6.18
-for copy in libomci-protocol omci-agent omci-monitor; do
+for copy in libomci-protocol xpon-agent omci-monitor; do
     cmp "../../$copy/src/include/linux/omci.h" "$kernel/include/uapi/linux/omci.h"
 done

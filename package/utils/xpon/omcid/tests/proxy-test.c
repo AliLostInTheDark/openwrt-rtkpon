@@ -71,7 +71,7 @@ static ssize_t mock_recv(int fd, void *data, size_t capacity, int flags)
 #define getsockopt mock_getsockopt
 #define send mock_send
 #define recv mock_recv
-#include "../../omci-agent/src/daemon-proxy.h"
+#include "../../xpon-agent/src/daemon-proxy.h"
 #define CHECK(v) do { assert(v); checks++; } while (0)
 int main(void)
 {

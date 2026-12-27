@@ -3,7 +3,8 @@ CC ?= cc
 TEST_BIN ?= /tmp/omcid-engine-test
 LIB := ../../libomci-protocol/src
 CFLAGS ?= -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
-WARN := -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-pointer-sign -Wno-sign-compare
+WARN := -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-pointer-sign -Wno-sign-compare \
+	-Wno-unterminated-string-initialization
 SOURCES := ../src/agent.c ../src/me-kernel.c ../src/native-platform.c ../src/identity-native.c ../src/int-log-native.c
 LIB_SOURCES := $(LIB)/me.c $(LIB)/profiles.c $(LIB)/wire.c $(LIB)/attributes.c
 
