@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 PKG_FLAGS:=nonshared
@@ -131,10 +131,9 @@ define Package/xpon-agent/install
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/omci $(1)/etc/config/omci
 	$(INSTALL_CONF) ./files/etc/config/epon $(1)/etc/config/epon
+	$(INSTALL_CONF) ./files/etc/config/xpon $(1)/etc/config/xpon
 
 	$(INSTALL_DIR) $(1)/etc/uci-defaults
-	$(INSTALL_BIN) ./files/etc/uci-defaults/79_xpon_migrate \
-		$(1)/etc/uci-defaults/79_xpon_migrate
 	$(INSTALL_BIN) ./files/etc/uci-defaults/80_omci_reboot \
 		$(1)/etc/uci-defaults/80_omci_reboot
 	$(INSTALL_BIN) ./files/etc/uci-defaults/81_omci_drop_dying_gasp \
@@ -144,6 +143,7 @@ endef
 define Package/xpon-agent/conffiles
 /etc/config/omci
 /etc/config/epon
+/etc/config/xpon
 endef
 
 define Package/xpon-agent/postinst

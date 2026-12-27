@@ -1,0 +1,3 @@
+config xpon 'main'
+	# 'gpon' or 'epon', read at boot
+	option mode 'gpon'
