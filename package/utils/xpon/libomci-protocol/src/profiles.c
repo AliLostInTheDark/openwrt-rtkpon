@@ -39,8 +39,7 @@ static const struct omci_profile_desc omci_profiles[] = {
 		.name = "auto",
 	}, {
 		.profile = OMCI_OLT_PROFILE_NOKIA_ALCL,
-		.quirks = OMCI_OLT_QUIRK_SANITIZE_VERSION |
-			  OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES,
+		.quirks = OMCI_OLT_QUIRK_SANITIZE_VERSION,
 		.name = "nokia-alcl",
 	}, {
 		.profile = OMCI_OLT_PROFILE_DASAN,
@@ -51,23 +50,18 @@ static const struct omci_profile_desc omci_profiles[] = {
 		.name = "dasan",
 	}, {
 		.profile = OMCI_OLT_PROFILE_HUAWEI,
-		.quirks = OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES,
 		.name = "huawei",
 	}, {
 		.profile = OMCI_OLT_PROFILE_FIBERHOME,
-		.quirks = OMCI_OLT_QUIRK_ALLOW_SET_CREATE |
-			  OMCI_OLT_QUIRK_FULL_UNI_ENTITY_ID |
-			  OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES,
+		.quirks = OMCI_OLT_QUIRK_ALLOW_SET_CREATE,
 		.name = "fiberhome",
 	}, {
 		.profile = OMCI_OLT_PROFILE_ZTE,
 		.quirks = OMCI_OLT_QUIRK_ALLOW_SET_CREATE |
-			  OMCI_OLT_QUIRK_ZTE_VLAN_TAG_MODE |
-			  OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES,
+			  OMCI_OLT_QUIRK_ZTE_VLAN_TAG_MODE,
 		.name = "zte",
 	}, {
 		.profile = OMCI_OLT_PROFILE_GENEXIS,
-		.quirks = OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES,
 		.name = "genexis",
 	},
 };
@@ -97,10 +91,11 @@ static const struct {
 	{ "allow_set_create", OMCI_OLT_QUIRK_ALLOW_SET_CREATE },
 	{ "fake_unsupported", OMCI_OLT_QUIRK_FAKE_UNSUPPORTED_SUCCESS },
 	{ "ignore_unsupported_uni", OMCI_OLT_QUIRK_IGNORE_UNSUPPORTED_UNI },
-	{ "vendor_mes", OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES },
-	{ "full_uni_id", OMCI_OLT_QUIRK_FULL_UNI_ENTITY_ID },
 	{ "zte_vlan_tag", OMCI_OLT_QUIRK_ZTE_VLAN_TAG_MODE },
 	{ "dasan_mcast_ani", OMCI_OLT_QUIRK_DASAN_MULTICAST_ANI },
+	/* Without effect, but existing configuration files can have them */
+	{ "vendor_mes", 0 },
+	{ "full_uni_id", 0 },
 };
 
 static bool omci_parse_quirks(const char *spec, __u32 *out)
@@ -396,14 +391,6 @@ void omci_profile_sanitize_olt_g(struct omci_olt_g *olt, __u32 quirks)
 	for (i = 0; i < OMCI_OLT_VERSION_LEN && olt->version[i]; i++)
 		if (olt->version[i] < ' ' || olt->version[i] > '~')
 			olt->version[i] = ' ';
-}
-
-__u16 omci_profile_normalize_uni_entity(__u8 profile, __u16 entity_id)
-{
-	if (omci_profile_quirks(profile) & OMCI_OLT_QUIRK_FULL_UNI_ENTITY_ID)
-		return entity_id;
-
-	return entity_id & 0xff;
 }
 
 void omci_profile_normalize_vlan_rule(__u8 profile,

@@ -277,7 +277,6 @@ bool omci_profile_forceable(u8 profile);
 u8 omci_profile_detect(const struct omci_olt_g *olt);
 u32 omci_profile_quirks(u8 profile);
 void omci_profile_sanitize_olt_g(struct omci_olt_g *olt, u32 quirks);
-u16 omci_profile_normalize_uni_entity(u8 profile, u16 entity_id);
 void omci_profile_normalize_vlan_rule(u8 profile,
 				      struct omci_extended_vlan_rule *rule);
 int omci_profile_resolve_multicast_ani(u8 profile,

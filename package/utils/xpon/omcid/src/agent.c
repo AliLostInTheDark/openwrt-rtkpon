@@ -3230,7 +3230,7 @@ static u16 omci_agent_backend_uni(const struct omci_agent *agent, u16 entity)
 {
 	if (agent->topology.flags & OMCI_TOPOLOGY_F_FULL_UNI_ENTITY)
 		return entity;
-	return omci_profile_normalize_uni_entity(agent->profile_effective, entity);
+	return entity & 0xff;
 }
 
 /*

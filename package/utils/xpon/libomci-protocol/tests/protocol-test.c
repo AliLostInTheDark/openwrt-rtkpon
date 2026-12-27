@@ -146,8 +146,6 @@ static void profiles(void)
 
 		CHECK(omci_profile_valid(i) == known);
 		CHECK(omci_profile_forceable(i) == (i == 0 || (known && i != OMCI_OLT_PROFILE_AUTO)));
-		CHECK(omci_profile_normalize_uni_entity(i, 0x1234) ==
-		      (i == OMCI_OLT_PROFILE_FIBERHOME ? 0x1234 : 0x34));
 		CHECK(omci_profile_resolve_multicast_ani(i, 0x1234, &ani) ==
 		      (i == OMCI_OLT_PROFILE_DASAN ? 0 : -EOPNOTSUPP));
 		omci_profile_normalize_vlan_rule(i, &rule);
@@ -177,7 +175,7 @@ static void custom_profiles(void)
 	CHECK(omci_profile_forceable(OMCI_OLT_PROFILE_CUSTOM_BASE));
 	CHECK(!strcmp(omci_olt_profile_name(OMCI_OLT_PROFILE_CUSTOM_BASE), "syrotech"));
 	CHECK(omci_profile_quirks(OMCI_OLT_PROFILE_CUSTOM_BASE) ==
-	      (OMCI_OLT_QUIRK_ALLOW_SET_CREATE | OMCI_OLT_QUIRK_VENDOR_SPECIFIC_MES));
+	      OMCI_OLT_QUIRK_ALLOW_SET_CREATE);
 
 	memcpy(olt.vendor_id, "SYRO", 4);
 	CHECK(omci_profile_detect(&olt) == OMCI_OLT_PROFILE_CUSTOM_BASE);
@@ -186,7 +184,8 @@ static void custom_profiles(void)
 	olt.equipment_id_valid = true;
 	strcpy(olt.equipment_id, "VSOL V1600G-D4");
 	CHECK(omci_profile_detect(&olt) == OMCI_OLT_PROFILE_CUSTOM_BASE + 1);
-	CHECK(omci_profile_normalize_uni_entity(OMCI_OLT_PROFILE_CUSTOM_BASE + 1, 0x1234) == 0x1234);
+	CHECK(omci_profile_quirks(OMCI_OLT_PROFILE_CUSTOM_BASE + 1) ==
+	      OMCI_OLT_QUIRK_FAKE_UNSUPPORTED_SUCCESS);
 
 	omci_profiles_clear_custom();
 	CHECK(omci_profiles_custom_count() == 0);
