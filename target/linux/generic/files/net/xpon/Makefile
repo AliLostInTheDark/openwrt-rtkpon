@@ -14,4 +14,5 @@ xpon-y := \
 	reject.o \
 	rule.o \
 	uni.o \
-	leds.o
+	leds.o \
+	ploam.o
