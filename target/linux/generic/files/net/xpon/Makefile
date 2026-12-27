@@ -11,6 +11,7 @@ xpon-y := \
 	transport.o \
 	endpoint.o \
 	guard.o \
+	reject.o \
 	rule.o \
 	uni.o \
 	leds.o
