@@ -752,6 +752,8 @@ static u16 rule_priority(const struct omci_backend_service *s)
 {
 	if (s->flags & OMCI_BACKEND_SVC_DEFAULT)
 		return 0;
+	if (!(s->flags & OMCI_BACKEND_SVC_VLAN) && !s->pcp)
+		return 1;
 	return 1 + !!(s->flags & OMCI_BACKEND_SVC_PCP) + 2 * !!(s->flags & OMCI_BACKEND_SVC_VLAN);
 }
 
@@ -773,7 +775,8 @@ static void put_vlan(struct omcid_request *r, const struct omci_backend_service 
 		if (vlan)
 			put_u16(r, XPON_ATTR_MATCH_OUTER_VID,
 				mode == OMCI_UNI_VLAN_SAME ? s->vlan : s->uni_vlan);
-		if (pcp)
+		/* Untagged frames have priority 0: G.988 9.3.10, default P-bit. */
+		if (pcp && (vlan || s->pcp))
 			put_u8(r, XPON_ATTR_MATCH_OUTER_PCP, s->pcp);
 	}
 	if (mode == OMCI_UNI_VLAN_SAME)

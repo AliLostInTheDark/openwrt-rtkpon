@@ -4,7 +4,8 @@
  * trace holds it, goes through the engine and the answer to each Create, Set,
  * Get and Test must be the result code the ONU gave on the board. Run as
  * replay-test SESSION PROFILE; a session file has one baseline PDU in hex per
- * line followed by that result code, or "-" where the answer is data.
+ * line followed by that result code, or "-" where the answer is data. With a
+ * third argument, the session must end with that number of services.
  */
 #include "native.h"
 #include <stdio.h>
@@ -54,6 +55,16 @@ static int service_delete(struct omci_device *odev, u32 cookie) { return 0; }
 static void notify(struct omci_device *odev, u8 event) { }
 static void reboot_request(struct omci_device *odev) { }
 
+static unsigned long services_installed(struct omci_device *odev)
+{
+	unsigned long index, count = 0;
+	void *entry;
+
+	xa_for_each(&odev->agent.services, index, entry)
+		count++;
+	return count;
+}
+
 int main(int argc, char **argv)
 {
 	struct omci_identity identity = { .valid = OMCI_IDENTITY_F_SERIAL_NUMBER |
@@ -68,7 +79,7 @@ int main(int argc, char **argv)
 	FILE *fp;
 	u8 profile;
 
-	CHECK(argc == 3);
+	CHECK(argc == 3 || argc == 4);
 	for (profile = OMCI_OLT_PROFILE_GENERIC; profile <= OMCI_OLT_PROFILE_GENEXIS; profile++)
 		if (!strcmp(omci_olt_profile_name(profile), argv[2]))
 			break;
@@ -116,8 +127,11 @@ int main(int argc, char **argv)
 		}
 	}
 	fclose(fp);
-	CHECK(replayed > 100);
-	CHECK(creates > 50 && !mismatches);
+	CHECK(!mismatches);
+	if (argc == 4)
+		CHECK(services_installed(&odev) == strtoul(argv[3], NULL, 10));
+	else
+		CHECK(replayed > 100 && creates > 50);
 	omci_agent_cleanup(&odev);
 	printf("%u OLT messages replayed, %u checks passed\n", replayed, checks);
 	return 0;

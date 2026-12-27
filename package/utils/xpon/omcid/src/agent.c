@@ -3786,6 +3786,16 @@ omci_agent_vlan_associated(const struct omci_mib_object *object,
 	return false;
 }
 
+/* A row that takes every frame of its kind and passes it on unchanged */
+static bool
+omci_agent_vlan_rule_transparent(const struct omci_extended_vlan_rule *rule)
+{
+	return rule->filter_outer_vid >= 4095 && rule->filter_inner_vid >= 4095 &&
+	       rule->filter_outer_pbit > 7 && rule->filter_inner_pbit > 7 &&
+	       !rule->filter_ethertype && !rule->tags_to_remove &&
+	       rule->treat_outer_pbit == 15 && rule->treat_inner_pbit == 15;
+}
+
 /*
  * Add the services of one path through the bridge, from a UNI to one GEM port.
  * @mapper is NULL when the path does not go through an 802.1p mapper.
@@ -3875,8 +3885,11 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 			   object->extended_vlan.valid) {
 			if (olt_treatment && !omci_mib_object_olt_provisioned(object))
 				continue;
-			has_vlan_rules |= object->extended_vlan.rule_count != 0;
 			for (i = 0; i < object->extended_vlan.rule_count; i++) {
+				if (omci_agent_vlan_rule_transparent(
+						&object->extended_vlan.rules[i]))
+					continue;
+				has_vlan_rules = true;
 				ret = omci_agent_stage_service_rule_locked(
 					odev, services, lan_port->entity_id,
 					uni_entity, gem_iwtp_entity, pcp, pcp_valid,
