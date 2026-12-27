@@ -11,7 +11,7 @@
 #define OMCID_TRACE_PATH "/tmp/omcid-trace.txt"
 #define OMCID_TRACE_MAX (1024 * 1024)
 
-/* SIGUSR1 starts or stops a bounded capture in the omci-monitor -r format. */
+/* SIGUSR1 starts or stops a bounded capture for omci-report. */
 void omcid_trace_toggle(struct omcid *ctx)
 {
 	int fd;

@@ -3,7 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=libomci-protocol
-PKG_RELEASE:=16
+PKG_RELEASE:=17
 PKG_LICENSE:=GPL-2.0-only
 
 include $(INCLUDE_DIR)/package.mk
@@ -12,7 +12,7 @@ define Package/libomci-protocol
   SECTION:=libs
   CATEGORY:=Libraries
   TITLE:=Shared OMCI catalogue, attribute codec and OLT profiles
-  DEPENDS:=@(TARGET_realtek_luna||TARGET_realtek_rtl9601||TARGET_taurus)
+  DEPENDS:=@(TARGET_realtek_rtl9601||TARGET_taurus)
 endef
 
 define Package/libomci-protocol/description

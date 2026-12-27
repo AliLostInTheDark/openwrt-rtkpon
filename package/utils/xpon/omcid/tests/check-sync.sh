@@ -13,15 +13,11 @@ same() {
     body "$1" | cmp -s - "$2" || body "$2" | cmp - "$1"
 }
 
-for target in realtek-luna/files-6.18 taurus/files-6.18; do
-    kernel=../../../../../target/linux/$target
-    [ -d "$kernel/net/xpon/omci" ] || continue
-    same ../src/backend.c "$kernel/net/xpon/omci/backend.c"
-    same ../src/device.h "$kernel/include/net/xpon/omci.h"
-    same ../../libomci-protocol/src/include/linux/omci-backend.h "$kernel/include/uapi/linux/omci-backend.h"
-    same ../../libomci-protocol/src/include/linux/omci.h "$kernel/include/uapi/linux/omci.h"
-done
-kernel=../../../../../target/linux/realtek-luna/files-6.18
-for copy in libomci-protocol xpon-agent omci-monitor; do
-    cmp "../../$copy/src/include/linux/omci.h" "$kernel/include/uapi/linux/omci.h"
+kernel=../../../../../target/linux/taurus/files-6.18
+same ../src/backend.c "$kernel/net/xpon/omci/backend.c"
+same ../src/device.h "$kernel/include/net/xpon/omci.h"
+same ../../libomci-protocol/src/include/linux/omci-protocol.h "$kernel/include/linux/omci-protocol.h"
+same ../../libomci-protocol/src/include/linux/omci-backend.h "$kernel/include/uapi/linux/omci-backend.h"
+for copy in libomci-protocol xpon-agent; do
+    same "../../$copy/src/include/linux/omci.h" "$kernel/include/uapi/linux/omci.h"
 done

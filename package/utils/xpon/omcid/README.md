@@ -16,10 +16,9 @@ enabled and operational.
 
 ## Tracing
 
-The kernel accepts one owner, so `omci-monitor` cannot attach while omcid
-runs. `kill -USR1 $(pidof omcid)` starts a trace in `/tmp/omcid-trace.txt`
+`kill -USR1 $(pidof omcid)` starts a trace in `/tmp/omcid-trace.txt`
 and a second signal stops it; it also stops at 1 MiB. Read it with
-`omci-monitor -r /tmp/omcid-trace.txt`. It holds raw OMCI: keep it private.
+`omci-report`. It holds raw OMCI: keep it private.
 `OMCID_DEBUG=1` additionally logs every hardware write.
 
 Without tracing, each OMCC activation leaves one info line in `logread`

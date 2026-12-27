@@ -2,7 +2,6 @@
 CC ?= cc
 CFLAGS ?= -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 TEST_BIN ?= /tmp/omci-protocol-test
-KERNEL_FILES := ../../../../../target/linux/realtek-luna/files-6.18
 
 .PHONY: test check-sync
 test: check-sync
@@ -15,6 +14,4 @@ test: check-sync
 
 # The protocol code is userspace only; the kernel shares just the headers.
 check-sync:
-	cmp ../src/include/linux/omci-protocol.h $(KERNEL_FILES)/include/linux/omci-protocol.h
-	cmp ../src/include/linux/omci.h $(KERNEL_FILES)/include/uapi/linux/omci.h
-	cmp ../src/include/linux/omci-backend.h $(KERNEL_FILES)/include/uapi/linux/omci-backend.h
+	sh ../../omcid/tests/check-sync.sh

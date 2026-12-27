@@ -154,7 +154,7 @@ int main(void)
 	{
 		char line[256];
 
-		/* Timing comments precede the omci-monitor record. */
+		/* Timing comments precede the record. */
 		rewind(ctx.trace);
 		CHECK(fgets(line, sizeof(line), ctx.trace) && !strncmp(line, "# tx checkpoint ", 16));
 		CHECK(fgets(line, sizeof(line), ctx.trace) && !strncmp(line, "# ms ", 5));

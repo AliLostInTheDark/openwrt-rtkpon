@@ -16,11 +16,9 @@
 #   two per-target monoliths that each carried a private copy of the protocol:
 #   "mal, poner en comun".
 #   G.984/G.988 are specifications, not chip facts, so exactly ONE copy of them
-#   may exist in the tree.  This file is authored once, in the shared files-
-#   tree target/linux/gpon-common/files-6.18/, and reaches both targets through
-#   FILES_DIR (see their target Makefiles).  Compiled by:
+#   may exist in the tree.  This file was shared with
+#   the realtek-luna target until that was removed.  Compiled by:
 #     - taurus          RTL9607F (Cortina)  aarch64, LITTLE-endian
-#     - realtek-luna    RTL960xC (Luna)     MIPS32,  BIG-endian
 #     - dev/rtl9607c-test on x86-64 through fuzz_shims/, where the same sources
 #       are fuzzed under ASan+UBSan without a board
 #   The prefix is gpon_ and not rtl960x_ on purpose: the layer must also serve

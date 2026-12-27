@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=16
+PKG_RELEASE:=17
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 PKG_FLAGS:=nonshared
@@ -18,8 +18,8 @@ define Package/xpon-agent
   CATEGORY:=Utilities
   SUBMENU:=xPON
   TITLE:=Unified xPON userspace control plane (GPON OMCI + EPON OAM)
-  DEPENDS:=@(TARGET_realtek_luna||TARGET_realtek_rtl9601||TARGET_taurus) \
-	+omcid +omci-vlanscan +TARGET_realtek_luna:omci-management \
+  DEPENDS:=@(TARGET_realtek_rtl9601||TARGET_taurus) \
+	+omcid +omci-vlanscan \
 	+ucode +libucode +ucode-mod-fs +ucode-mod-log +ucode-mod-math \
 	+ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop \
 	+rpcd +rpcd-mod-ucode +libuci +libubus \

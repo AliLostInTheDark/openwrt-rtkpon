@@ -15,11 +15,9 @@
 #   comun el codigo que corresponde para no tener mucho duplicado", and on the
 #   two per-target monoliths that each carried a private copy of the protocol:
 #   "mal, poner en comun".
-#   This file is authored ONCE, in target/linux/gpon-common/files-6.18/, and
-#   reaches both targets through FILES_DIR (see each target's Makefile), so the
-#   two can never drift.  Compiled by:
+#   This file was shared with the realtek-luna target until that was removed;
+#   the measurements for luna below date from then.  Compiled by:
 #     - taurus          RTL9607F (Cortina)  aarch64, LITTLE-endian
-#     - realtek-luna    RTL960xC (Luna)     MIPS32,  BIG-endian
 #     - dev/rtl9607c-test on x86-64 through fuzz_shims/, no board in the loop
 #   One source, three word sizes and both byte orders: that is why every wire
 #   parser here uses explicit byte math and never a struct or pointer cast.
