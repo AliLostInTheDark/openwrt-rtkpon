@@ -33,6 +33,7 @@
 #include <linux/if_bridge.h>
 #include <linux/if_vlan.h>
 #include <linux/regmap.h>
+#include <linux/rtnetlink.h>
 #include <linux/soc/realtek/otto_table.h>
 
 #include "rtl960x_l2.h"
@@ -118,10 +119,52 @@ static int rtl960x_vlan_set_pvid(struct rtl960x_dsa *priv, int port, u16 vid)
 	if (ret)
 		return ret;
 
-	priv->pvid[port] = vid;
+	if (priv->pvid[port] == vid)
+		return 0;
+
+	WRITE_ONCE(priv->pvid[port], vid);
+	if (priv->pvid_changed)
+		priv->pvid_changed(priv->pvid_changed_data);
 
 	return 0;
 }
+
+/**
+ * rtl960x_vlan_get_pvid() - VLAN of the untagged frames a port receives
+ * @ds: DSA switch instance
+ * @port: port index
+ *
+ * Return: the PVID the bridge has set, or 0 if the port does not filter VLANs
+ * or has none.
+ */
+u16 rtl960x_vlan_get_pvid(struct dsa_switch *ds, int port)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+	u16 vid = READ_ONCE(priv->pvid[port]);
+
+	return vid < RTL960X_BRIDGE_VID_MIN ? vid : 0;
+}
+EXPORT_SYMBOL_GPL(rtl960x_vlan_get_pvid);
+
+/**
+ * rtl960x_vlan_set_pvid_handler() - follow the changes of the PVIDs
+ * @ds: DSA switch instance
+ * @handler: function to call after a change, or NULL
+ * @data: argument of @handler
+ *
+ * Context: Process context, with the RTNL lock held, as for @handler.
+ */
+void rtl960x_vlan_set_pvid_handler(struct dsa_switch *ds,
+				   void (*handler)(void *data), void *data)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	ASSERT_RTNL();
+
+	priv->pvid_changed = handler;
+	priv->pvid_changed_data = data;
+}
+EXPORT_SYMBOL_GPL(rtl960x_vlan_set_pvid_handler);
 
 /*
  * Write the table entry of a regular VID (1 .. RTL960X_BRIDGE_VID_MIN - 1)

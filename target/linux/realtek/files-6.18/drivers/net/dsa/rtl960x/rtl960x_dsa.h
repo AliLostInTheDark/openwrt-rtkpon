@@ -184,6 +184,8 @@ struct rtl960x_dsa {
 	u16 phy_page[RTL960X_MAX_PORTS];	/* page selected in each PHY */
 	u16 pvid[RTL960X_MAX_PORTS];	/* shadow of each port's PVID */
 	u16 bridge_pvid[RTL960X_MAX_PORTS]; /* PVID set by the bridge, 0 if none */
+	void (*pvid_changed)(void *data); /* called with the RTNL lock held */
+	void *pvid_changed_data;
 	u8 vlan_owner[RTL960X_BRIDGE_VID_MIN]; /* bridge.num using the VID */
 	/*
 	 * Membership and untagged egress DSA configured per VID. The table

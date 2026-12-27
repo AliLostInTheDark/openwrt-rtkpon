@@ -11,6 +11,9 @@
 
 int rtl960x_vlan_setup(struct dsa_switch *ds);
 int rtl960x_vlan_set_shared(struct dsa_switch *ds, u16 vid, bool shared);
+u16 rtl960x_vlan_get_pvid(struct dsa_switch *ds, int port);
+void rtl960x_vlan_set_pvid_handler(struct dsa_switch *ds,
+				   void (*handler)(void *data), void *data);
 int rtl960x_vlan_port_bridge_join(struct dsa_switch *ds, int port,
 				  struct dsa_bridge bridge,
 				  struct netlink_ext_ack *extack);
