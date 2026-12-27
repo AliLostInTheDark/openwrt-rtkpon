@@ -1127,7 +1127,7 @@ function wait_for_omcid() {
 
 /* Startup steps in the kernel log, for boot-to-O5 timing. */
 function boot_mark(what) {
-	writefile('/dev/kmsg', `omci.agent: ${what}\n`);
+	writefile('/dev/kmsg', `<6>omci.agent: ${what}\n`);
 }
 
 /* Best-effort boot-time UCI application with no external execution. */
