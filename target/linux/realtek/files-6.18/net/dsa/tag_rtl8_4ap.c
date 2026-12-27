@@ -58,7 +58,9 @@
 
 #include <linux/bitfield.h>
 #include <linux/bits.h>
+#include <linux/dsa/tag_rtl8_4ap.h>
 #include <linux/etherdevice.h>
+#include <linux/slab.h>
 
 #include "tag.h"
 
@@ -78,6 +80,7 @@
 #define   RTL8_4AP_REASON_NONE		0
 #define   RTL8_4AP_REASON_FLOOD		202
 #define   RTL8_4AP_REASON_LUT		204
+#define   RTL8_4AP_REASON_OMCI		246
 
 #define RTL8_4AP_TX_PORTMASK_LOW	GENMASK(7, 0)
 #define RTL8_4AP_TX_PORTMASK_HIGH	GENMASK(15, 13)
@@ -88,6 +91,7 @@
 #define RTL8_4_KEEP			BIT(7)
 
 #define RTL8_4_RX_SOURCE_PORT		GENMASK(3, 0)
+#define RTL8_4AP_RX_STREAM		GENMASK(12, 6)
 
 #define RTL8_4AP_DST_PMASK		GENMASK(6, 0)
 #define   RTL8_4AP_DST_CPU_MASK		BIT(0)
@@ -175,6 +179,10 @@ static int rtl8_4ap_read_tag(struct sk_buff *skb, struct net_device *dev,
 		return -ENOENT;
 	}
 
+	/* The switch does not forward OMCI messages */
+	if (reason == RTL8_4AP_REASON_OMCI)
+		return 0;
+
 	/* Parse destination port mask */
 	dst_pmask = FIELD_GET(RTL8_4AP_DST_PMASK, ntohs(tag16[3]));
 
@@ -214,10 +222,61 @@ static struct sk_buff *rtl8_4ap_tag_rcv(struct sk_buff *skb,
 	return rtl8_4ap_rcv_common(skb, dev, false);
 }
 
+static bool rtl8_4ap_pon_rcv(struct sk_buff *skb, u8 stream, bool omci)
+{
+	struct dsa_port *dp = dsa_user_to_port(skb->dev);
+	struct rtl8_4ap_tagger_data *data = dp->ds->tagger_data;
+	struct rtl8_4ap_pon_handler *handler;
+
+	/* Called from the receive path, which holds the RCU read lock */
+	handler = rcu_dereference(data->pon);
+	if (!handler || handler->port != dp->index)
+		return false;
+
+	return handler->rcv(handler, skb, stream, omci);
+}
+
 static struct sk_buff *rtl8_4ap_9601d_tag_rcv(struct sk_buff *skb,
 					      struct net_device *dev)
 {
-	return rtl8_4ap_rcv_common(skb, dev, true);
+	const __be16 *tag;
+	bool omci;
+	u8 stream;
+
+	if (unlikely(!pskb_may_pull(skb, RTL8_4_TAG_LEN)))
+		return NULL;
+
+	tag = dsa_etype_header_pos_rx(skb);
+	omci = FIELD_GET(RTL8_4_REASON, ntohs(tag[1])) == RTL8_4AP_REASON_OMCI;
+	stream = FIELD_GET(RTL8_4AP_RX_STREAM, ntohs(tag[2]));
+
+	skb = rtl8_4ap_rcv_common(skb, dev, true);
+	if (!skb)
+		return NULL;
+
+	if ((omci || stream) && rtl8_4ap_pon_rcv(skb, stream, omci))
+		return NULL;
+
+	return skb;
+}
+
+static int rtl8_4ap_9601d_connect(struct dsa_switch *ds)
+{
+	struct rtl8_4ap_tagger_data *data;
+
+	data = kzalloc(sizeof(*data), GFP_KERNEL);
+	if (!data)
+		return -ENOMEM;
+
+	ds->tagger_data = data;
+
+	return 0;
+}
+
+static void rtl8_4ap_9601d_disconnect(struct dsa_switch *ds)
+{
+	kfree(ds->tagger_data);
+	ds->tagger_data = NULL;
 }
 
 /* Ethertype RTL9607C version */
@@ -234,7 +293,11 @@ static const struct dsa_device_ops rtl8_4ap_9601d_netdev_ops = {
 	.proto = DSA_TAG_PROTO_RTL8_4AP_9601D,
 	.xmit = rtl8_4ap_tag_xmit,
 	.rcv = rtl8_4ap_9601d_tag_rcv,
+	.connect = rtl8_4ap_9601d_connect,
+	.disconnect = rtl8_4ap_9601d_disconnect,
 	.needed_headroom = RTL8_4_TAG_LEN,
+	/* An OMCI message has no destination address */
+	.promisc_on_conduit = true,
 };
 
 DSA_TAG_DRIVER(rtl8_4ap_netdev_ops);
