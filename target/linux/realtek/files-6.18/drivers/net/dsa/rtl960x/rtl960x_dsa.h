@@ -165,6 +165,20 @@ struct rtl960x_soc_data {
 	bool has_loop_detect;
 };
 
+/**
+ * struct rtl960x_port_limits - what a subscriber may use of a port
+ * @addresses: number of addresses that are learned
+ * @rx_rate: rate of the frames the port receives, in byte/s
+ * @tx_rate: rate of the frames the port sends, in byte/s
+ *
+ * There is no limit if a value is 0.
+ */
+struct rtl960x_port_limits {
+	u16 addresses;
+	u32 rx_rate;
+	u32 tx_rate;
+};
+
 struct rtl960x_dsa {
 	const struct rtl960x_soc_data *soc;
 	struct dsa_switch *ds;
@@ -200,8 +214,12 @@ struct rtl960x_dsa {
 	u16 vlan_member[RTL960X_BRIDGE_VID_MIN];
 	u16 vlan_untag[RTL960X_BRIDGE_VID_MIN];
 	u16 transparent;
+	u16 max_addresses[RTL960X_MAX_PORTS];	/* 0 if not limited */
 	/* VIDs that learn in the FID of the VLAN-unaware bridges */
 	DECLARE_BITMAP(vlan_shared, RTL960X_BRIDGE_VID_MIN);
 };
+
+int rtl9601d_port_set_limits(struct dsa_switch *ds, int port,
+			     const struct rtl960x_port_limits *limits);
 
 #endif /* __RTL960X_DSA_H */

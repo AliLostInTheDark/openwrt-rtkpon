@@ -53,6 +53,15 @@
 #define RTL9601D_SDS_LINE_RATE			0x2d8b8
 #define   RTL9601D_SDS_LINE_RATE_2500M		BIT(19)
 #define   RTL9601D_SDS_LINE_RATE_LIMIT		GENMASK(18, 0)	/* 16 kbit/s */
+#define   RTL9601D_SDS_LINE_RATE_LIMIT_NONE	0x28000
+
+/* Rate limits of a port, in 8 kbit/s */
+#define RTL9601D_RX_RATE(x)			(0x20010 + (x) * 0x400)
+#define   RTL9601D_RX_RATE_MASK			GENMASK(20, 2)
+#define RTL9601D_TX_RATE(x)			(0x2d804 + (x) * 4)
+#define   RTL9601D_TX_RATE_MASK			GENMASK(19, 1)
+#define RTL9601D_RATE_UNIT			1000	/* byte/s */
+#define RTL9601D_RATE_NONE			GENMASK(18, 0)
 
 /* Storm control, each port selects a meter for a class of frames */
 #define RTL9601D_STORM_BC_EN			0x17048
@@ -132,6 +141,7 @@
 
 /* What to do with a frame once the port's learning limit is reached */
 #define RTL960X_LEARN_OVER_ACT_FORWARD	0	/* forward, do not learn */
+#define RTL960X_LEARN_OVER_ACT_DROP	1
 
 #define RTL960X_SUPPORTED_BRIDGE_FLAGS \
 		(BR_LEARNING | BR_FLOOD | BR_BCAST_FLOOD)
@@ -826,20 +836,24 @@ static void rtl960x_get_stats64(struct dsa_switch *ds, int port,
 
 /*
  * A learn limit of 0 disables learning; the over-limit action is
- * forward-without-learning, so the port keeps forwarding.
+ * forward-without-learning, so the port keeps forwarding. Only a limit on the
+ * number of addresses has to keep the frames of further stations out.
  */
 static int rtl960x_port_set_learning(struct rtl960x_dsa *priv, int port,
 				     bool enable)
 {
+	u32 max = priv->max_addresses[port];
 	int ret;
 
 	ret = rtl960x_port_field_write(priv, &priv->soc->learn_over, port,
+				       enable && max ?
+				       RTL960X_LEARN_OVER_ACT_DROP :
 				       RTL960X_LEARN_OVER_ACT_FORWARD);
 	if (ret)
 		return ret;
 
 	return rtl960x_port_field_write(priv, &priv->soc->learn_limit, port,
-					enable ? U32_MAX : 0);
+					enable ? max ?: U32_MAX : 0);
 }
 
 static int rtl960x_port_set_ucast_flood(struct rtl960x_dsa *priv, int port,
@@ -1816,7 +1830,8 @@ static int rtl9601d_pcs_config(struct phylink_pcs *pcs, unsigned int neg_mode,
 		{ RTL9601D_SDS_RST, 0x30 },
 		{ RTL9601D_SDS_RST, 0x00 },
 		{ RTL9601D_SDS_LINE_RATE, RTL9601D_SDS_LINE_RATE_2500M |
-		  FIELD_PREP_CONST(RTL9601D_SDS_LINE_RATE_LIMIT, 0x28000) },
+		  FIELD_PREP_CONST(RTL9601D_SDS_LINE_RATE_LIMIT,
+				   RTL9601D_SDS_LINE_RATE_LIMIT_NONE) },
 	};
 	int ret;
 
@@ -2020,6 +2035,61 @@ static int rtl9601d_pon_setup(struct rtl960x_dsa *priv)
 				  FIELD_PREP(RTL9601D_CF_CFG_NO_MATCH,
 					     RTL9601D_CF_CFG_NO_MATCH_NOT_PON));
 }
+
+/* Convert a rate in byte/s to the unit of the registers. 0 is no limit. */
+static u32 rtl9601d_rate(u32 rate)
+{
+	if (!rate)
+		return RTL9601D_RATE_NONE;
+
+	return clamp(rate / RTL9601D_RATE_UNIT, 1, RTL9601D_RATE_NONE);
+}
+
+/**
+ * rtl9601d_port_set_limits() - limit what a subscriber may use of a port
+ * @ds: DSA switch instance
+ * @port: port index
+ * @limits: the limits, which replace the earlier ones
+ *
+ * Context: Can sleep.
+ * Return: 0 on success, or a negative error code on failure.
+ */
+int rtl9601d_port_set_limits(struct dsa_switch *ds, int port,
+			     const struct rtl960x_port_limits *limits)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+	u32 tx = rtl9601d_rate(limits->tx_rate);
+	int ret;
+
+	ret = regmap_update_bits(priv->map, RTL9601D_RX_RATE(port),
+				 RTL9601D_RX_RATE_MASK,
+				 FIELD_PREP(RTL9601D_RX_RATE_MASK,
+					    rtl9601d_rate(limits->rx_rate)));
+	if (ret)
+		return ret;
+
+	ret = regmap_update_bits(priv->map, RTL9601D_TX_RATE(port),
+				 RTL9601D_TX_RATE_MASK,
+				 FIELD_PREP(RTL9601D_TX_RATE_MASK, tx));
+	if (ret)
+		return ret;
+
+	/* The SerDes has a limit of its own, in steps twice as large */
+	if (rtl960x_is_sds_port(priv, port)) {
+		tx = limits->tx_rate ? max(tx / 2, 1) : U32_MAX;
+		ret = regmap_update_bits(priv->map, RTL9601D_SDS_LINE_RATE,
+					 RTL9601D_SDS_LINE_RATE_LIMIT,
+					 min(tx, RTL9601D_SDS_LINE_RATE_LIMIT_NONE));
+		if (ret)
+			return ret;
+	}
+
+	priv->max_addresses[port] = limits->addresses;
+
+	return rtl960x_port_set_learning(priv, port,
+					 dsa_to_port(ds, port)->learning);
+}
+EXPORT_SYMBOL_GPL(rtl9601d_port_set_limits);
 
 static int rtl9601d_setup(struct rtl960x_dsa *priv)
 {
