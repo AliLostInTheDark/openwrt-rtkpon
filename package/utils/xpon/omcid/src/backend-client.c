@@ -265,6 +265,17 @@ static int telemetry(struct omci_device *odev, struct omci_telemetry *t)
 	return 0;
 }
 
+static int gem_stats(struct omci_device *odev, u16 port, struct omci_gem_stats *s)
+{
+	struct omci_backend_gem_stats q = { .gem_port = port }, out;
+	int ret = omcid_backend(odev->priv, OMCI_BACKEND_GEM_STATS, &q, sizeof(q), &out, sizeof(out));
+
+	if (!ret)
+		*s = (struct omci_gem_stats) { out.rx_packets, out.rx_bytes,
+					       out.tx_packets, out.tx_bytes };
+	return ret;
+}
+
 static int uni_link(struct omci_device *odev, u16 entity, bool *up)
 {
 	struct omci_backend_link q = { .entity = entity }, out;
@@ -389,6 +400,6 @@ const struct omci_device_ops omcid_backend_ops = {
 	.xmit = tx, .get_ani_topology = omcid_get_topology, .set_tcont = tcont, .set_gem_port = gem,
 	.set_tcont_qos = qos, .set_gem_rate = rate, .set_uni = uni, .set_uni_attrs = attrs,
 	.replace_service = service, .delete_service = service_delete, .get_telemetry = telemetry,
-	.get_uni_link = uni_link, .set_operational = operational,
+	.get_gem_stats = gem_stats, .get_uni_link = uni_link, .set_operational = operational,
 	.config_changed = config_changed,
 };

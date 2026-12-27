@@ -2013,7 +2013,7 @@ static const char *const omci_bridge_port_pm_stats[] = {
 	"tx_packets", NULL, NULL, "rx_packets", "rx_dropped",
 };
 
-/* 9.2.13 (class 341), from the WAN netdev */
+/* 9.2.13 (class 341), from the WAN netdev if there are no counters per GEM port */
 static const char *const omci_gem_ctp_pm_stats[] = {
 	"tx_packets", "rx_packets", "rx_bytes", "tx_bytes", NULL,
 };
@@ -2162,6 +2162,17 @@ static int omci_agent_pm_netdev(struct omci_device *odev,
 	return ret;
 }
 
+static int omci_agent_gem_stats(struct omci_device *odev, u16 entity_id,
+				struct omci_gem_stats *stats)
+{
+	const struct omci_mib_object *gem;
+
+	gem = omci_mib_lookup(&odev->agent, OMCI_CLASS_GEM_PORT_CTP, entity_id);
+	if (!gem || !odev->ops->get_gem_stats)
+		return -EOPNOTSUPP;
+	return odev->ops->get_gem_stats(odev, get_unaligned_be16(gem->data), stats);
+}
+
 /* Totals since boot of every counter of @object; false if there is no source. */
 static bool omci_agent_pm_read(struct omci_device *odev,
 			       const struct omci_mib_object *object, u64 *v)
@@ -2186,6 +2197,17 @@ static bool omci_agent_pm_read(struct omci_device *odev,
 		v[4] = t.fec_seconds;
 		return true;
 	}
+	if (object->class_id == OMCI_CLASS_GEM_PORT_CTP_PM) {
+		struct omci_gem_stats s;
+
+		if (!omci_agent_gem_stats(odev, object->entity_id, &s)) {
+			v[0] = s.tx_packets;
+			v[1] = s.rx_packets;
+			v[2] = s.rx_bytes;
+			v[3] = s.tx_bytes;
+			return true;
+		}
+	}
 	if (!pm->rx || omci_agent_pm_netdev(odev, object, ifname, sizeof(ifname),
 					    &transmit))
 		return false;
@@ -2196,6 +2218,13 @@ static bool omci_agent_pm_read(struct omci_device *odev,
 	return true;
 }
 
+/* The counters of a GEM port start again when the port is set up again. */
+static u64 omci_agent_pm_delta(const struct omci_mib_object *object,
+			       const u64 *now, unsigned int i)
+{
+	return now[i] >= object->pm_base[i] ? now[i] - object->pm_base[i] : now[i];
+}
+
 /* Write now - base into the counters of @object, saturating each one. */
 static void omci_agent_pm_fill(struct omci_mib_object *object,
 			       const struct omci_pm_class *pm, const u64 *now)
@@ -2204,7 +2233,7 @@ static void omci_agent_pm_fill(struct omci_mib_object *object,
 
 	for (i = 0; i < pm->count; i++) {
 		u8 width = pm->width ? pm->width[i] : 4;
-		u64 delta = now[i] - object->pm_base[i];
+		u64 delta = omci_agent_pm_delta(object, now, i);
 		u64 max = width == 8 ? U64_MAX : (1ULL << (width * 8)) - 1;
 
 		delta = min(delta, max);
@@ -6398,7 +6427,7 @@ static unsigned int omci_agent_evaluate_tca_locked(struct omci_device *odev,
 			u32 limit = omci_pm_threshold(agent, id, t->threshold);
 
 			if (limit && limit != U32_MAX &&
-			    now[t->counter] - object->pm_base[t->counter] >= limit)
+			    omci_agent_pm_delta(object, now, t->counter) >= limit)
 				tca |= BIT(15 - t->alarm);
 		}
 		if ((tca & ~object->tca) && count < OMCI_TCA_MAX_PDUS) {

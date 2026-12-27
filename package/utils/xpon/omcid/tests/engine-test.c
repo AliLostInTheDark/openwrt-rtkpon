@@ -38,6 +38,16 @@ static int topology(struct omci_device *odev, struct omci_ani_topology *t)
 static void notify(struct omci_device *odev, u8 event) { notifications++; }
 static void reboot_request(struct omci_device *odev) { reboots++; }
 
+static struct omci_gem_stats gem_total;
+
+static int gem_stats(struct omci_device *odev, u16 port, struct omci_gem_stats *s)
+{
+	if (port != 0x155)
+		return -ENOENT;
+	*s = gem_total;
+	return 0;
+}
+
 static void storage_tests(void)
 {
 	struct xarray a;
@@ -95,7 +105,7 @@ int main(void)
 	struct device parent = { .identity = &identity, .onu_type = OMCI_ONU_TYPE_SFU,
 		.uni_count = 1, .notify = notify, .reboot = reboot_request };
 	struct omci_device_ops ops = { .xmit = tx, .set_tcont = tcont,
-		.get_ani_topology = topology };
+		.get_ani_topology = topology, .get_gem_stats = gem_stats };
 	struct omci_device odev = { .parent = &parent, .ops = &ops,
 		.started = true, .channel_up = true, .gem_port_id = 0 };
 	struct omci_mib_object object;
@@ -576,6 +586,25 @@ int main(void)
 			CHECK(response[8] == 0);
 			CHECK(!omci_agent_mib_get(&odev, pm[k], 0x0101, &object) && !object.data[0]);
 		}
+	}
+	{
+		/* The counters of one GEM port, also after they start again */
+		u8 ctp[8] = { 0x01, 0x55, 0xff, 0xff, OMCI_GEM_PORT_DIRECTION_ANI_TO_UNI };
+		u8 create[2] = { 0 }, mask[2] = { 0x18, 0x00 };	/* received frames, bytes */
+
+		gem_total = (struct omci_gem_stats) { .rx_packets = 100, .rx_bytes = 1000 };
+		request(&odev, 126, 4, OMCI_CLASS_GEM_PORT_CTP, 0x0155, ctp, sizeof(ctp));
+		CHECK(response[8] == 0);
+		request(&odev, 127, 4, OMCI_CLASS_GEM_PORT_CTP_PM, 0x0155, create, sizeof(create));
+		CHECK(response[8] == 0);
+		gem_total = (struct omci_gem_stats) { .rx_packets = 107, .rx_bytes = 1700 };
+		request(&odev, 128, 28, OMCI_CLASS_GEM_PORT_CTP_PM, 0x0155, mask, 2);
+		CHECK(response[8] == 0 && get_unaligned_be32(response + 11) == 7);
+		CHECK(get_unaligned_be32(response + 19) == 700);
+		gem_total = (struct omci_gem_stats) { .rx_packets = 3, .rx_bytes = 30 };
+		request(&odev, 129, 28, OMCI_CLASS_GEM_PORT_CTP_PM, 0x0155, mask, 2);
+		CHECK(response[8] == 0 && get_unaligned_be32(response + 11) == 3);
+		CHECK(get_unaligned_be32(response + 19) == 30);
 	}
 	{
 		/* A vendor ME longer than a baseline Create, and one of the ONU */

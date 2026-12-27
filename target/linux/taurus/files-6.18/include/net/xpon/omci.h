@@ -204,6 +204,11 @@ struct omci_service_config {
 /* Preserve the UNI type encoded in the high byte for physical port binding. */
 #define OMCI_TOPOLOGY_F_FULL_UNI_ENTITY BIT(1)
 
+/* Receive is downstream, transmit is upstream. */
+struct omci_gem_stats {
+	u64 rx_packets, rx_bytes, tx_packets, tx_bytes;
+};
+
 struct omci_ani_topology {
 	u16 tcont_base;
 	u16 scheduler_base;
@@ -269,6 +274,7 @@ struct omci_tcont_qos {
  * @replace_service: atomically add or replace a normalized upstream service
  * @delete_service: remove a normalized upstream service by cookie
  * @get_telemetry: refresh PON FEC and optical telemetry
+ * @get_gem_stats: read the counters of a GEM port
  * @get_uni_link: report whether a PPTP Ethernet UNI has carrier
  * @set_olt_profile: apply a resolved OLT interoperability profile
  * @set_operational: report whether the active OMCI agent is operational
@@ -304,6 +310,8 @@ struct omci_device_ops {
 	int (*delete_service)(struct omci_device *odev, u32 cookie);
 	int (*get_telemetry)(struct omci_device *odev,
 			     struct omci_telemetry *telemetry);
+	int (*get_gem_stats)(struct omci_device *odev, u16 gem_port_id,
+			     struct omci_gem_stats *stats);
 	int (*get_uni_link)(struct omci_device *odev, u16 entity_id,
 			    bool *link_up);
 	int (*set_olt_profile)(struct omci_device *odev,

@@ -75,6 +75,18 @@ int omcid_dump(struct omcid_transport *t, struct omcid_request *q,
 	unsigned int i;
 	int ret = 0;
 
+	if (q->generic.cmd == XPON_CMD_GEM_GET) {
+		for (i = 0; i < ARRAY_SIZE(gems) && !ret; i++) {
+			struct omcid_request r;
+			u64 bytes = gems[i].port * 100ULL;
+
+			omcid_request_init(&r, 1, XPON_CMD_GEM_GET);
+			put_u16(&r, XPON_ATTR_GEM_PORT_ID, gems[i].port);
+			omcid_put(&r, XPON_ATTR_RX_BYTES, &bytes, sizeof(bytes));
+			ret = fn(&r.header, arg);
+		}
+		return ret;
+	}
 	assert(q->generic.cmd == XPON_CMD_TCONT_GET);
 	for (i = 0; i < assigned_count && !ret; i++) {
 		struct omcid_request r;
@@ -123,6 +135,7 @@ static bool keeps(u32 changed)
 
 int main(void)
 {
+	struct omci_backend_gem_stats stats = {};
 	static struct omcid ctx;
 	struct omci_backend_service service = { .cookie = 1, .gem_port = 100,
 		.tcont_entity = TCONT_BASE, .alloc_id = NO_ALLOC, .direction = 3 };
@@ -176,6 +189,14 @@ int main(void)
 	/* A repeated value writes nothing. */
 	writes = 0;
 	CHECK(!tcont(&ctx, TCONT_BASE + 1, 794) && !writes);
+
+	stats.gem_port = map.gem[0].port;
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_GEM_STATS, &stats, sizeof(stats),
+				  &stats, sizeof(stats)));
+	CHECK(stats.rx_bytes == map.gem[0].port * 100ULL && !stats.tx_bytes);
+	stats.gem_port = 4000;
+	CHECK(omcid_link_backend(&ctx, OMCI_BACKEND_GEM_STATS, &stats, sizeof(stats),
+				 &stats, sizeof(stats)) == -ENOENT);
 
 	/* A new session starts without T-CONTs. */
 	assigned_count = 0;

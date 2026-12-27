@@ -923,6 +923,35 @@ static int get_telemetry(struct omcid *ctx, struct omci_backend_telemetry *t)
 	return 0;
 }
 
+static int match_gem(const struct nlmsghdr *n, void *arg)
+{
+	const struct nlattr *tb[XPON_ATTR_MAX + 1];
+	struct omci_backend_gem_stats *s = arg;
+	int ret = omcid_parse(n, tb, XPON_ATTR_MAX);
+
+	if (ret || !tb[XPON_ATTR_GEM_PORT_ID] ||
+	    get_u16(tb[XPON_ATTR_GEM_PORT_ID]) != s->gem_port)
+		return ret;
+	s->rx_packets = get_u64(tb[XPON_ATTR_RX_PACKETS]);
+	s->rx_bytes = get_u64(tb[XPON_ATTR_RX_BYTES]);
+	s->tx_packets = get_u64(tb[XPON_ATTR_TX_PACKETS]);
+	s->tx_bytes = get_u64(tb[XPON_ATTR_TX_BYTES]);
+	return 0;
+}
+
+static int get_gem_stats(struct omcid *ctx, const struct omci_backend_gem_stats *q,
+			 struct omci_backend_gem_stats *out)
+{
+	const struct gem *g = find_gem(q->gem_port);
+	struct omcid_request r;
+
+	if (!g || !g->installed)
+		return -ENOENT;
+	*out = (struct omci_backend_gem_stats) { .gem_port = q->gem_port };
+	request_init(ctx, &r, XPON_CMD_GEM_GET);
+	return omcid_dump(&ctx->transport, &r, match_gem, out);
+}
+
 struct uni_search {
 	u16 id;
 	bool found;
@@ -1019,6 +1048,8 @@ int omcid_link_backend(struct omcid *ctx, u16 op, const void *data, size_t len,
 		return delete_service(ctx, data);
 	case OMCI_BACKEND_TELEMETRY:
 		return get_telemetry(ctx, out);
+	case OMCI_BACKEND_GEM_STATS:
+		return get_gem_stats(ctx, data, out);
 	case OMCI_BACKEND_UNI_LINK:
 		return get_uni_link(ctx, data, out);
 	case OMCI_BACKEND_OPERATIONAL:

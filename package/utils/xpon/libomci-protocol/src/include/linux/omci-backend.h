@@ -23,6 +23,7 @@ enum omci_backend_op {
 	OMCI_BACKEND_OPERATIONAL,
 	OMCI_BACKEND_IDENTITY,
 	OMCI_BACKEND_RESET,
+	OMCI_BACKEND_GEM_STATS,
 };
 
 struct omci_backend_topology {
@@ -75,6 +76,11 @@ struct omci_backend_cookie {
 
 struct omci_backend_link {
 	__u32 entity, up;
+};
+
+struct omci_backend_gem_stats {
+	__u32 gem_port, reserved;
+	__aligned_u64 rx_packets, rx_bytes, tx_packets, tx_bytes;
 };
 
 struct omci_backend_profile {
