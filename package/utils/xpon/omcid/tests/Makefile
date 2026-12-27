@@ -25,14 +25,14 @@ test: check-sync
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-ownership
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
 		-o $(TEST_BIN)-lifecycle lifecycle-test.c $(SOURCES) $(LIB_SOURCES) \
-		../src/backend-client.c ../src/checkpoint.c ../src/control.c \
+		../src/backend-client.c ../src/link-omci.c ../src/checkpoint.c ../src/control.c \
 		../src/metadata.c ../src/transport.c ../src/olt-watch.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-lifecycle
 	$(CC) $(CFLAGS) $(WARN) -I$(LIB)/include -o $(TEST_BIN)-proxy proxy-test.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-proxy
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
 		-o $(TEST_BIN)-client backend-client-test.c $(SOURCES) $(LIB_SOURCES) \
-		../src/backend-client.c ../src/backend.c ../src/checkpoint.c ../src/olt-watch.c
+		../src/backend-client.c ../src/link-omci.c ../src/backend.c ../src/checkpoint.c ../src/olt-watch.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-client
 
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \

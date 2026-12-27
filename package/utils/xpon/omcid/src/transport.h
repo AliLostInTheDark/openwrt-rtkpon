@@ -14,6 +14,7 @@ struct omcid_message { size_t len; unsigned char data[OMCID_MESSAGE_MAX] __attri
 struct omcid_transport {
 	int fd;
 	uint16_t family;
+	uint8_t version;
 	uint32_t device, sequence, generation;
 	struct omcid_message *pending[OMCID_BACKLOG_MAX];
 	unsigned int head, count;
@@ -28,7 +29,12 @@ int omcid_put(struct omcid_request *q, uint16_t type, const void *data, size_t l
 int omcid_parse(const struct nlmsghdr *n, const struct nlattr **tb, unsigned int max);
 int omcid_scalar(const struct nlattr *a, void *value, size_t size);
 int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply, struct omcid_message *out);
-int omcid_transport_open(struct omcid_transport *t, uint32_t device);
+/* Send a dump request and call @fn for each object. */
+int omcid_dump(struct omcid_transport *t, struct omcid_request *q,
+	       int (*fn)(const struct nlmsghdr *n, void *arg), void *arg);
+/* @group: multicast group to join, or NULL */
+int omcid_transport_open(struct omcid_transport *t, uint32_t device, const char *family,
+			 uint8_t version, const char *group);
 void omcid_transport_close(struct omcid_transport *t);
 int omcid_transport_next(struct omcid_transport *t, struct omcid_message *message, int timeout);
 static inline const void *omcid_data(const struct nlattr *a) { return (const char *)a + NLA_HDRLEN; }

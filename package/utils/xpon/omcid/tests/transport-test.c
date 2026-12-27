@@ -107,7 +107,7 @@ int main(void)
 	struct omcid_request q;
 	const struct nlattr *tb[OMCI_ATTR_MAX + 1];
 	for (scenario = 0; scenario < sizeof(expected) / sizeof(*expected); scenario++) {
-		struct omcid_transport t = { .fd = 7, .family = 37 };
+		struct omcid_transport t = { .fd = 7, .family = 37, .version = OMCI_GENL_VERSION };
 		struct omcid_message out;
 
 		omcid_request_init(&q, t.family, OMCI_CMD_GET);

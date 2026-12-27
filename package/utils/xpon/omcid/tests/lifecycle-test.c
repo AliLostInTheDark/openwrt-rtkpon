@@ -65,6 +65,14 @@ static void rx_custom(struct omcid_request *q, u32 generation, u64 sequence,
 	CHECK(!omcid_put(q, OMCI_ATTR_SEQUENCE, &sequence, sizeof(sequence)));
 	CHECK(!omcid_put(q, OMCI_ATTR_PDU, pdu, sizeof(pdu)));
 }
+static int recover(struct omcid *ctx, const struct omcid_request *q)
+{
+	struct omcid_record r;
+
+	CHECK(!omcid_link_decode(ctx, &q->header, &r) && r.type == OMCID_RECORD_STATUS);
+	return recover_status(ctx, &r.status);
+}
+
 int main(void)
 {
 	struct omcid ctx = { .restoring = true };
@@ -112,11 +120,11 @@ int main(void)
 	CHECK(ctx.engine.agent.last_response && ctx.engine.agent.duplicates == 1);
 	ctx.error = -ESTALE;
 	event(&q, 4, OMCI_EVENT_CHANNEL_DOWN, false);
-	CHECK(!recover_status(&ctx, &q.header));
+	CHECK(!recover(&ctx, &q));
 	CHECK(!ctx.error && !ctx.engine.channel_up && !ctx.have_rx_sequence);
 	CHECK(!ctx.engine.agent.last_request && !ctx.engine.agent.last_response);
 	ctx.error = -ESTALE;
-	CHECK(!recover_status(&ctx, &q.header) && !ctx.error);
+	CHECK(!recover(&ctx, &q) && !ctx.error);
 	before = writes;
 	rx(&q, 4, 20, false);
 	CHECK(!handle_record(&ctx, &q.header) && writes == before);
@@ -124,9 +132,9 @@ int main(void)
 	CHECK(!handle_record(&ctx, &q.header) && ctx.engine.channel_up);
 	stale_write = true;
 	ctx.error = -ESTALE;
-	CHECK(recover_status(&ctx, &q.header) == -ESTALE);
+	CHECK(recover(&ctx, &q) == -ESTALE);
 	stale_write = false;
-	CHECK(!recover_status(&ctx, &q.header) && !ctx.error);
+	CHECK(!recover(&ctx, &q) && !ctx.error);
 
 	/* Active MIB table read & MIB upload interrupted by optical drop (Nokia ISAM 7360 scenario) */
 	u8 me_table_attr[2] = { 0x80, 0 };

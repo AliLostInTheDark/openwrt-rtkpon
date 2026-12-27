@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include "daemon.h"
+#include "link.h"
 
 #define OMCI_ACTION_TEST_RESULT 27
 /* The PON lock can be held across a whole switch table rewrite: up to 3 s. */
@@ -70,45 +70,18 @@ static int transport_result(struct omcid *ctx, int ret)
 static int backend_call(struct omcid *ctx, u16 op, const void *data, size_t len,
 			void *out, size_t out_len)
 {
-	struct omcid_transport *t = &ctx->transport;
-	struct omcid_message reply;
-	struct omcid_request request;
-	const struct nlattr *tb[OMCI_ATTR_MAX + 1];
-	u32 generation;
-	u16 returned_op;
 	unsigned int retries;
 	int ret;
 
 	if (ctx->error)
 		return ctx->error;
 	for (retries = 0; ; retries++) {
-		omcid_request_init(&request, t->family, OMCI_CMD_BACKEND);
-		omcid_put(&request, OMCI_ATTR_DEV_ID, &t->device, sizeof(t->device));
-		omcid_put(&request, OMCI_ATTR_GENERATION, &t->generation, sizeof(t->generation));
-		omcid_put(&request, OMCI_ATTR_BACKEND_OP, &op, sizeof(op));
-		if (len && omcid_put(&request, OMCI_ATTR_BACKEND_DATA, data, len))
-			return -EMSGSIZE;
-		ret = omcid_rpc(t, &request, true, &reply);
+		ret = omcid_link_backend(ctx, op, data, len, out, out_len);
 		if (ret != -EBUSY || retries == OMCID_BUSY_RETRIES)
 			break;
 		usleep(2000);
 	}
-	if (ret)
-		return transport_result(ctx, ret);
-	ret = omcid_parse((void *)reply.data, tb, OMCI_ATTR_MAX);
-	if (ret || omcid_scalar(tb[OMCI_ATTR_GENERATION], &generation, sizeof(generation)) ||
-	    omcid_scalar(tb[OMCI_ATTR_BACKEND_OP], &returned_op, sizeof(returned_op)))
-		return transport_result(ctx, ret ? ret : -EBADMSG);
-	if (generation != t->generation || returned_op != op)
-		return transport_result(ctx, -EPROTO);
-	if (out_len) {
-		if (!tb[OMCI_ATTR_BACKEND_DATA] || omcid_length(tb[OMCI_ATTR_BACKEND_DATA]) != out_len)
-			return transport_result(ctx, -EPROTO);
-		memcpy(out, omcid_data(tb[OMCI_ATTR_BACKEND_DATA]), out_len);
-	} else if (tb[OMCI_ATTR_BACKEND_DATA]) {
-		return transport_result(ctx, -EPROTO);
-	}
-	return 0;
+	return transport_result(ctx, ret);
 }
 
 /*
@@ -376,8 +349,6 @@ int omcid_retry_identity(struct omcid *ctx)
 static int tx(struct omci_device *odev, struct sk_buff *skb, u16 gem_port)
 {
 	struct omcid *ctx = odev->priv;
-	struct omcid_transport *t = &ctx->transport;
-	struct omcid_request q;
 	unsigned long start, saved;
 	unsigned int retries;
 	int ret;
@@ -397,12 +368,7 @@ static int tx(struct omci_device *odev, struct sk_buff *skb, u16 gem_port)
 	saved = omci_native_now();
 
 	for (retries = 0; ; retries++) {
-		omcid_request_init(&q, t->family, OMCI_CMD_TX);
-		omcid_put(&q, OMCI_ATTR_DEV_ID, &t->device, sizeof(t->device));
-		omcid_put(&q, OMCI_ATTR_GENERATION, &t->generation, sizeof(t->generation));
-		ret = omcid_put(&q, OMCI_ATTR_PDU, skb->data, skb->len);
-		if (!ret)
-			ret = omcid_rpc(t, &q, false, NULL);
+		ret = omcid_link_send(ctx, skb->data, skb->len);
 		if (ret != -EBUSY || retries == OMCID_BUSY_RETRIES)
 			break;
 		usleep(2000);

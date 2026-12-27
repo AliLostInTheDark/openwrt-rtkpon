@@ -10,53 +10,31 @@
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <unistd.h>
-#include "daemon.h"
+#include "link.h"
 
 static volatile sig_atomic_t stopping, trace_toggle;
 static void stop_signal(int signal) { (void)signal; stopping = 1; }
 static void trace_signal(int signal) { (void)signal; trace_toggle = 1; }
 
-struct initial_config {
-	u8 value[OMCI_CONFIG_MAX + 1][OMCI_MAX_CONFIG_VALUE];
-	u8 len[OMCI_CONFIG_MAX + 1], source[OMCI_CONFIG_MAX + 1];
-};
-
-static int kernel_status(struct omcid *ctx, struct omcid_message *reply)
+/*
+ * Take over the state of the OMCI channel. A new generation or a change of the
+ * channel starts a new session for the agent. @initial is set at start, when
+ * there is no old session to end.
+ */
+static int import_status(struct omcid *ctx, const struct omcid_status *s, bool initial)
 {
-	struct omcid_request q;
-
-	omcid_request_init(&q, ctx->transport.family, OMCI_CMD_GET);
-	omcid_put(&q, OMCI_ATTR_DEV_ID, &ctx->transport.device, sizeof(ctx->transport.device));
-	return omcid_rpc(&ctx->transport, &q, true, reply);
-}
-
-static int import_status(struct omcid *ctx, const struct nlmsghdr *n, bool initial)
-{
-	const struct nlattr *tb[OMCI_ATTR_MAX + 1];
 	struct omci_device *d = &ctx->engine;
-	u32 generation, flags;
-	bool gen_changed, channel_changed, new_channel_up;
-	int ret = omcid_parse(n, tb, OMCI_ATTR_MAX);
+	bool gen_changed = ctx->transport.generation != s->generation;
+	bool channel_changed = d->channel_up != s->channel_up;
 
-	if (ret || omcid_scalar(tb[OMCI_ATTR_GENERATION], &generation, sizeof(generation)) ||
-	    omcid_scalar(tb[OMCI_ATTR_FLAGS], &flags, sizeof(flags)))
-		return ret ? ret : -EBADMSG;
-	gen_changed = ctx->transport.generation != generation;
-	ctx->transport.generation = generation;
-#define READ_STATUS(attr, field) do { \
-	if (tb[OMCI_ATTR_##attr] && omcid_scalar(tb[OMCI_ATTR_##attr], &d->field, sizeof(d->field))) \
-		return -EBADMSG; \
-} while (0)
-	READ_STATUS(IFINDEX, ifindex);
-	READ_STATUS(ONU_ID, onu_id);
-	READ_STATUS(GEM_PORT_ID, gem_port_id);
-	READ_STATUS(STATE, state);
-	READ_STATUS(CAPABILITIES, capabilities);
-	READ_STATUS(OWNER_PORTID, owner_portid);
-#undef READ_STATUS
-	new_channel_up = !!(flags & OMCI_F_CHANNEL_UP);
-	channel_changed = d->channel_up != new_channel_up;
-	d->channel_up = new_channel_up;
+	ctx->transport.generation = s->generation;
+	d->ifindex = s->ifindex;
+	d->onu_id = s->onu_id;
+	d->gem_port_id = s->gem_port_id;
+	d->state = s->state;
+	d->capabilities = s->capabilities;
+	d->owner_portid = s->owner_portid;
+	d->channel_up = s->channel_up;
 	if (!initial && (gen_changed || channel_changed)) {
 		/* Preserve the previous activation summary even during rapid flapping. */
 		omcid_olt_watch_poll(&ctx->olt, omci_native_now(),
@@ -69,44 +47,14 @@ static int import_status(struct omcid *ctx, const struct nlmsghdr *n, bool initi
 	return 0;
 }
 
-static int fetch_config(struct omcid *ctx, struct initial_config *config)
-{
-	u16 key;
-
-	memset(config, 0, sizeof(*config));
-	for (key = 1; key <= OMCI_CONFIG_MAX; key++) {
-		struct omcid_request q;
-		struct omcid_message reply;
-		const struct nlattr *tb[OMCI_ATTR_MAX + 1];
-		int ret;
-
-		if (key == OMCI_CONFIG_AGENT_DYING_GASP)
-			continue;
-		omcid_request_init(&q, ctx->transport.family, OMCI_CMD_CONFIG_GET);
-		omcid_put(&q, OMCI_ATTR_DEV_ID, &ctx->transport.device, sizeof(ctx->transport.device));
-		omcid_put(&q, OMCI_ATTR_CONFIG_KEY, &key, sizeof(key));
-		ret = omcid_rpc(&ctx->transport, &q, true, &reply);
-		if (ret)
-			return ret;
-		ret = omcid_parse((void *)reply.data, tb, OMCI_ATTR_MAX);
-		if (ret || !tb[OMCI_ATTR_CONFIG_VALUE] ||
-		    omcid_length(tb[OMCI_ATTR_CONFIG_VALUE]) > OMCI_MAX_CONFIG_VALUE ||
-		    omcid_scalar(tb[OMCI_ATTR_CONFIG_SOURCE], &config->source[key], 1))
-			return ret ? ret : -EBADMSG;
-		config->len[key] = omcid_length(tb[OMCI_ATTR_CONFIG_VALUE]);
-		memcpy(config->value[key], omcid_data(tb[OMCI_ATTR_CONFIG_VALUE]), config->len[key]);
-	}
-	return 0;
-}
-
-static int apply_config(struct omcid *ctx, const struct initial_config *config)
+static int apply_config(struct omcid *ctx, const struct omcid_config *config)
 {
 	u16 key;
 	int ret;
 
 	/* Force/profile are applied last, after identity and the UNI model. */
 	for (key = 1; key <= OMCI_CONFIG_MAX; key++) {
-		if (key == OMCI_CONFIG_AGENT_DYING_GASP || key == OMCI_CONFIG_OLT_PROFILE ||
+		if (!config->present[key] || key == OMCI_CONFIG_OLT_PROFILE ||
 		    key == OMCI_CONFIG_OLT_PROFILE_FORCE)
 			continue;
 		ret = omci_agent_config_set_source(&ctx->engine, key, config->value[key],
@@ -115,6 +63,8 @@ static int apply_config(struct omcid *ctx, const struct initial_config *config)
 			goto fail;
 	}
 	for (key = OMCI_CONFIG_OLT_PROFILE; key <= OMCI_CONFIG_OLT_PROFILE_FORCE; key++) {
+		if (!config->present[key])
+			continue;
 		ret = omci_agent_config_set_source(&ctx->engine, key, config->value[key],
 						  config->len[key], config->source[key]);
 		if (ret || ctx->error)
@@ -236,28 +186,17 @@ out:
  */
 static int handle_record(struct omcid *ctx, const struct nlmsghdr *n)
 {
-	const struct genlmsghdr *g = NLMSG_DATA(n);
-	const struct nlattr *tb[OMCI_ATTR_MAX + 1];
-	u32 generation, flags = 0;
-	u64 sequence;
-	u8 event;
-	int ret;
+	struct omcid_status status;
+	struct omcid_record r;
+	int ret = omcid_link_decode(ctx, n, &r);
 
-	if (n->nlmsg_type != ctx->transport.family || n->nlmsg_len < NLMSG_HDRLEN + GENL_HDRLEN ||
-	    g->version != OMCI_GENL_VERSION)
-		return -EPROTO;
-	ret = omcid_parse(n, tb, OMCI_ATTR_MAX);
-	if (ret || omcid_scalar(tb[OMCI_ATTR_GENERATION], &generation, sizeof(generation)))
-		return ret ? ret : -EBADMSG;
-	if (g->cmd == OMCI_CMD_EVENT) {
-		if ((s32)(generation - ctx->transport.generation) < 0)
-			return 0;
-		if (omcid_scalar(tb[OMCI_ATTR_EVENT], &event, sizeof(event)))
-			return -EBADMSG;
-		ret = import_status(ctx, n, false);
+	if (ret || r.type == OMCID_RECORD_IGNORE)
+		return ret;
+	if (r.type == OMCID_RECORD_STATUS) {
+		ret = import_status(ctx, &r.status, false);
 		if (ret)
 			return ret;
-		if (event == OMCI_EVENT_RESOURCE_CHANGE && ctx->engine.channel_up) {
+		if (r.resources && ctx->engine.channel_up) {
 			ret = omci_device_reconcile_services(&ctx->engine);
 			if (!ret && ctx->engine.agent.enabled)
 				ret = omci_device_resume_retained(&ctx->engine);
@@ -265,40 +204,29 @@ static int handle_record(struct omcid *ctx, const struct nlmsghdr *n)
 		}
 		return 0;
 	}
-	if (g->cmd != OMCI_CMD_RX)
-		return -EPROTO;
-	if (generation != ctx->transport.generation) {
-		if ((s32)(generation - ctx->transport.generation) > 0 && ctx->transport.fd > 0) {
-			struct omcid_message reply;
-
-			ret = kernel_status(ctx, &reply);
-			if (ret)
-				return ret;
-			ret = import_status(ctx, (void *)reply.data, false);
+	if (r.generation != ctx->transport.generation) {
+		if ((s32)(r.generation - ctx->transport.generation) > 0 && ctx->transport.fd > 0) {
+			ret = omcid_link_status(ctx, &status);
+			if (!ret)
+				ret = import_status(ctx, &status, false);
 			if (ret)
 				return ret;
 		}
-		if (generation != ctx->transport.generation || !ctx->engine.channel_up)
+		if (r.generation != ctx->transport.generation || !ctx->engine.channel_up)
 			return 0;
 	}
 	if (!ctx->engine.channel_up)
 		return 0;
-	if (omcid_scalar(tb[OMCI_ATTR_SEQUENCE], &sequence, sizeof(sequence)) ||
-	    !tb[OMCI_ATTR_PDU] || omcid_length(tb[OMCI_ATTR_PDU]) > OMCI_MAX_PDU_LEN)
+	if (r.len > OMCI_MAX_PDU_LEN)
 		return -EBADMSG;
 	/* Loss means the daemon cannot certify its authoritative transaction state. */
-	if (ctx->have_rx_sequence && sequence != ctx->last_rx_sequence + 1)
+	if (ctx->have_rx_sequence && r.sequence != ctx->last_rx_sequence + 1)
 		return -ENOBUFS;
 	ctx->have_rx_sequence = true;
-	ctx->last_rx_sequence = sequence;
-	if (tb[OMCI_ATTR_FLAGS] && omcid_scalar(tb[OMCI_ATTR_FLAGS], &flags, sizeof(flags)))
-		return -EBADMSG;
-	omcid_trace(ctx, "rx", sequence, flags, omcid_data(tb[OMCI_ATTR_PDU]),
-		    omcid_length(tb[OMCI_ATTR_PDU]));
-	omcid_olt_watch_rx(&ctx->olt, omcid_data(tb[OMCI_ATTR_PDU]),
-			   omcid_length(tb[OMCI_ATTR_PDU]), omci_native_now());
-	ret = omci_native_receive(&ctx->engine, omcid_data(tb[OMCI_ATTR_PDU]),
-				 omcid_length(tb[OMCI_ATTR_PDU]));
+	ctx->last_rx_sequence = r.sequence;
+	omcid_trace(ctx, "rx", r.sequence, r.flags, r.pdu, r.len);
+	omcid_olt_watch_rx(&ctx->olt, r.pdu, r.len, omci_native_now());
+	ret = omci_native_receive(&ctx->engine, r.pdu, r.len);
 	if (ret == -EINVAL || ret == -EMSGSIZE || ret == -EPROTO) {
 		ctx->engine.rx_dropped++;
 		return 0;
@@ -306,14 +234,18 @@ static int handle_record(struct omcid *ctx, const struct nlmsghdr *n)
 	return ret;
 }
 
-static int recover_status(struct omcid *ctx, const struct nlmsghdr *n)
+/*
+ * Bring the agent into the session described by @status after the old one ended
+ * in the middle of a request, and install the services again.
+ */
+static int recover_status(struct omcid *ctx, const struct omcid_status *status)
 {
 	u32 previous = ctx->transport.generation;
 	int ret;
 
 	/* Never retry an old OLT transaction against a newly ranged session. */
 	ctx->error = 0;
-	ret = import_status(ctx, n, false);
+	ret = import_status(ctx, status, false);
 	if (ret || ctx->error)
 		return ret ? ret : ctx->error;
 	if (ctx->transport.generation == previous) {
@@ -342,15 +274,15 @@ static int recover_status(struct omcid *ctx, const struct nlmsghdr *n)
  */
 static int recover_session(struct omcid *ctx)
 {
-	struct omcid_message reply;
+	struct omcid_status status;
 	unsigned int attempt;
 	int ret;
 
 	for (attempt = 0; attempt < 4; attempt++) {
-		ret = kernel_status(ctx, &reply);
+		ret = omcid_link_status(ctx, &status);
 		if (ret)
 			return ret;
-		ret = recover_status(ctx, (void *)reply.data);
+		ret = recover_status(ctx, &status);
 		if (ret != -ESTALE)
 			return ret;
 	}
@@ -445,21 +377,6 @@ static int loop(struct omcid *ctx, int listener)
 	return ctx->error;
 }
 
-/* A missing attribute (another PON driver) is not an error. */
-static void pon_write(const char *attr, const char *value)
-{
-	char path[96];
-	int fd;
-
-	snprintf(path, sizeof(path), "/sys/class/net/pon0/device/%s", attr);
-	fd = open(path, O_WRONLY | O_CLOEXEC);
-	if (fd < 0)
-		return;
-	if (write(fd, value, strlen(value)) < 0)
-		fprintf(stderr, "omcid: cannot write %s to %s\n", value, path);
-	close(fd);
-}
-
 /*
  * Save the state first. Without it the OLT would find an ONU that has forgotten
  * the transaction that asked for the reboot.
@@ -525,16 +442,14 @@ static void set_identity(struct omcid *ctx)
 int main(int argc, char **argv)
 {
 	struct omcid ctx = { .transport.fd = -1, .restoring = true };
-	struct initial_config config;
-	struct omcid_message status;
-	const struct nlattr *tb[OMCI_ATTR_MAX + 1];
+	struct omcid_config config = {};
+	struct omcid_status status;
 	const struct omci_device_ops bootstrap_ops = { .get_ani_topology = omcid_get_topology };
 	const char *path = "/var/run/omcid.sock";
 	char state[128];
-	u32 device = 0, flags = OMCI_BIND_F_AGENT;
-	u8 mode, enabled;
+	u32 device = 0;
 	int opt, ret, listener = -1, lock = -1;
-	bool initialized = false, fresh = false, trace = false, release = false;
+	bool initialized = false, fresh, enabled, trace = false, release = false;
 	const char *stage = "lock";
 
 	while ((opt = getopt(argc, argv, "d:s:p:trh")) != -1) {
@@ -586,48 +501,34 @@ int main(int argc, char **argv)
 	if (trace)
 		omcid_trace_toggle(&ctx);
 	stage = "transport";
-	ret = omcid_transport_open(&ctx.transport, device);
+	ret = omcid_link_open(&ctx, device);
 	if (ret)
 		goto out;
 	stage = "status";
-	ret = kernel_status(&ctx, &status);
-	if (ret)
-		goto out;
-	ret = omcid_parse((void *)status.data, tb, OMCI_ATTR_MAX);
-	if (ret || omcid_scalar(tb[OMCI_ATTR_RESPONDER_MODE], &mode, sizeof(mode)) ||
-	    omcid_scalar(tb[OMCI_ATTR_AGENT_ENABLED], &enabled, sizeof(enabled))) {
-		ret = ret ? ret : -EPROTO;
-		goto out;
-	}
-	ret = import_status(&ctx, (void *)status.data, true);
+	ret = omcid_link_status(&ctx, &status);
+	if (!ret)
+		ret = import_status(&ctx, &status, true);
 	if (ret || !(ctx.engine.capabilities & OMCI_CAP_BACKEND)) {
 		ret = ret ? ret : -EOPNOTSUPP;
 		goto out;
 	}
-	if (mode == OMCI_RESPONDER_NONE && !access(ctx.checkpoint, F_OK)) {
+	if (!status.served && !access(ctx.checkpoint, F_OK)) {
 		ret = -EEXIST;
 		goto out;
 	}
-	fresh = mode == OMCI_RESPONDER_NONE;
+	fresh = !status.served;
+	enabled = status.enabled;
 	stage = "bind";
-	{
-		struct omcid_request q;
-
-		omcid_request_init(&q, ctx.transport.family, OMCI_CMD_BIND);
-		omcid_put(&q, OMCI_ATTR_DEV_ID, &device, sizeof(device));
-		omcid_put(&q, OMCI_ATTR_BIND_FLAGS, &flags, sizeof(flags));
-		omcid_put(&q, OMCI_ATTR_GENERATION, &ctx.transport.generation, sizeof(ctx.transport.generation));
-		ret = omcid_rpc(&ctx.transport, &q, false, NULL);
-		if (ret)
-			goto out;
-	}
-	stage = "fetch_config";
-	ret = fetch_config(&ctx, &config);
+	ret = omcid_link_bind(&ctx);
 	if (ret)
 		goto out;
-	ret = kernel_status(&ctx, &status);
+	stage = "fetch_config";
+	ret = omcid_link_config(&ctx, &config);
+	if (ret)
+		goto out;
+	ret = omcid_link_status(&ctx, &status);
 	if (!ret)
-		ret = import_status(&ctx, (void *)status.data, true);
+		ret = import_status(&ctx, &status, true);
 	if (ret)
 		goto out;
 	/* Handoff disables the old responder, not the requested daemon setting. */
@@ -670,8 +571,8 @@ int main(int argc, char **argv)
 			goto out;
 	}
 	ctx.engine.ops = &omcid_backend_ops;
-	stage = "backend_reset";
-	ret = omcid_backend(&ctx, OMCI_BACKEND_RESET, NULL, 0, NULL, 0);
+	stage = "begin";
+	ret = omcid_link_begin(&ctx);
 	if (ret)
 		goto out;
 	stage = "set_uni";
@@ -691,6 +592,10 @@ int main(int argc, char **argv)
 			goto out;
 		mod_delayed_work(NULL, &ctx.engine.agent.alarm_work, HZ);
 	}
+	stage = "commit";
+	ret = omcid_link_commit(&ctx);
+	if (ret)
+		goto out;
 	ctx.restoring = false;
 	set_identity(&ctx);
 	stage = "checkpoint_save";
@@ -711,7 +616,7 @@ int main(int argc, char **argv)
 		device, ctx.transport.generation);
 	/* -r: let the laser burst now rather than when rpcd loads */
 	if (release)
-		pon_write("allow_tx", "1");
+		omcid_link_release(&ctx);
 	stage = "loop";
 	ret = loop(&ctx, listener);
 	if (!ret)

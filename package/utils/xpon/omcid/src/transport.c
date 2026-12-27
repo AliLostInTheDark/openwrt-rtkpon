@@ -47,15 +47,14 @@ int omcid_put(struct omcid_request *q, uint16_t type, const void *data, size_t l
 	return 0;
 }
 
-int omcid_parse(const struct nlmsghdr *n, const struct nlattr **tb, unsigned int max)
+/*
+ * Sort attributes by type into @tb. Unknown types are skipped, so that a newer
+ * kernel can add some. Every length is checked, because the callers use the
+ * pointers without looking.
+ */
+static int parse_attributes(const char *p, size_t left, const struct nlattr **tb,
+			    unsigned int max)
 {
-	size_t left;
-	const char *p;
-
-	if (n->nlmsg_len < NLMSG_HDRLEN + GENL_HDRLEN || n->nlmsg_len > OMCID_MESSAGE_MAX)
-		return -EBADMSG;
-	left = n->nlmsg_len - NLMSG_HDRLEN - GENL_HDRLEN;
-	p = (const char *)NLMSG_DATA(n) + GENL_HDRLEN;
 	memset(tb, 0, (max + 1) * sizeof(*tb));
 	while (left) {
 		const struct nlattr *a = (const void *)p;
@@ -68,8 +67,9 @@ int omcid_parse(const struct nlmsghdr *n, const struct nlattr **tb, unsigned int
 		if (step > left)
 			return -EBADMSG;
 		type = a->nla_type & NLA_TYPE_MASK;
-		if (type <= max && !(max == OMCI_ATTR_MAX && type == OMCI_ATTR_PAD)) {
-			if (tb[type])
+		if (type <= max) {
+			/* Only the padding of 64-bit values is empty and repeats. */
+			if (tb[type] && (omcid_length(tb[type]) || omcid_length(a)))
 				return -EBADMSG;
 			tb[type] = a;
 		}
@@ -77,6 +77,14 @@ int omcid_parse(const struct nlmsghdr *n, const struct nlattr **tb, unsigned int
 		left -= step;
 	}
 	return 0;
+}
+
+int omcid_parse(const struct nlmsghdr *n, const struct nlattr **tb, unsigned int max)
+{
+	if (n->nlmsg_len < NLMSG_HDRLEN + GENL_HDRLEN || n->nlmsg_len > OMCID_MESSAGE_MAX)
+		return -EBADMSG;
+	return parse_attributes((const char *)NLMSG_DATA(n) + GENL_HDRLEN,
+				n->nlmsg_len - NLMSG_HDRLEN - GENL_HDRLEN, tb, max);
 }
 
 /* Read a number, and refuse one of another size */
@@ -138,6 +146,18 @@ static int enqueue(struct omcid_transport *t, const struct nlmsghdr *n)
 	return 0;
 }
 
+static int send_request(struct omcid_transport *t, struct omcid_request *q)
+{
+	struct sockaddr_nl dst = { .nl_family = AF_NETLINK };
+	ssize_t sent;
+
+	q->header.nlmsg_seq = ++t->sequence;
+	sent = sendto(t->fd, q, q->header.nlmsg_len, 0, (void *)&dst, sizeof(dst));
+	if (sent < 0)
+		return -errno;
+	return sent == q->header.nlmsg_len ? 0 : -EIO;
+}
+
 /*
  * Send a request and wait up to 2 s for its acknowledgement and, with @reply,
  * for its answer. Events have the sequence number 0 and can come in between.
@@ -145,18 +165,13 @@ static int enqueue(struct omcid_transport *t, const struct nlmsghdr *n)
 int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	      struct omcid_message *out)
 {
-	struct sockaddr_nl dst = { .nl_family = AF_NETLINK };
 	uint64_t deadline = monotonic_ms() + 2000;
 	bool got_reply = !reply, ack = false;
 	uint8_t expected = q->header.nlmsg_type == GENL_ID_CTRL ? CTRL_CMD_NEWFAMILY : q->generic.cmd;
-	ssize_t sent;
+	int err = send_request(t, q);
 
-	q->header.nlmsg_seq = ++t->sequence;
-	sent = sendto(t->fd, q, q->header.nlmsg_len, 0, (void *)&dst, sizeof(dst));
-	if (sent < 0)
-		return -errno;
-	if (sent != q->header.nlmsg_len)
-		return -EIO;
+	if (err)
+		return err;
 	while (!ack || !got_reply) {
 		struct omcid_message message;
 		struct nlmsghdr *n;
@@ -193,7 +208,7 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 
 				if (!reply || got_reply || n->nlmsg_type != q->header.nlmsg_type ||
 				    n->nlmsg_len < NLMSG_HDRLEN + GENL_HDRLEN || g->cmd != expected ||
-				    (t->family && g->version != OMCI_GENL_VERSION))
+				    (t->family && g->version != t->version))
 					return -EPROTO;
 				out->len = n->nlmsg_len;
 				memcpy(out->data, n, out->len);
@@ -204,6 +219,46 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 			return -EBADMSG;
 	}
 	return 0;
+}
+
+/* Ask for a list and call @fn for each entry */
+int omcid_dump(struct omcid_transport *t, struct omcid_request *q,
+	       int (*fn)(const struct nlmsghdr *n, void *arg), void *arg)
+{
+	uint64_t deadline = monotonic_ms() + 2000;
+	int result = 0, left, ret;
+	struct omcid_message message;
+	struct nlmsghdr *n;
+
+	q->header.nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP;
+	ret = send_request(t, q);
+	if (ret)
+		return ret;
+	while (1) {
+		uint64_t now = monotonic_ms();
+
+		ret = now < deadline ? receive(t, &message, deadline - now) : -ETIMEDOUT;
+		if (ret)
+			return ret;
+		left = message.len;
+		for (n = (void *)message.data; NLMSG_OK(n, left); n = NLMSG_NEXT(n, left)) {
+			if (!n->nlmsg_seq && n->nlmsg_type == t->family) {
+				ret = enqueue(t, n);
+				if (ret)
+					return ret;
+				continue;
+			}
+			if (n->nlmsg_seq != q->header.nlmsg_seq)
+				return -EPROTO;
+			if (n->nlmsg_type == NLMSG_DONE)
+				return result;
+			if (n->nlmsg_type == NLMSG_ERROR)
+				return ((const struct nlmsgerr *)NLMSG_DATA(n))->error;
+			/* Read the rest, or it is taken for the answer to a later request. */
+			if (!result)
+				result = fn(n, arg);
+		}
+	}
 }
 
 /* The next event, the ones that arrived during a request first */
@@ -233,17 +288,50 @@ void omcid_transport_close(struct omcid_transport *t)
 	t->fd = -1;
 }
 
-int omcid_transport_open(struct omcid_transport *t, uint32_t device)
+/* Look up a multicast group by its name and join it */
+static int join_group(struct omcid_transport *t, const struct nlattr *groups, const char *name)
+{
+	const struct nlattr *tb[CTRL_ATTR_MCAST_GRP_MAX + 1];
+	const char *p = omcid_data(groups);
+	size_t left = omcid_length(groups);
+	uint32_t id;
+
+	while (left >= NLA_HDRLEN) {
+		const struct nlattr *a = (const void *)p;
+		size_t step = NLA_ALIGN(a->nla_len);
+
+		if (a->nla_len < NLA_HDRLEN || step > left ||
+		    parse_attributes(omcid_data(a), omcid_length(a), tb, CTRL_ATTR_MCAST_GRP_MAX))
+			return -EBADMSG;
+		if (tb[CTRL_ATTR_MCAST_GRP_NAME] &&
+		    omcid_length(tb[CTRL_ATTR_MCAST_GRP_NAME]) == strlen(name) + 1 &&
+		    !memcmp(omcid_data(tb[CTRL_ATTR_MCAST_GRP_NAME]), name, strlen(name) + 1) &&
+		    !omcid_scalar(tb[CTRL_ATTR_MCAST_GRP_ID], &id, sizeof(id)))
+			return setsockopt(t->fd, SOL_NETLINK, NETLINK_ADD_MEMBERSHIP,
+					  &id, sizeof(id)) ? -errno : 0;
+		p += step;
+		left -= step;
+	}
+	return -ENOENT;
+}
+
+/*
+ * Open a netlink socket and find the family by its name. A family of another
+ * version is refused.
+ */
+int omcid_transport_open(struct omcid_transport *t, uint32_t device, const char *family,
+			 uint8_t version, const char *group)
 {
 	struct sockaddr_nl local = { .nl_family = AF_NETLINK };
 	struct omcid_request q;
 	struct omcid_message reply;
 	const struct nlattr *tb[CTRL_ATTR_MAX + 1];
-	uint32_t version;
+	uint32_t found;
 	int ret;
 
 	memset(t, 0, sizeof(*t));
 	t->device = device;
+	t->version = version;
 	t->fd = socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_GENERIC);
 	if (t->fd < 0)
 		return -errno;
@@ -252,15 +340,21 @@ int omcid_transport_open(struct omcid_transport *t, uint32_t device)
 		goto fail;
 	}
 	omcid_request_init(&q, GENL_ID_CTRL, CTRL_CMD_GETFAMILY);
-	omcid_put(&q, CTRL_ATTR_FAMILY_NAME, OMCI_GENL_NAME, sizeof(OMCI_GENL_NAME));
+	omcid_put(&q, CTRL_ATTR_FAMILY_NAME, family, strlen(family) + 1);
 	ret = omcid_rpc(t, &q, true, &reply);
 	if (ret)
 		goto fail;
 	ret = omcid_parse((void *)reply.data, tb, CTRL_ATTR_MAX);
 	if (ret || omcid_scalar(tb[CTRL_ATTR_FAMILY_ID], &t->family, sizeof(t->family)) ||
-	    omcid_scalar(tb[CTRL_ATTR_VERSION], &version, sizeof(version)) || version != OMCI_GENL_VERSION) {
+	    omcid_scalar(tb[CTRL_ATTR_VERSION], &found, sizeof(found)) || found != version) {
 		ret = ret ? ret : -EPROTONOSUPPORT;
 		goto fail;
+	}
+	if (group) {
+		ret = tb[CTRL_ATTR_MCAST_GROUPS] ?
+		      join_group(t, tb[CTRL_ATTR_MCAST_GROUPS], group) : -ENOENT;
+		if (ret)
+			goto fail;
 	}
 	return 0;
 fail:
