@@ -799,7 +799,10 @@ static void rtl960x_get_stats64(struct dsa_switch *ds, int port,
 				 &data);
 	s->rx_length_errors += data;
 
-	s->rx_errors = s->rx_length_errors;
+	rtl960x_mib_counter_read(priv, port, RTL960X_ETHER_STATS_CRC_ALIGN_ERRORS, 1,
+				 &s->rx_crc_errors);
+
+	s->rx_errors = s->rx_length_errors + s->rx_crc_errors;
 
 	rtl960x_mib_counter_read(priv, port, RTL960X_DOT3_STATS_EXCESSIVE_COLLISIONS, 1,
 				 &s->tx_aborted_errors);
