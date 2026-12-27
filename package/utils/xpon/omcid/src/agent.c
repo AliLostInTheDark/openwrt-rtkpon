@@ -65,6 +65,7 @@ omci_agent_report_operational(struct omci_device *odev, bool operational)
 #define OMCI_BRIDGE_TP_MULTICAST_GEM_IWTP	6
 #define OMCI_BRIDGE_TP_VEIP		11
 #define OMCI_EXT_VLAN_ASSOC_VEIP	10
+#define OMCI_VLAN_OP_ASSOC_VEIP		11
 #define OMCI_MAPPER_TP_VEIP		7
 
 static void omci_agent_reset_table_snapshot_locked(struct omci_agent *agent);
@@ -304,6 +305,12 @@ static void omci_ext_vlan_parse_create(struct omci_mib_object *object,
 				       sizeof(object->data));
 }
 
+static int omci_vlan_operation_parse(struct omci_mib_object *object)
+{
+	return omci_attr_vlan_operation(&object->extended_vlan, object->entity_id,
+					object->data, sizeof(object->data));
+}
+
 /*
  * The UNI side of a single-tag class 171 rule (G.988 9.3.13): priority 15
  * in a filter means "no such tag", in a treatment "add no tag", and a lone
@@ -442,6 +449,10 @@ static int omci_mib_parse_create(struct omci_mib_object *object,
 	case OMCI_CLASS_EXTENDED_VLAN:
 		omci_ext_vlan_parse_create(object, content);
 		break;
+	case OMCI_CLASS_VLAN_TAGGING_OPERATION:
+		return omci_attr_vlan_operation(&object->extended_vlan,
+						object->entity_id, content,
+						sizeof(object->data));
 	default:
 		break;
 	}
@@ -459,6 +470,8 @@ static int omci_mib_parse_set(struct omci_mib_object *object, u16 mask,
 		return omci_attr_vlan_filter_set(&object->vlan_filter, mask, data, len);
 	case OMCI_CLASS_EXTENDED_VLAN:
 		return omci_attr_extended_vlan_set(&object->extended_vlan, mask, data, len);
+	case OMCI_CLASS_VLAN_TAGGING_OPERATION:
+		return omci_vlan_operation_parse(object);
 	case OMCI_CLASS_PRIORITY_QUEUE:
 		return omci_attr_parse_set(object, mask, data, len,
 				   omci_priority_queue_layout,
@@ -1562,6 +1575,10 @@ static void omci_agent_learn_veip_pointer(struct omci_device *odev,
 	case OMCI_CLASS_EXTENDED_VLAN:
 		if (data[0] == OMCI_EXT_VLAN_ASSOC_VEIP)
 			omci_agent_learn_veip(odev, get_unaligned_be16(data + 24));
+		break;
+	case OMCI_CLASS_VLAN_TAGGING_OPERATION:
+		if (data[4] == OMCI_VLAN_OP_ASSOC_VEIP)
+			omci_agent_learn_veip(odev, get_unaligned_be16(data + 5));
 		break;
 	}
 }
@@ -3571,41 +3588,127 @@ static bool omci_agent_gem_qos_locked(struct omci_agent *agent,
 	return false;
 }
 
+enum omci_vlan_filter_field {
+	OMCI_VLAN_FILTER_NONE,		/* no tagged frame passes */
+	OMCI_VLAN_FILTER_ANY,		/* all tagged frames pass */
+	OMCI_VLAN_FILTER_VID,
+	OMCI_VLAN_FILTER_PBIT,
+	OMCI_VLAN_FILTER_TCI,
+};
+
+/* Which frames pass a VLAN tagging filter */
+struct omci_vlan_forward {
+	u8 field;	/* enum omci_vlan_filter_field, for the tagged frames */
+	bool untagged;
+};
+
+/*
+ * G.988 Table 9.3.11-1. The operations differ in how they flood an unknown
+ * address, which the switch does not.
+ *
+ * shortcut: the negative filters (0x05, 0x06, 0x09, 0x0a, 0x0d, 0x0e) let all
+ * tagged frames pass. Add them when the xPON core has a rule that drops.
+ */
+static struct omci_vlan_forward omci_agent_vlan_forward(u8 operation)
+{
+	static const u8 fields[] = {
+		OMCI_VLAN_FILTER_VID, OMCI_VLAN_FILTER_PBIT, OMCI_VLAN_FILTER_TCI,
+	};
+	struct omci_vlan_forward all = { OMCI_VLAN_FILTER_ANY, true };
+
+	switch (operation) {
+	case 0x01:
+		return (struct omci_vlan_forward) { OMCI_VLAN_FILTER_NONE, true };
+	case 0x02:
+	case 0x15:
+		return (struct omci_vlan_forward) { OMCI_VLAN_FILTER_ANY, false };
+	case 0x03 ... 0x0e:
+		operation -= 0x03;
+		return (struct omci_vlan_forward) {
+			operation & 2 ? OMCI_VLAN_FILTER_ANY : fields[operation / 4],
+			!(operation & 1)
+		};
+	case 0x0f ... 0x14:
+		operation -= 0x0f;
+		return (struct omci_vlan_forward) { fields[operation / 2], !(operation & 1) };
+	case 0x16 ... 0x21:
+		operation -= 0x16;
+		return (struct omci_vlan_forward) {
+			fields[operation / 2 % 3], !(operation & 1)
+		};
+	default:
+		return all;
+	}
+}
+
 /*
  * A VLAN tagging filter on the ANI-side bridge port limits which VLANs reach
  * that port's GEMs (Airtel: VLAN 100 on one mapper, 660 on the other), so a
- * UNI rule must not pair a VLAN with a mapper whose port would drop it. An
- * untagged frame does not pass a VID filter either.
+ * UNI rule must not pair a VLAN with a mapper whose port would drop it.
  */
 static bool
 omci_agent_vlan_filter_passes(const struct omci_vlan_tagging_filter *filter,
-			      bool vlan_valid, u16 vid)
+			      const struct omci_service_config *service)
 {
+	struct omci_vlan_forward forward;
 	unsigned int i;
 
 	if (!filter)
 		return true;
-	if (!vlan_valid)
+	forward = omci_agent_vlan_forward(filter->forward_operation);
+	if (service->uni_vlan_mode == OMCI_UNI_VLAN_NEVER_TAGGED)
+		return forward.untagged;
+	if (forward.field == OMCI_VLAN_FILTER_NONE)
 		return false;
-	for (i = 0; i < filter->num_entries; i++)
-		if (filter->entries[i].vid == vid)
-			return true;
+	if (forward.field == OMCI_VLAN_FILTER_ANY)
+		return true;
+	for (i = 0; i < filter->num_entries; i++) {
+		const struct omci_vlan_filter_entry *entry = &filter->entries[i];
+
+		if (forward.field != OMCI_VLAN_FILTER_PBIT &&
+		    (!service->vlan_valid || entry->vid != service->vlan_id))
+			continue;
+		if (forward.field != OMCI_VLAN_FILTER_VID && service->pcp_valid &&
+		    entry->pbit != service->pcp)
+			continue;
+		return true;
+	}
 	return false;
 }
 
+/* What a service takes from the VLAN MEs. All fields can be empty. */
+struct omci_service_vlan {
+	const struct omci_vlan_tagging_filter *ani_filter;
+	const struct omci_vlan_filter_entry *entry;
+	const struct omci_extended_vlan_rule *rule;
+	u8 field;	/* enum omci_vlan_filter_field, of @entry */
+	u8 uni_mode;	/* enum omci_uni_vlan_mode, without @rule */
+	bool upstream_only;
+};
+
+/*
+ * Build one service, i.e. one match with one GEM port, and add it to @services.
+ *
+ * The service follows the MEs from the GEM interworking TP to the GEM port CTP
+ * and the T-CONT. @vlan and @mapper_pcp say which frames it takes. @selector
+ * tells the services of one path apart in the cookie.
+ *
+ * Return -ENOENT when an ME in the chain is missing, which is normal while the
+ * OLT is still provisioning, and -EOPNOTSUPP when no frame can match, so that
+ * the caller skips the rule.
+ */
 static int
 omci_agent_stage_service_rule_locked(struct omci_device *odev,
 				     struct xarray *services,
 				     u16 lan_port_entity,
 				     u16 uni_entity, u16 gem_iwtp_entity,
 				     u8 mapper_pcp, bool mapper_pcp_valid,
-				     const struct omci_vlan_filter_entry *filter,
-				     const struct omci_extended_vlan_rule *ext_rule,
+				     const struct omci_service_vlan *vlan,
 				     u16 selector, bool *default_installed,
 				     bool multicast, u16 ani_entity_id,
-				     bool ani_valid,
-				     const struct omci_vlan_tagging_filter *ani_filter)
+				     bool ani_valid)
 {
+	const struct omci_vlan_filter_entry *filter = vlan->entry;
 	struct omci_agent *agent = &odev->agent;
 	struct omci_mib_object *lan_port;
 	struct omci_mib_object *iwtp;
@@ -3657,19 +3760,24 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 		service.pcp_valid = true;
 		service.queue = mapper_pcp;
 	}
-	if (filter) {
+	service.uni_vlan_mode = vlan->uni_mode;
+	if (vlan->upstream_only)
+		service.direction &= OMCI_GEM_PORT_DIRECTION_UNI_TO_ANI;
+	if (filter && vlan->field != OMCI_VLAN_FILTER_PBIT) {
 		service.vlan_id = filter->vid;
 		service.vlan_valid =
 			omci_agent_service_vlan_valid(filter->vid);
-		/* VID-only filtering on the ANI port leaves the P-bit alone. */
-		if (!mapper_pcp_valid && !ani_filter) {
-			service.pcp = filter->pbit;
-			service.pcp_valid = true;
-			service.queue = filter->pbit;
-		}
 	}
-	if (ext_rule) {
-		struct omci_extended_vlan_rule rule = *ext_rule;
+	/* A filter for the VLAN ID leaves the P-bit alone. */
+	if (filter && vlan->field != OMCI_VLAN_FILTER_VID) {
+		if (mapper_pcp_valid && filter->pbit != mapper_pcp)
+			return -EOPNOTSUPP;
+		service.pcp = filter->pbit;
+		service.pcp_valid = true;
+		service.queue = filter->pbit;
+	}
+	if (vlan->rule) {
+		struct omci_extended_vlan_rule rule = *vlan->rule;
 		bool network_vlan = false;
 		u8 priority;
 
@@ -3724,6 +3832,11 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 			service.pcp = rule.filter_outer_pbit;
 			service.pcp_valid = true;
 			service.queue = rule.filter_outer_pbit;
+		} else if (service.uni_vlan_mode == OMCI_UNI_VLAN_UNTAGGED &&
+			   priority <= 7) {
+			/* The priority of the new tag */
+			service.pcp = priority;
+			service.pcp_valid = true;
 		}
 
 		/*
@@ -3734,8 +3847,7 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 		if (!network_vlan)
 			return -EOPNOTSUPP;
 	}
-	if (!omci_agent_vlan_filter_passes(ani_filter, service.vlan_valid,
-					   service.vlan_id))
+	if (!omci_agent_vlan_filter_passes(vlan->ani_filter, &service))
 		return -EOPNOTSUPP;
 	if (upstream_queue_tm || omci_agent_gem_qos_locked(agent, gem)) {
 		int ret = omci_agent_tm_queue_locked(agent, gem, &service.queue);
@@ -3746,7 +3858,8 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 		/* PCP still selects the service; this provider has one TX queue. */
 		service.queue = 0;
 	}
-	if (!service.vlan_valid && !service.pcp_valid && !*default_installed) {
+	if (!service.vlan_valid && !service.pcp_valid && !*default_installed &&
+	    service.uni_vlan_mode == OMCI_UNI_VLAN_SAME) {
 		service.default_service = true;
 		*default_installed = true;
 	}
@@ -3784,7 +3897,8 @@ omci_agent_vlan_associated(const struct omci_mib_object *object,
 		       object->entity_id == uni_entity ||
 		       object->entity_id == bridge_port_entity ||
 		       object->entity_id == service_entity;
-	if (object->class_id == OMCI_CLASS_EXTENDED_VLAN)
+	if (object->class_id == OMCI_CLASS_EXTENDED_VLAN ||
+	    object->class_id == OMCI_CLASS_VLAN_TAGGING_OPERATION)
 		return object->extended_vlan.valid &&
 		       (object->extended_vlan.associated_me == lan_port_entity ||
 			object->extended_vlan.associated_me == uni_entity ||
@@ -3808,6 +3922,17 @@ omci_agent_vlan_rule_transparent(const struct omci_extended_vlan_rule *rule)
 }
 
 /*
+ * G.988 9.3.10: the P-bit that selects the GEM port of an untagged frame.
+ *
+ * shortcut: a mapper that takes the P-bit from the DSCP uses the one of DSCP 0
+ * for all frames. Add the others when the xPON core can match the DSCP.
+ */
+static u8 omci_agent_mapper_untagged_pbit(const struct omci_mib_object *mapper)
+{
+	return mapper->data[18] == 1 ? mapper->data[43] & 7 : mapper->data[19] >> 5;
+}
+
+/*
  * Add the services of one path through the bridge, from a UNI to one GEM port.
  * @mapper is NULL when the path does not go through an 802.1p mapper.
  *
@@ -3826,43 +3951,51 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 			     const struct omci_mib_object *lan_port,
 			     u16 uni_entity, u16 bridge_port_entity,
 			     u16 service_entity, u16 gem_iwtp_entity,
-			     u8 pcp, bool pcp_valid, bool multicast,
-			     u16 ani_entity_id, bool ani_valid,
+			     const struct omci_mib_object *mapper, u8 pcp,
+			     bool multicast, u16 ani_entity_id, bool ani_valid,
 			     bool *default_installed)
 {
 	struct omci_agent *agent = &odev->agent;
+	struct omci_vlan_forward forward = { OMCI_VLAN_FILTER_ANY, true };
+	struct omci_service_vlan vlan = {};
 	struct omci_mib_object *object;
 	unsigned long index;
+	bool pcp_valid = mapper;
 	u16 selector = pcp_valid ? 0x100 | pcp : 0;
-	const struct omci_vlan_tagging_filter *ani_filter = NULL;
+	u8 untagged_pcp = mapper ? omci_agent_mapper_untagged_pbit(mapper) : 0;
 	bool installed = false;
-	bool has_vlan_rules = false;
+	bool has_filter = false;
+	bool has_rules = false;
 	bool olt_treatment = false;
 	int ret;
 
 	/*
 	 * A UNI-side VLAN table shared by several ANI ports must not bypass any
-	 * one port's VID filter (forward operation 0x10, the one a VID list
-	 * forwards on). Other operations leave the port unfiltered.
+	 * one port's filter.
 	 */
 	object = omci_mib_lookup(agent, OMCI_CLASS_VLAN_TAGGING_FILTER_DATA,
 				 bridge_port_entity);
 	if (object && omci_mib_object_active(agent, object) &&
-	    object->vlan_filter.valid && object->vlan_filter.num_entries &&
-	    object->vlan_filter.forward_operation == 0x10)
-		ani_filter = &object->vlan_filter;
+	    object->vlan_filter.valid) {
+		forward = omci_agent_vlan_forward(object->vlan_filter.forward_operation);
+		/* An empty list is one that the OLT has not filled yet. */
+		if (object->vlan_filter.num_entries || forward.field <= OMCI_VLAN_FILTER_ANY)
+			vlan.ani_filter = &object->vlan_filter;
+		else
+			forward = (struct omci_vlan_forward) { OMCI_VLAN_FILTER_ANY, true };
+	}
 
 	xa_for_each(&agent->mib, index, object) {
-		if (object->class_id != OMCI_CLASS_EXTENDED_VLAN ||
-		    !omci_mib_object_active(agent, object) ||
+		if (!omci_mib_object_active(agent, object) ||
 		    !object->extended_vlan.valid || !object->extended_vlan.rule_count ||
 		    !omci_agent_vlan_associated(object, lan_port->entity_id, uni_entity,
-					bridge_port_entity, service_entity))
+						bridge_port_entity, service_entity))
 			continue;
 		olt_treatment |= omci_mib_object_olt_provisioned(object);
 	}
 
 	xa_for_each(&agent->mib, index, object) {
+		struct omci_service_vlan entry = vlan;
 		unsigned int i;
 
 		if (!omci_mib_object_active(agent, object) ||
@@ -3870,44 +4003,53 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 						 uni_entity, bridge_port_entity,
 						 service_entity))
 			continue;
-		if (object->class_id == OMCI_CLASS_VLAN_TAGGING_FILTER_DATA &&
-		    object->vlan_filter.valid) {
+		if (object->class_id == OMCI_CLASS_VLAN_TAGGING_FILTER_DATA) {
+			if (!object->vlan_filter.valid)
+				continue;
+			entry.field = omci_agent_vlan_forward(
+				object->vlan_filter.forward_operation).field;
+			if (entry.field == OMCI_VLAN_FILTER_ANY ||
+			    entry.field == OMCI_VLAN_FILTER_NONE)
+				continue;
+			if (entry.field == OMCI_VLAN_FILTER_PBIT)
+				entry.uni_mode = OMCI_UNI_VLAN_ANY_TAGGED;
 			/*
 			 * The ANI filter's VID and P-bit entries stay services even
 			 * beside OLT VLAN treatment: they key the upstream flows per
 			 * P-bit, and VID-only flows break Airtel (ARP, then speed).
 			 */
-			has_vlan_rules |= object->vlan_filter.num_entries != 0;
+			has_filter |= object->vlan_filter.num_entries != 0;
 			for (i = 0; i < object->vlan_filter.num_entries; i++) {
+				entry.entry = &object->vlan_filter.entries[i];
 				ret = omci_agent_stage_service_rule_locked(
 					odev, services, lan_port->entity_id,
 					uni_entity, gem_iwtp_entity, pcp, pcp_valid,
-					&object->vlan_filter.entries[i], NULL,
-					selector + i + 1, default_installed,
-					multicast, ani_entity_id, ani_valid,
-					ani_filter);
+					&entry, selector + i + 1, default_installed,
+					multicast, ani_entity_id, ani_valid);
 				if (ret == -EOPNOTSUPP)
 					continue;
 				if (ret)
 					return ret;
 				installed = true;
 			}
-		} else if (object->class_id == OMCI_CLASS_EXTENDED_VLAN &&
-			   object->extended_vlan.valid) {
+		} else {
 			if (olt_treatment && !omci_mib_object_olt_provisioned(object))
 				continue;
+			/* Class 78 can add a tag that stays on downstream. */
+			entry.upstream_only =
+				object->class_id == OMCI_CLASS_VLAN_TAGGING_OPERATION &&
+				object->extended_vlan.downstream_mode;
 			for (i = 0; i < object->extended_vlan.rule_count; i++) {
 				if (omci_agent_vlan_rule_transparent(
 						&object->extended_vlan.rules[i]))
 					continue;
-				has_vlan_rules = true;
+				has_rules = true;
+				entry.rule = &object->extended_vlan.rules[i];
 				ret = omci_agent_stage_service_rule_locked(
 					odev, services, lan_port->entity_id,
 					uni_entity, gem_iwtp_entity, pcp, pcp_valid,
-					NULL, &object->extended_vlan.rules[i],
-					selector + i + 0x20, default_installed,
-					multicast, ani_entity_id, ani_valid,
-					ani_filter);
+					&entry, selector + i + 0x20, default_installed,
+					multicast, ani_entity_id, ani_valid);
 				if (ret == -EOPNOTSUPP)
 					continue;
 				if (ret)
@@ -3917,14 +4059,35 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 		}
 	}
 
-	/* A filtered path carries only what its filter allows: no wildcard. */
-	if (installed || has_vlan_rules || ani_filter)
+	if (has_rules)
 		return 0;
 
+	/*
+	 * Without a table, the frames keep the tag they have. The frames without
+	 * one need a service of their own if the others do not take them too.
+	 */
+	if (forward.untagged && pcp == untagged_pcp &&
+	    (pcp || (vlan.ani_filter && forward.field != OMCI_VLAN_FILTER_ANY))) {
+		vlan.uni_mode = OMCI_UNI_VLAN_NEVER_TAGGED;
+		ret = omci_agent_stage_service_rule_locked(
+			odev, services, lan_port->entity_id, uni_entity, gem_iwtp_entity,
+			pcp, pcp_valid, &vlan, selector + 0x10, default_installed,
+			multicast, ani_entity_id, ani_valid);
+		if (ret)
+			return ret;
+	}
+
+	/* A filtered path carries only what its filter allows: no wildcard. */
+	if (installed || has_filter || forward.field != OMCI_VLAN_FILTER_ANY)
+		return 0;
+
+	/* The service of priority 0 also takes untagged frames, unless it is told */
+	vlan.uni_mode = !forward.untagged || (!pcp && untagged_pcp) ?
+			OMCI_UNI_VLAN_ANY_TAGGED : OMCI_UNI_VLAN_SAME;
 	return omci_agent_stage_service_rule_locked(
 		odev, services, lan_port->entity_id, uni_entity, gem_iwtp_entity,
-		pcp, pcp_valid, NULL, NULL, selector, default_installed,
-		multicast, ani_entity_id, ani_valid, ani_filter);
+		pcp, pcp_valid, &vlan, selector, default_installed,
+		multicast, ani_entity_id, ani_valid);
 }
 
 /*
@@ -3978,7 +4141,7 @@ omci_agent_resolve_bridge_locked(struct omci_device *odev,
 			ret = omci_agent_stage_path_locked(
 				odev, services, lan_port, uni_entity,
 				wan_port->entity_id, gem_iwtp_entity,
-				gem_iwtp_entity, 0, false, multicast,
+				gem_iwtp_entity, NULL, 0, multicast,
 				ani_entity_id, ani_valid, default_installed);
 			if (ret && ret != -ENOENT)
 				return ret;
@@ -3999,7 +4162,7 @@ omci_agent_resolve_bridge_locked(struct omci_device *odev,
 			ret = omci_agent_stage_path_locked(
 				odev, services, lan_port, uni_entity,
 				wan_port->entity_id, mapper_entity,
-				gem_iwtp_entity, pcp, true, false, 0, false,
+				gem_iwtp_entity, mapper, pcp, false, 0, false,
 				default_installed);
 			if (ret && ret != -ENOENT)
 				return ret;
@@ -4722,7 +4885,8 @@ static u8 omci_agent_set_locked(struct omci_device *odev, u16 class_id,
 		ret = 0;
 	}
 	if (!ret && desc && (class_id == OMCI_CLASS_OLT_G ||
-				     class_id == OMCI_CLASS_VLAN_TAGGING_FILTER_DATA ||
+				     class_id == OMCI_CLASS_VLAN_TAGGING_OPERATION ||
+			     class_id == OMCI_CLASS_VLAN_TAGGING_FILTER_DATA ||
 				     class_id == OMCI_CLASS_EXTENDED_VLAN))
 		ret = omci_mib_parse_set(object, mask, content + 2,
 					 content_len - 2);
@@ -7687,6 +7851,8 @@ int omci_agent_mib_set(struct omci_device *odev,
 					   local->data_len);
 		if (ret)
 			goto unlock;
+	} else if (local->class_id == OMCI_CLASS_VLAN_TAGGING_OPERATION) {
+		omci_vlan_operation_parse(local);
 	} else if (local->class_id == OMCI_CLASS_VLAN_TAGGING_FILTER_DATA) {
 		omci_vlan_filter_parse_create(local, local->data);
 	} else if (local->class_id == OMCI_CLASS_EXTENDED_VLAN) {

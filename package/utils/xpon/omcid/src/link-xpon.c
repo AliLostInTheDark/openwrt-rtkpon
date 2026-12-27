@@ -752,6 +752,8 @@ static u16 rule_priority(const struct omci_backend_service *s)
 {
 	if (s->flags & OMCI_BACKEND_SVC_DEFAULT)
 		return 0;
+	if (s->uni_mode == OMCI_UNI_VLAN_NEVER_TAGGED)
+		return 2;
 	if (!(s->flags & OMCI_BACKEND_SVC_VLAN) && !s->pcp)
 		return 1;
 	return 1 + !!(s->flags & OMCI_BACKEND_SVC_PCP) + 2 * !!(s->flags & OMCI_BACKEND_SVC_VLAN);
@@ -768,6 +770,16 @@ static void put_vlan(struct omcid_request *r, const struct omci_backend_service 
 	bool pcp = s->flags & OMCI_BACKEND_SVC_PCP;
 	u8 mode = vlan ? s->uni_mode : OMCI_UNI_VLAN_SAME;
 
+	if (!vlan && s->uni_mode == OMCI_UNI_VLAN_NEVER_TAGGED) {
+		put_u8(r, XPON_ATTR_MATCH_TAG_COUNT, 0);
+		return;
+	}
+	if (!vlan && s->uni_mode == OMCI_UNI_VLAN_ANY_TAGGED) {
+		put_u8(r, XPON_ATTR_MATCH_TAG_COUNT, 1);
+		if (pcp)
+			put_u8(r, XPON_ATTR_MATCH_OUTER_PCP, s->pcp);
+		return;
+	}
 	if (mode == OMCI_UNI_VLAN_UNTAGGED) {
 		put_u8(r, XPON_ATTR_MATCH_TAG_COUNT, 0);
 		put_u8(r, XPON_ATTR_ACT_OUTER_PCP, pcp ? s->pcp : 0);

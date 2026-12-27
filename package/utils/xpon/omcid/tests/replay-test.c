@@ -6,11 +6,13 @@
  * replay-test SESSION PROFILE; a session file has one baseline PDU in hex per
  * line followed by that result code, or "-" where the answer is data. With a
  * third argument, the session must end with that number of services. Lines of
- * "=", a GEM port, a VLAN ID and a priority at the end of a session name the
- * services that it must end with; the engine can install one more than once.
+ * "=", a GEM port, a VLAN ID or "-", a priority and optionally the frames on
+ * the UNI at the end of a session name the services that it must end with; the
+ * engine can install one more than once.
  */
 #include "native.h"
 #include <stdio.h>
+#include <stdlib.h>
 
 static unsigned int checks, replayed, mismatches, creates;
 
@@ -68,14 +70,24 @@ static unsigned long services_installed(struct omci_device *odev)
 }
 
 static unsigned long services_matching(struct omci_device *odev, unsigned int gem_port,
-				       unsigned int vlan, unsigned int pcp)
+				       const char *vlan, unsigned int pcp, const char *uni)
 {
+	static const char * const modes[] = {
+		[OMCI_UNI_VLAN_SAME] = "same",
+		[OMCI_UNI_VLAN_UNTAGGED] = "untagged",
+		[OMCI_UNI_VLAN_TRANSLATE] = "translate",
+		[OMCI_UNI_VLAN_STACKED] = "stacked",
+		[OMCI_UNI_VLAN_NEVER_TAGGED] = "never-tagged",
+		[OMCI_UNI_VLAN_ANY_TAGGED] = "any-tagged",
+	};
 	unsigned long index, count = 0;
 	struct omci_service_config *s;
 
 	xa_for_each(&odev->agent.services, index, s)
-		if (s->gem_port_id == gem_port && s->vlan_valid && s->vlan_id == vlan &&
-		    s->pcp_valid && s->pcp == pcp)
+		if (s->gem_port_id == gem_port && s->vlan_valid == (*vlan != '-') &&
+		    (!s->vlan_valid || s->vlan_id == atoi(vlan)) &&
+		    s->pcp_valid && s->pcp == pcp &&
+		    (!*uni || !strcmp(uni, modes[s->uni_vlan_mode])))
 			count++;
 	return count;
 }
@@ -118,11 +130,12 @@ int main(int argc, char **argv)
 		if (line[0] == '#' || line[0] == '\n')
 			continue;
 		if (line[0] == '=') {
-			unsigned int port, vlan, pcp;
+			char vlan[8], uni[16] = "";
+			unsigned int port, pcp;
 			unsigned long count;
 
-			CHECK(sscanf(line, "= %u %u %u", &port, &vlan, &pcp) == 3);
-			count = services_matching(&odev, port, vlan, pcp);
+			CHECK(sscanf(line, "= %u %7s %u %15s", &port, vlan, &pcp, uni) >= 3);
+			count = services_matching(&odev, port, vlan, pcp, uni);
 			CHECK(count);
 			expected += count;
 			continue;

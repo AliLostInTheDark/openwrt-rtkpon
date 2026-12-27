@@ -450,6 +450,14 @@ static const struct omci_attr_desc omci_traffic_descriptor_attrs[] = {
 	OMCI_ATTR(8, 19, 1, OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_SET_CREATE),
 };
 
+static const struct omci_attr_desc omci_vlan_operation_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 2, OMCI_RW_SC),
+};
+
 static const struct omci_attr_desc omci_vlan_filter_attrs[] = {
 	OMCI_ATTR(15, 0, 24, OMCI_RW_SC),
 	OMCI_ATTR(14, 24, 1, OMCI_RW_SC),
@@ -2449,6 +2457,12 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      OMCI_ME_F_DATAPATH, OMCI_GENMASK(15, 3), OMCI_GENMASK(15, 3), 24,
 		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PROVISIONED,
 		      omci_bridge_port_attrs),
+	STANDARD_DESC(OMCI_CLASS_VLAN_TAGGING_OPERATION,
+		      "VLAN tagging operation configuration data",
+		      OLT_CREATED_ACTIONS, OMCI_ME_F_DATAPATH,
+		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 7,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PROVISIONED,
+		      omci_vlan_operation_attrs),
 	STANDARD_DESC(OMCI_CLASS_VLAN_TAGGING_FILTER_DATA,
 		      "VLAN tagging filter data", OLT_CREATED_ACTIONS,
 		      OMCI_ME_F_DATAPATH, OMCI_GENMASK(15, 13), OMCI_GENMASK(15, 13), 26,

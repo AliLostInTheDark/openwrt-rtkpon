@@ -56,6 +56,11 @@ test: check-sync
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/transparent-vlan.txt generic 8
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/airtel-alcl.txt nokia-alcl
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/jio-alcl.txt nokia-alcl
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-operation.txt generic
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-filter-0f.txt generic
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-filter-01.txt generic
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-filter-02.txt generic
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/mapper-default.txt generic
 
 check-sync:
 	sh check-sync.sh

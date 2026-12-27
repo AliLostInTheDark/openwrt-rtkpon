@@ -34,6 +34,8 @@ int omci_attr_extended_vlan_create(struct omci_extended_vlan *vlan,
 				   const __u8 *data, size_t len);
 int omci_attr_extended_vlan_set(struct omci_extended_vlan *vlan, __u16 mask,
 				const __u8 *data, size_t len);
+int omci_attr_vlan_operation(struct omci_extended_vlan *vlan, __u16 entity_id,
+			     const __u8 *data, size_t len);
 int omci_attr_vlan_rule_update(struct omci_extended_vlan *vlan,
 			       const __u8 *data, size_t len);
 

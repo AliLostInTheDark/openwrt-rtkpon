@@ -228,6 +228,59 @@ int omci_attr_vlan_rule_update(struct omci_extended_vlan *vlan,
 	return 0;
 }
 
+static void omci_attr_put_rule_word(__u8 *raw, unsigned int index, __u32 word)
+{
+	raw += index * 4;
+	raw[0] = word >> 24;
+	raw[1] = word >> 16;
+	raw[2] = word >> 8;
+	raw[3] = word;
+}
+
+/*
+ * Class 78 is the simple form of class 171: it adds one tag upstream, and
+ * removes it downstream. Describe it with the rules of class 171.
+ *
+ * shortcut: no rule for a frame with another VLAN ID, whose tag modes 1 and 2
+ * replace or keep below the new one. Add it when the xPON core can match it.
+ */
+int omci_attr_vlan_operation(struct omci_extended_vlan *vlan, __u16 entity_id,
+			     const __u8 *data, size_t len)
+{
+	const __u32 no_tag = 15U << 28 | 4096U << 15;
+	__u8 raw[OMCI_EXT_VLAN_RULE_LEN] = {};
+	__u16 tci;
+	int ret;
+
+	if (!vlan || !data || len < 7)
+		return -EINVAL;
+
+	memset(vlan, 0, sizeof(*vlan));
+	vlan->association_type = data[4];
+	/* Type 0 has no pointer: the entity ID is the one of the bridge port */
+	vlan->associated_me = data[4] ? omci_attr_be16(data + 5) : entity_id;
+	vlan->max_table_size = OMCI_EXT_VLAN_MAX_RULES;
+	vlan->downstream_mode = !data[3];
+	vlan->valid = true;
+	if (data[0] != 1 && data[0] != 2)
+		return 0;
+
+	tci = omci_attr_be16(data + 1);
+	omci_attr_put_rule_word(raw, 0, no_tag);
+	omci_attr_put_rule_word(raw, 1, no_tag);
+	omci_attr_put_rule_word(raw, 2, 15U << 16);
+	omci_attr_put_rule_word(raw, 3, (tci >> 13) << 16 | (tci & 0xfff) << 3);
+	ret = omci_attr_vlan_rule_update(vlan, raw, sizeof(raw));
+	if (ret || data[0] == 2)
+		return ret;
+
+	/* Mode 1 leaves a frame of the same VLAN as it is */
+	omci_attr_put_rule_word(raw, 1, 8U << 28 | (tci & 0xfffU) << 15);
+	omci_attr_put_rule_word(raw, 3, 15U << 16);
+
+	return omci_attr_vlan_rule_update(vlan, raw, sizeof(raw));
+}
+
 int omci_attr_extended_vlan_create(struct omci_extended_vlan *vlan,
 				   const __u8 *content, size_t len)
 {

@@ -184,7 +184,7 @@ int omci_backend_execute(struct omci_device *odev, u16 op, const void *data,
 		if (q->uni_entity > 0xffff || q->gem_entity > 0xffff || q->gem_port > 0xfff ||
 		    q->tcont_entity > 0xffff || q->alloc_id > 0xfff || q->vlan > 4095 ||
 		    q->pcp > 7 || q->queue > 7 || q->direction < 1 || q->direction > 3 ||
-		    q->uni_mode > OMCI_UNI_VLAN_STACKED || q->uni_vlan > 4095 ||
+		    q->uni_mode > OMCI_UNI_VLAN_ANY_TAGGED || q->uni_vlan > 4095 ||
 		    q->multicast_ani > 0xffff || (q->flags & ~0x3f))
 			return -ERANGE;
 		s = (struct omci_service_config) {

@@ -168,6 +168,8 @@ enum omci_uni_vlan_mode {
 	OMCI_UNI_VLAN_UNTAGGED,		/* untagged on the UNI, tagged upstream */
 	OMCI_UNI_VLAN_TRANSLATE,	/* @uni_vlan_id on the UNI */
 	OMCI_UNI_VLAN_STACKED,		/* @vlan_id stacked over @uni_vlan_id */
+	OMCI_UNI_VLAN_NEVER_TAGGED,	/* only untagged frames, on both sides */
+	OMCI_UNI_VLAN_ANY_TAGGED,	/* only tagged frames, of any VLAN */
 };
 
 struct omci_service_config {
