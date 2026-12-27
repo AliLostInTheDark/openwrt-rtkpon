@@ -43,7 +43,6 @@
 #define THERMAL_CTRL0		0x1b000130
 #define  TM_HIGHCMP_EN		BIT(23)
 #define  TM_HIGH_THR		GENMASK(22, 16)
-#define THERMAL_STS0		0x1b000134
 #define THERMAL_CTRL2		0x1b000138
 #define  TM_ENABLE		BIT(16)
 #define THERMAL_RESULT		0x1b00013c
@@ -274,7 +273,7 @@ void rtl9601_thermal_check(void)
 	/* The sensor takes its analog settings along with the enable bit */
 	writel(0x24ad7 | TM_ENABLE, soc_reg(THERMAL_CTRL2));
 	/* The first read starts the sensor */
-	readl(soc_reg(THERMAL_STS0));
+	readl(soc_reg(THERMAL_RESULT));
 	udelay(1000);
 	if (readl_poll_timeout(soc_reg(THERMAL_RESULT), val, val & TEMP_VALID,
 			       10000)) {
