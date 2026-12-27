@@ -8,6 +8,26 @@ START=09
 STOP=90
 USE_PROCD=1
 
+FACTORY_TOOL=/usr/libexec/pon-factory-identity
+FACTORY_FILE=/var/run/omci-factory
+
+# Without a serial number in UCI, use the identity the vendor gave this ONU.
+# It is read again at every start and never copied to UCI.
+load_factory_identity() {
+	local option value
+
+	rm -f "$FACTORY_FILE"
+	[ -z "$serial" ] && [ -x "$FACTORY_TOOL" ] || return 0
+
+	(umask 077; "$FACTORY_TOOL" > "$FACTORY_FILE")
+	while IFS='=' read -r option value; do
+		case "$option" in
+		serial) serial="$value" ;;
+		password) password="${password:-$value}" ;;
+		esac
+	done < "$FACTORY_FILE"
+}
+
 start_service() {
 	local mode trace transmit serial password
 
@@ -21,6 +41,7 @@ start_service() {
 	config_get password main password
 
 	mkdir -p /var/run
+	load_factory_identity
 
 	procd_open_instance
 	procd_set_param command /usr/sbin/omcid

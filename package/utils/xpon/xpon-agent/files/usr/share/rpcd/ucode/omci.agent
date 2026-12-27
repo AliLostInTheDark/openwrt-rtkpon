@@ -484,10 +484,22 @@ function decorate_status(device, status, live) {
 	return status;
 }
 
+/* The omcid init script writes the file if UCI has no serial number. */
+function add_factory_identity(section) {
+	if (section.serial)
+		return section;
+	for (let line in split(readfile('/var/run/omci-factory') ?? '', '\n')) {
+		let option = match(line, /^([a-z0-9_]+)=(.+)$/);
+		if (option && !section[option[1]])
+			section[option[1]] = option[2];
+	}
+	return section;
+}
+
 function uci_main(fresh) {
 	if (fresh)
 		uci.unload('omci');
-	return uci.get_all('omci', 'main') || {};
+	return add_factory_identity(uci.get_all('omci', 'main') || {});
 }
 
 function device_from_section(section) {

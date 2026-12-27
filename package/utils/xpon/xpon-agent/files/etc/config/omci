@@ -21,7 +21,8 @@ config agent 'main'
 	option olt_profile 'auto'
 	option olt_profile_force 'unspecified'
 
-	# ONU identity. Empty values leave the kernel/driver source unchanged.
+	# ONU identity. Without a serial number, the empty values are taken from
+	# the vendor's data in the flash, if the board supports it.
 	option serial ''
 	option vendor_id ''
 	option hardware_version ''
