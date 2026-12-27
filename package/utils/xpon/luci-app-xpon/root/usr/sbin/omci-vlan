@@ -21,15 +21,21 @@
  * and removes the VLAN itself: then pon0 stays the bridge port and the VLAN
  * goes to omci.main.untag_vlan, which omci-agent hands to the driver. A
  * pon0.<vid> port there would tag the switch's frames a second time.
+ *
+ * With vlan_filtering set on br-lan, its bridge-vlan sections say how each port
+ * carries a VLAN, and pon0 is a plain port of it. This needs a PON port that
+ * belongs to the switch.
  */
 
 import * as uloop from 'uloop';
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { readfile, writefile } from 'fs';
+import { lsdir, readfile, stat, writefile } from 'fs';
 
 const PON = 'pon0';
 const BRIDGE = 'br-lan';
+/* rtl960x keeps this VLAN and the ones above it for itself */
+const SWITCH_RESERVED_VID = 4084;
 const SECTION = 'omci_vlan';
 const POLL = 30;
 
@@ -156,6 +162,15 @@ function is_pon_port(port) {
 	return match(port, regexp(`^${PON}(\\.[0-9]+)?$`)) != null;
 }
 
+/* The bridge offloads the VLANs of a port that is part of the switch (DSA). */
+function pon_is_switch_port() {
+	return length(lsdir(`/sys/class/net/${PON}/lower_eth0`)) > 0;
+}
+
+function has_port_priority() {
+	return readfile(`/sys/class/net/${PON}/device/l2_port_priority`) != null;
+}
+
 /* An interface on pon0 or one of its VLANs makes this ONU a router. */
 function pon_routed(uci) {
 	let routed = false;
@@ -171,7 +186,7 @@ function resolve() {
 	let net = cursor(), bridge = bridge_section(net);
 
 	if (bridge && net.get('network', bridge, 'vlan_filtering') == '1' &&
-	    readfile(`/sys/class/net/${PON}/device/l2_port_priority`) != null)
+	    (pon_is_switch_port() || has_port_priority()))
 		return { mode: 'bridge', source: 'network', port: PON };
 	let config = read_config();
 
@@ -316,13 +331,16 @@ function sync_port_priority() {
 function update() {
 	let next = resolve();
 
-	if (next.mode == 'bridge')
+	if (next.mode == 'bridge') {
+		/* The simple modes may have left pon0.<vid> in the bridge */
+		if (pon_is_switch_port())
+			next.port = apply(null, null);
 		sync_port_priority();
-	else if (next.mode == 'routed')
+	} else if (next.mode == 'routed') {
 		unbridge();
-	else if (next.error || next.source == 'pending')
+	} else if (next.error || next.source == 'pending') {
 		next.port = current_port();
-	else {
+	} else {
 		next.port = apply(next.vid, next.prio);
 		let path = `/sys/class/net/${PON}/device/l2_port_priority`;
 		if (trim(readfile(path) ?? '-1 -1') != '-1 -1')
@@ -365,7 +383,12 @@ let object = conn.publish('omci.vlan', {
 			let supported = readfile(`/sys/class/net/${PON}/device/sfu_lan_tagged`) != null;
 
 			let reserved = map(match(readfile(`/sys/class/net/${PON}/device/l2_vlan_reserved`) ?? '', /[0-9]+/g) ?? [], (v) => int(v[0]));
-			return { ...state, port_vlan: readfile(`/sys/class/net/${PON}/device/l2_port_priority`) != null,
+			for (let vid = SWITCH_RESERVED_VID; pon_is_switch_port() && vid < 4095; vid++)
+				push(reserved, vid);
+			return { ...state, port_vlan: pon_is_switch_port() || has_port_priority(),
+				 port_priority: has_port_priority(),
+				 untagged_management: stat('/usr/sbin/omci-management') != null,
+				 lan_ports: tagging_ports(),
 				 reserved_vids: reserved, port_tagging: supported,
 				 port_tagging_ports: supported ? tagging_ports() : [] };
 		}

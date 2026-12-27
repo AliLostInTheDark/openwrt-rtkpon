@@ -70,13 +70,10 @@
 			"path": "omci/ports"
 		},
 		"depends": {
-			"uci": {
-				"omci": {
-					"main": {
-						"onu_type": "1"
-					}
-				}
-			}
+			"fs": [
+				{ "/sys/class/net/pon0/lower_eth0": "directory" },
+				{ "/sys/class/net/pon0/device/sfu_lan_tagged": "file" }
+			]
 		}
 	},
 	"admin/pon/omci/mib": {

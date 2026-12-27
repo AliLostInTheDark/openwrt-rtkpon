@@ -154,7 +154,8 @@ return view.extend({
 	},
 
 	render: function(data) {
-		var status = data[2], ports = status.port_tagging_ports || [];
+		var status = data[2], ports = status.lan_ports || [];
+		var taggingPorts = status.port_tagging_ports || [];
 		var bridge = uci.sections('network', 'device').find(function(s) { return s.name == 'br-lan'; });
 		var supported = !!(bridge && status.port_vlan && ports.length);
 		var reserved = status.reserved_vids || [];
@@ -200,7 +201,23 @@ return view.extend({
 				});
 				root.querySelectorAll('[data-vlan-apply]').forEach(function(button) { button.disabled = perPort; });
 			};
-			ports.forEach(function(port) {
+			o.write = function(id, value) {
+				var device = uci.get('network', 'lan', 'device') || '';
+
+				uci.set('network', id, 'vlan_filtering', value);
+				if (value == '1') {
+					/* Without any VLAN, the bridge drops all frames */
+					if (!uci.sections('network', 'bridge-vlan').some(function(row) { return row.device == 'br-lan'; })) {
+						var row = uci.add('network', 'bridge-vlan');
+						uci.set('network', row, 'device', 'br-lan');
+						uci.set('network', row, 'vlan', '1');
+						uci.set('network', row, 'ports', ports.map(function(port) { return port + ':u*'; }));
+					}
+				} else if (/^br-lan\.[0-9]+$/.test(device)) {
+					uci.set('network', 'lan', 'device', 'br-lan');
+				}
+			};
+			(status.port_priority ? ports : []).forEach(function(port) {
 				o = s.option(form.ListValue, 'omci_pcp_' + port, _('%s upstream priority').format(port.toUpperCase()));
 				o.value('-1', _('Preserve packet priority'));
 				for (var p = 0; p < 8; p++)
@@ -243,7 +260,7 @@ return view.extend({
 		o.default = '0';
 		o.depends('mode', 'tagged');
 
-		ports.forEach(function(port) {
+		taggingPorts.forEach(function(port) {
 			o = s.option(form.ListValue, port + '_tagged', _('%s mode').format(port.toUpperCase()));
 			o.value('0', _('Tagged (router untagged)'));
 			o.value('1', _('Transparent (router tags)'));
@@ -252,7 +269,7 @@ return view.extend({
 			o.retain = true;
 			o.default = '0';
 			o.rmempty = false;
-			if (port == ports[ports.length - 1])
+			if (port == taggingPorts[taggingPorts.length - 1])
 				o.description = _('Set independently for each port. Other VLANs pass unchanged. Needs exactly one untagged service VLAN.');
 		});
 
@@ -264,7 +281,7 @@ return view.extend({
 				o.rmempty = false;
 				o.placeholder = 'br-lan.1';
 				o.forcewrite = true;
-				o.description = _('A VLAN from the table below with ONU (CPU) ticked, for example br-lan.1.');
+				o.description = _('A VLAN from the table below with ONU (CPU) ticked, for example br-lan.1. A port reaches the ONU in this VLAN only, tagged or untagged as set for the port.');
 				o.cfgvalue = function() {
 					var device = uci.get('network', 'lan', 'device') == 'br-onu'
 						? (uci.get('network', 'omci_management', 'ports') || [])[0]
@@ -282,46 +299,48 @@ return view.extend({
 					return match && Number(match[1]) <= 4094 &&
 						reserved.indexOf(Number(match[1])) < 0 ? true : _('Use br-lan.VID with ONU (CPU) membership (1–4094). The service bridge br-lan cannot be a port of br-onu.');
 				};
-				o = s.option(form.MultiValue, 'omci_management_ports', _('Untagged management access'));
-				o.optional = true;
-				o.rmempty = true;
-				ports.forEach(function(port) { o.value(port, port.toUpperCase()); });
-				o.description = _('Selected ports reach this ONU’s IPv4 address without a VLAN tag, even when the port is Tagged (router untagged) on the Internet VLAN. Service traffic is not affected.');
-				o.validate = function(id, value) {
-					var existing = uci.get('network', 'omci_management');
-					var collision = uci.sections('network', 'device').some(function(dev) {
-						return dev.name == 'br-onu' && dev['.name'] != 'omci_management';
-					});
-					return !L.toArray(value).length || (!collision && (!existing ||
-						(existing['.type'] == 'device' && existing.name == 'br-onu' && existing.type == 'bridge')))
-						? true : _('The network section omci_management is already used by another device.');
-				};
-				o.write = function(id, value) {
-					var selected = L.toArray(value);
-					var lower = uci.get('network', 'lan', 'device');
-					if (selected.length) {
-						if (lower == 'br-lan')
-							lower = 'br-lan.1';
-						if (lower != 'br-onu') {
-							uci.add('network', 'device', 'omci_management');
-							uci.set('network', 'omci_management', 'type', 'bridge');
-							uci.set('network', 'omci_management', 'name', 'br-onu');
-							uci.set('network', 'omci_management', 'ports', [ lower ]);
-							if (bridge.macaddr)
-								uci.set('network', 'omci_management', 'macaddr', bridge.macaddr);
-							uci.set('network', 'lan', 'device', 'br-onu');
+				if (status.untagged_management) {
+					o = s.option(form.MultiValue, 'omci_management_ports', _('Untagged management access'));
+					o.optional = true;
+					o.rmempty = true;
+					ports.forEach(function(port) { o.value(port, port.toUpperCase()); });
+					o.description = _('Selected ports reach this ONU’s IPv4 address without a VLAN tag, even when the port is Tagged (router untagged) on the Internet VLAN. Service traffic is not affected.');
+					o.validate = function(id, value) {
+						var existing = uci.get('network', 'omci_management');
+						var collision = uci.sections('network', 'device').some(function(dev) {
+							return dev.name == 'br-onu' && dev['.name'] != 'omci_management';
+						});
+						return !L.toArray(value).length || (!collision && (!existing ||
+							(existing['.type'] == 'device' && existing.name == 'br-onu' && existing.type == 'bridge')))
+							? true : _('The network section omci_management is already used by another device.');
+					};
+					o.write = function(id, value) {
+						var selected = L.toArray(value);
+						var lower = uci.get('network', 'lan', 'device');
+						if (selected.length) {
+							if (lower == 'br-lan')
+								lower = 'br-lan.1';
+							if (lower != 'br-onu') {
+								uci.add('network', 'device', 'omci_management');
+								uci.set('network', 'omci_management', 'type', 'bridge');
+								uci.set('network', 'omci_management', 'name', 'br-onu');
+								uci.set('network', 'omci_management', 'ports', [ lower ]);
+								if (bridge.macaddr)
+									uci.set('network', 'omci_management', 'macaddr', bridge.macaddr);
+								uci.set('network', 'lan', 'device', 'br-onu');
+							}
+							uci.set('network', id, this.option, selected);
+						} else {
+							if (lower == 'br-onu') {
+								uci.set('network', 'lan', 'device',
+									(uci.get('network', 'omci_management', 'ports') || [])[0]);
+								uci.remove('network', 'omci_management');
+							}
+							uci.unset('network', id, this.option);
 						}
-						uci.set('network', id, this.option, selected);
-					} else {
-						if (lower == 'br-onu') {
-							uci.set('network', 'lan', 'device',
-								(uci.get('network', 'omci_management', 'ports') || [])[0]);
-							uci.remove('network', 'omci_management');
-						}
-						uci.unset('network', id, this.option);
-					}
-				};
-				o.remove = function(id) { return this.write(id, []); };
+					};
+					o.remove = function(id) { return this.write(id, []); };
+				}
 			}
 
 			s = policySection(m.section(form.GridSection, 'bridge-vlan', _('VLAN table')), true);
