@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 27 Dec 2026 07:29:34 +0530
+Subject: [PATCH] MIPS: let the Realtek RLX5281 sleep when idle
+
+The RLX5281 has no wait instruction, so the idle loop spins at the full
+clock. It has the sleep instruction of the Lexra cores instead, which
+stops the core until an interrupt is pending.
+
+The vendor firmware of the RTL9601D uses it in its idle thread with
+interrupts disabled in CP0 Status, so a pending interrupt ends the sleep
+in this state too. Use it the same way, like r4k_wait_irqoff().
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ arch/mips/kernel/idle.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/arch/mips/kernel/idle.c b/arch/mips/kernel/idle.c
+index 80e8a04..18bc5f3 100644
+--- a/arch/mips/kernel/idle.c
++++ b/arch/mips/kernel/idle.c
+@@ -35,6 +35,22 @@ static void __cpuidle r3081_wait(void)
+ 	write_c0_conf(cfg | R30XX_CONF_HALT);
+ }
+ 
++/*
++ * The sleep instruction of the Lexra cores, which the assembler does not know.
++ * A pending interrupt ends it even when interrupts are disabled, so there is no
++ * window between the test of need_resched and going to sleep.
++ */
++static void __cpuidle rlx_sleep_irqoff(void)
++{
++	if (!need_resched())
++		__asm__ __volatile__(
++		"	.set	push		\n"
++		"	.set	noreorder	\n"
++		"	.word	0x42000038	\n"
++		"	nop			\n"
++		"	.set	pop		\n");
++}
++
+ /*
+  * This variant is preferable as it allows testing need_resched and going to
+  * sleep depending on the outcome atomically.  Unfortunately the "It is
+@@ -133,6 +149,9 @@ void __init check_wait(void)
+ 	case CPU_R3081E:
+ 		cpu_wait = r3081_wait;
+ 		break;
++	case CPU_RLX5281:
++		cpu_wait = rlx_sleep_irqoff;
++		break;
+ 	case CPU_R4200:
+ /*	case CPU_R4300: */
+ 	case CPU_R4600:
+-- 
+2.53.0
+
