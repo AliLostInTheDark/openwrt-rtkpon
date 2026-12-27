@@ -4,10 +4,8 @@
  * ports by Port-ID, and it knows nothing about OMCI entities. This file keeps
  * the relation between the two.
  */
-#include <net/if.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #include <linux/if_ether.h>
@@ -1057,20 +1055,14 @@ int omcid_link_commit(struct omcid *ctx)
 	return bracket(ctx, XPON_CMD_OMCI_COMMIT);
 }
 
-/* The ONU looks for the OLT while its network device is up. */
-void omcid_link_release(struct omcid *ctx)
+/* The ONU looks for the OLT once its network device is up. */
+void omcid_link_set_transmit(struct omcid *ctx, bool on)
 {
-	struct ifreq ifr = {};
-	int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+	u8 value = on;
+	int ret;
 
-	if (fd < 0)
-		return;
-	if (!if_indextoname(ctx->engine.ifindex, ifr.ifr_name) ||
-	    ioctl(fd, SIOCGIFFLAGS, &ifr))
-		goto out;
-	ifr.ifr_flags |= IFF_UP;
-	if (ioctl(fd, SIOCSIFFLAGS, &ifr))
-		fprintf(stderr, "omcid: cannot bring up %s\n", ifr.ifr_name);
-out:
-	close(fd);
+	ret = set_config(ctx, XPON_CFG_TRANSMIT, &value, sizeof(value));
+	if (ret)
+		fprintf(stderr, "omcid: cannot turn the transmitter %s: %s\n",
+			on ? "on" : "off", strerror(-ret));
 }

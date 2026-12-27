@@ -217,11 +217,15 @@ int omcid_link_commit(struct omcid *ctx)
 }
 
 /* A missing attribute (another PON driver) is not an error. */
-void omcid_link_release(struct omcid *ctx)
+void omcid_link_set_transmit(struct omcid *ctx, bool on)
 {
 	const char *path = "/sys/class/net/pon0/device/allow_tx";
-	int fd = open(path, O_WRONLY | O_CLOEXEC);
+	int fd;
 
+	/* The driver starts with the transmitter off */
+	if (!on)
+		return;
+	fd = open(path, O_WRONLY | O_CLOEXEC);
 	if (fd < 0)
 		return;
 	if (write(fd, "1", 1) < 0)

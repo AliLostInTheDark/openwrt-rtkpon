@@ -86,7 +86,7 @@ function hexLabel(value, text) {
  */
 var applyCost = {
 	enabled: 'drop', serial: 'drop', vendor_id: 'drop',
-	permissive: 'live', fake_omci: 'live', reboot: 'live', transmit: 'next',
+	permissive: 'live', fake_omci: 'live', reboot: 'live', transmit: 'live',
 	vlan_translate: 'live', vlan_stack: 'live', olt_profile: 'live', olt_profile_force: 'live',
 	password: 'next', loid: 'next', loid_password: 'next',
 	hardware_version: 'next', software_version_0: 'next', software_version_1: 'next',
@@ -140,7 +140,7 @@ return view.extend({
 		o = s.taboption('agent', form.Flag, 'transmit', _('Optical Transmitter'));
 		o.default = o.enabled;
 		o.rmempty = false;
-		o.description = _('When disabled, the ONU remains receive-only from the next boot: ranging is suppressed and the laser remains off.');
+		o.description = _('When disabled, the laser stays off and the ONU only receives. A change of this setting interrupts the connection.');
 
 		o = s.taboption('rewrite', form.DynamicList, 'vlan_translate', _('VLAN Translation'));
 		o.datatype = 'string';

@@ -525,7 +525,7 @@ int main(int argc, char **argv)
 	char state[128];
 	u32 device = 0;
 	int opt, ret, listener = -1, lock = -1;
-	bool initialized = false, fresh, enabled, trace = false, release = false;
+	bool initialized = false, fresh, enabled, trace = false, transmit = false;
 	const char *vlan_map = getenv("OMCID_VLAN_MAP");
 	const char *stage = "lock";
 
@@ -552,7 +552,7 @@ int main(int argc, char **argv)
 			trace = true;
 			break;
 		case 'r':
-			release = true;
+			transmit = true;
 			break;
 		default:
 			fprintf(stderr, "Usage: omcid [-d device] [-s /tmp/state] [-p control-socket] [-t] [-r]\n");
@@ -691,9 +691,8 @@ int main(int argc, char **argv)
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	fprintf(stderr, "omcid: exclusive userspace owner ready, device %u generation %u\n",
 		device, ctx.transport.generation);
-	/* -r: let the laser burst now rather than when rpcd loads */
-	if (release)
-		omcid_link_release(&ctx);
+	/* Before the network scripts bring up the PON interface */
+	omcid_link_set_transmit(&ctx, transmit);
 	stage = "loop";
 	ret = loop(&ctx, listener);
 	if (!ret)

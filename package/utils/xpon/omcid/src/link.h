@@ -60,6 +60,6 @@ int omcid_link_backend(struct omcid *ctx, u16 op, const void *data, size_t len,
 /* Between the two, the services that are not installed again are stale. */
 int omcid_link_begin(struct omcid *ctx);
 int omcid_link_commit(struct omcid *ctx);
-/* Let the ONU answer the OLT. */
-void omcid_link_release(struct omcid *ctx);
+/* With the transmitter off, the ONU does not answer the OLT. */
+void omcid_link_set_transmit(struct omcid *ctx, bool on);
 #endif

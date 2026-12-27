@@ -22,6 +22,7 @@ static struct { u16 id, slot, entity; } assigned[8];
 static unsigned int assigned_count;
 static struct { u16 port, alloc_id; } gems[8];
 static u16 service_alloc, match_vid, new_vid;
+static int transmit = -1;
 
 int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	      struct omcid_message *out)
@@ -56,6 +57,10 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 			get_u16(tb[XPON_ATTR_MATCH_OUTER_VID]) : 0;
 		new_vid = tb[XPON_ATTR_ACT_OUTER_VID] ?
 			get_u16(tb[XPON_ATTR_ACT_OUTER_VID]) : 0;
+		return 0;
+	case XPON_CMD_CONFIG_SET:
+		assert(get_u16(tb[XPON_ATTR_CONFIG_KEY]) == XPON_CFG_TRANSMIT);
+		transmit = get_u8(tb[XPON_ATTR_CONFIG_VALUE]);
 		return 0;
 	case XPON_CMD_UNI_SET:
 		return get_u16(tb[XPON_ATTR_UNI_ID]) > 2 ? -ENOENT : 0;
@@ -190,6 +195,11 @@ int main(void)
 	CHECK(!keeps(XPON_EVENT_RULE | XPON_EVENT_GEM));
 	CHECK(keeps(XPON_EVENT_RULE | XPON_EVENT_TCONT));
 	CHECK(keeps(XPON_EVENT_OMCI));
+
+	omcid_link_set_transmit(&ctx, true);
+	CHECK(transmit == 1);
+	omcid_link_set_transmit(&ctx, false);
+	CHECK(!transmit);
 
 	printf("%u T-CONT, GEM and service checks passed\n", checks);
 	return 0;
