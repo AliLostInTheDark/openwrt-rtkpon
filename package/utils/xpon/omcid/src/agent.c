@@ -1962,6 +1962,11 @@ static const struct omci_pm_tca omci_ethernet_pm3_tca[] = {
 	{ 0, 1, 0 }, { 5, 2, 1 }, { 6, 3, 2 }, { 7, 4, 3 },
 };
 
+/* 9.3.30 and 9.3.31 Ethernet frame PM: drop events, CRC, undersize, oversize */
+static const struct omci_pm_tca omci_ethernet_frame_pm_tca[] = {
+	{ 0, 1, 0 }, { 5, 2, 1 }, { 6, 3, 2 }, { 7, 4, 3 },
+};
+
 /* 9.3.9 MAC bridge port PM: delay and MTU exceeded, received and discarded */
 static const struct omci_pm_tca omci_bridge_port_pm_tca[] = {
 	{ 1, 1, 1 }, { 2, 2, 2 }, { 4, 3, 4 },
@@ -2015,7 +2020,7 @@ static const char *const omci_gem_ctp_pm_stats[] = {
 
 static const char *const omci_gal_pm_stats[] = { "rx_dropped" };
 
-/* 9.3.32/9.3.34: upstream counts what the UNI receives, downstream what it sends */
+/* 9.3.30 to 9.3.34: upstream counts what the UNI receives, downstream what it sends */
 static const char *const omci_frame_ext_us_stats[] = {
 	"rx_dropped", "rx_bytes", "rx_packets", NULL, "multicast",
 	"rx_crc_errors", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
@@ -2043,6 +2048,12 @@ static const struct omci_pm_class omci_pm_classes[] = {
 	{ .class_id = OMCI_CLASS_GEM_PORT_CTP_PM, .offset = 3, .count = 5,
 	  .width = omci_gem_ctp_pm_width, .rx = omci_gem_ctp_pm_stats,
 	  OMCI_PM_TCA(omci_gem_ctp_pm_tca) },
+	{ .class_id = OMCI_CLASS_ETHERNET_FRAME_PM_DS, .offset = 3, .count = 14,
+	  .rx = omci_frame_ext_us_stats, .tx = omci_frame_ext_ds_stats,
+	  OMCI_PM_TCA(omci_ethernet_frame_pm_tca) },
+	{ .class_id = OMCI_CLASS_ETHERNET_FRAME_PM_US, .offset = 3, .count = 14,
+	  .rx = omci_frame_ext_us_stats, .tx = omci_frame_ext_ds_stats,
+	  OMCI_PM_TCA(omci_ethernet_frame_pm_tca) },
 	{ .class_id = OMCI_CLASS_ETHERNET_FRAME_EXT_PM, .offset = 17, .count = 14,
 	  .rx = omci_frame_ext_us_stats, .tx = omci_frame_ext_ds_stats },
 	{ .class_id = OMCI_CLASS_ETHERNET_FRAME_EXT_PM_64, .offset = 17, .count = 14,
@@ -2104,14 +2115,18 @@ static int omci_agent_netdev(struct omci_device *odev, u16 class_id,
 	return -ENOENT;
 }
 
-/* The netdev a PM instance counts, and whether it counts the transmit side. */
+/* The netdev a PM instance counts, and whether it counts what that one sends. */
 static int omci_agent_pm_netdev(struct omci_device *odev,
 				const struct omci_mib_object *object,
-				char *name, size_t len, bool *downstream)
+				char *name, size_t len, bool *transmit)
 {
 	const u8 *control = object->data + 1;
+	u16 class_id = OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA;
+	u16 entity_id = object->entity_id;
+	char wan[OMCI_IFNAME_LEN];
+	int ret;
 
-	*downstream = false;
+	*transmit = false;
 	switch (object->class_id) {
 	case OMCI_CLASS_ETHERNET_PM:
 	case OMCI_CLASS_ETHERNET_PM_3:
@@ -2124,14 +2139,27 @@ static int omci_agent_pm_netdev(struct omci_device *odev,
 	case OMCI_CLASS_GAL_ETHERNET_PM:
 	case OMCI_CLASS_GEM_PORT_CTP_PM:
 		return omci_agent_netdev(odev, OMCI_CLASS_VEIP, 0, name, len);
+	case OMCI_CLASS_ETHERNET_FRAME_PM_DS:
+		*transmit = true;
+		break;
+	case OMCI_CLASS_ETHERNET_FRAME_PM_US:
+		break;
 	case OMCI_CLASS_ETHERNET_FRAME_EXT_PM:
 	case OMCI_CLASS_ETHERNET_FRAME_EXT_PM_64:
 		/* control block: parent class and instance, control fields bit 2 */
-		*downstream = get_unaligned_be16(control + 10) & BIT(1);
-		return omci_agent_netdev(odev, get_unaligned_be16(control + 2),
-					 get_unaligned_be16(control + 4), name, len);
+		*transmit = get_unaligned_be16(control + 10) & BIT(1);
+		class_id = get_unaligned_be16(control + 2);
+		entity_id = get_unaligned_be16(control + 4);
+		break;
+	default:
+		return -ENOENT;
 	}
-	return -ENOENT;
+	ret = omci_agent_netdev(odev, class_id, entity_id, name, len);
+	/* The netdev of the VEIP is on the PON side: it receives the downstream. */
+	if (!ret && !omci_native_ifname(odev->ifindex, wan, sizeof(wan)) &&
+	    !strcmp(name, wan))
+		*transmit = !*transmit;
+	return ret;
 }
 
 /* Totals since boot of every counter of @object; false if there is no source. */
@@ -2141,7 +2169,7 @@ static bool omci_agent_pm_read(struct omci_device *odev,
 	const struct omci_pm_class *pm = omci_pm_class(object->class_id);
 	const char *const *names;
 	char ifname[OMCI_IFNAME_LEN];
-	bool downstream;
+	bool transmit;
 	unsigned int i;
 
 	memset(v, 0, sizeof(u64) * OMCI_PM_MAX_COUNTERS);
@@ -2159,9 +2187,9 @@ static bool omci_agent_pm_read(struct omci_device *odev,
 		return true;
 	}
 	if (!pm->rx || omci_agent_pm_netdev(odev, object, ifname, sizeof(ifname),
-					    &downstream))
+					    &transmit))
 		return false;
-	names = downstream && pm->tx ? pm->tx : pm->rx;
+	names = transmit && pm->tx ? pm->tx : pm->rx;
 	for (i = 0; i < pm->count; i++)
 		if (names[i])
 			omci_native_netdev_counter(ifname, names[i], &v[i]);

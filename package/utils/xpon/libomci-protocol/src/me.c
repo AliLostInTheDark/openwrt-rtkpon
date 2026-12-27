@@ -1741,6 +1741,26 @@ static const struct omci_attr_desc omci_gem_port_ctp_pm_attrs[] = {
 	OMCI_ATTR(9, 27, 4, OMCI_R),	/* Encryption key errors */
 };
 
+/* G.988 classes 321 and 322, Ethernet frame performance monitoring history data */
+static const struct omci_attr_desc omci_ethernet_frame_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 4, OMCI_R),	/* Drop events */
+	OMCI_ATTR(12, 7, 4, OMCI_R),	/* Octets */
+	OMCI_ATTR(11, 11, 4, OMCI_R),	/* Packets */
+	OMCI_ATTR(10, 15, 4, OMCI_R),	/* Broadcast packets */
+	OMCI_ATTR(9, 19, 4, OMCI_R),	/* Multicast packets */
+	OMCI_ATTR(8, 23, 4, OMCI_R),	/* CRC errored packets */
+	OMCI_ATTR(7, 27, 4, OMCI_R),	/* Undersize packets */
+	OMCI_ATTR(6, 31, 4, OMCI_R),	/* Oversize packets */
+	OMCI_ATTR(5, 35, 4, OMCI_R),	/* Packets 64 octets */
+	OMCI_ATTR(4, 39, 4, OMCI_R),	/* Packets 65 to 127 octets */
+	OMCI_ATTR(3, 43, 4, OMCI_R),	/* Packets 128 to 255 octets */
+	OMCI_ATTR(2, 47, 4, OMCI_R),	/* Packets 256 to 511 octets */
+	OMCI_ATTR(1, 51, 4, OMCI_R),	/* Packets 512 to 1023 octets */
+	OMCI_ATTR(0, 55, 4, OMCI_R),	/* Packets 1024 to 1518 octets */
+};
+
 /* G.988 class 334, Ethernet frame extended PM */
 static const struct omci_attr_desc omci_ethernet_frame_ext_pm_attrs[] = {
 	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
@@ -2720,6 +2740,16 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      OMCI_GENMASK(15, 10), 0xf000, 95,
 		      OMCI_CLASS_CATEGORY_MULTICAST, OMCI_CLASS_SUPPORT_PARSED,
 		      omci_multicast_subscriber_monitor_attrs),
+	STANDARD_DESC(OMCI_CLASS_ETHERNET_FRAME_PM_DS, "Ethernet frame performance monitoring history data downstream",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 59,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_ethernet_frame_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_ETHERNET_FRAME_PM_US, "Ethernet frame performance monitoring history data upstream",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 59,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_ethernet_frame_pm_attrs),
 	STANDARD_DESC(OMCI_CLASS_ONU_DYNAMIC_POWER_MGMT, "ONU dynamic power management control",
 		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
 		      OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 34,

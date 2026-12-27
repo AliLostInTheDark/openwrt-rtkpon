@@ -555,7 +555,9 @@ int main(void)
 	{
 		/* PM history data: every class runs on the 15-minute intervals */
 		static const u16 pm[] = { OMCI_CLASS_ETHERNET_PM, OMCI_CLASS_GEM_PORT_CTP_PM,
-					  OMCI_CLASS_ETHERNET_FRAME_EXT_PM };
+					  OMCI_CLASS_ETHERNET_FRAME_EXT_PM,
+					  OMCI_CLASS_ETHERNET_FRAME_PM_DS,
+					  OMCI_CLASS_ETHERNET_FRAME_PM_US };
 		u8 create[32] = { 0 }, sync[7] = { 0, 0, 0, 0, 10, 7, 30 };
 		unsigned int k;
 
