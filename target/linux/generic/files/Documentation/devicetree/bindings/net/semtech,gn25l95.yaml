@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/semtech,gn25l95.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Semtech GN25L95 and GN25L98 xPON optical frontends
+
+maintainers:
+  - Matheus Sampaio Queiroga <srherobrine20@gmail.com>
+
+description: |
+  The GN25L95 and GN25L98 are 2.5 Gbit/s burst-mode laser drivers and limiting
+  post amplifiers intended for GPON and EPON optical network units. They
+  provide SFF-8472 compatible digital diagnostics over I2C. The host A2 page
+  normally appears at 7-bit address 0x51; the address can be changed by device
+  NVM.
+
+properties:
+  compatible:
+    enum:
+      - semtech,gn25l95
+      - semtech,gn25l98
+
+  reg:
+    maxItems: 1
+    description:
+      I2C address of the GN25L95/GN25L98 A2 host page, normally 0x51.
+
+  '#bob-cells':
+    const: 0
+
+  nvmem-cells:
+    maxItems: 1
+    description: |
+      Calibration of the unit, which takes precedence over firmware-name:
+
+      GN25L95: the 2048-byte image of the register tables, or the 1024-byte
+      image that semtech,sff-image describes.
+
+      GN25L98: the 640-byte image of the register tables, or the 128-byte
+      record that Nokia stores at production. The record can be followed by the
+      image. Without one, semtech,base-firmware-name has to name the image that
+      the record is applied to.
+
+  nvmem-cell-names:
+    items:
+      - const: calibration
+
+  firmware-name:
+    maxItems: 1
+    description: |
+      Name of the file with the image of the register tables. The default is
+      semtech/gn25l95-hwconfig.bin or semtech/gn25l98-hwconfig.bin. The image of
+      a GN25L98 has the tables 6, 5, 4, 2 and 0 with 128 bytes each, and must
+      not be used for a GN25L95.
+
+  semtech,hwconfig-offset:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    minimum: 128
+    description:
+      Offset of the register image behind the Nokia record in the calibration
+      cell of a GN25L98. Only needed if the image does not follow the record
+      directly.
+
+  semtech,base-firmware-name:
+    $ref: /schemas/types.yaml#/definitions/string
+    description:
+      File with the register image of a GN25L98 whose calibration cell has only
+      the Nokia record.
+
+  semtech,sff-image:
+    type: boolean
+    description: |
+      The GN25L95 calibration is a 1024-byte image of the SFF-8472 memory map
+      and not of the register tables only: A0h, the lower half of A2h, then the
+      upper tables 1, 2, 4, 5 and 6. The adapter only needs to support SMBus
+      byte transfers.
+
+  tx-disable-gpios:
+    maxItems: 1
+    description:
+      Line that turns the laser off. The driver holds it active until the PON
+      MAC driver enables the transmitter.
+
+required:
+  - compatible
+  - reg
+  - '#bob-cells'
+
+dependencies:
+  nvmem-cells: [nvmem-cell-names]
+  nvmem-cell-names: [nvmem-cells]
+
+additionalProperties: false
+
+examples:
+  - |
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        laser-driver@51 {
+            compatible = "semtech,gn25l95";
+            reg = <0x51>;
+            #bob-cells = <0>;
+            nvmem-cells = <&bosa_calibration>;
+            nvmem-cell-names = "calibration";
+            semtech,sff-image;
+        };
+    };

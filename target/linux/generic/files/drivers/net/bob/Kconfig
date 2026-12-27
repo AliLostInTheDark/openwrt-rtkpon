@@ -36,6 +36,8 @@ config BOB_CALIB
 	help
 	  Shared NVMEM and firmware calibration loader for BoB drivers.
 
+source "drivers/net/bob/semtech/Kconfig"
+
 endif # BOB
 
 endmenu

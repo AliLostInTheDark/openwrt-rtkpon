@@ -5,3 +5,5 @@ bob-$(CONFIG_BOB_HWMON) += hwmon.o
 
 obj-$(CONFIG_BOB_SFF8472) += sff8472.o
 obj-$(CONFIG_BOB_CALIB) += calib.o
+
+obj-y += semtech/
