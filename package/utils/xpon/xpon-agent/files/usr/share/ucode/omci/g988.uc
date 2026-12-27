@@ -194,7 +194,7 @@ export const classes = {
 	'148': [ 'Authentication security method', [
 		[ 'validation_scheme', 1 ], [ 'username1', 25, '', 'secret' ],
 		[ 'password', 25, '', 'secret' ], [ 'realm', 25, '', 'str' ],
-		[ 'username2', 14, '', 'secret' ]
+		[ 'username2', 25, '', 'secret' ]
 	] ],
 	'157': [ 'Large string', [
 		[ 'parts', 1 ],
@@ -539,10 +539,7 @@ export const classes = {
 		[ 'tp_type', 1, 'c' ],
 		[ 'upstream_unicast_flood_rate_pointer', 2, 'c', 'hex' ],
 		[ 'upstream_broadcast_rate_pointer', 2, 'c', 'hex' ],
-		[ 'upstream_multicast_payload_rate_pointer', 2, 'c', 'hex' ],
-		[ 'downstream_unicast_flood_rate_pointer', 2, '', 'hex' ],
-		[ 'downstream_broadcast_rate_pointer', 2, '', 'hex' ],
-		[ 'downstream_multicast_payload_rate_pointer', 2, '', 'hex' ]
+		[ 'upstream_multicast_payload_rate_pointer', 2, 'c', 'hex' ]
 	] ],
 	'336': [ 'ONU dynamic power management control', [
 		[ 'power_reduction_management_capability', 1 ],

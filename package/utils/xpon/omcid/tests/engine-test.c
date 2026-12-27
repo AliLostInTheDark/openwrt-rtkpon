@@ -266,6 +266,15 @@ int main(void)
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CIRCUIT_PACK, 0x0101, &object) &&
 		      !memcmp(object.data + 31, "ABC                 ", 20));
 
+		/* The OLT can set the expected type of an Ethernet UNI */
+		memset(create, 0, sizeof(create));
+		create[0] = 0x80;
+		create[2] = 24;
+		request(&odev, 29, 8, OMCI_CLASS_PPTP_ETHERNET_UNI, 0x0101, create, 3);
+		CHECK(response[8] == 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_PPTP_ETHERNET_UNI, 0x0101, &object) &&
+		      object.data[0] == 24);
+
 		/* A cloned vendor does not pick the slot. */
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_VENDOR_ID, "ZYOT", 4));
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object));

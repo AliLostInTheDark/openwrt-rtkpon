@@ -363,8 +363,8 @@ static const struct omci_attr_desc omci_cardholder_attrs[] = {
 	OMCI_ATTR(14, 1, 1, OMCI_RW),
 	OMCI_ATTR(13, 2, 1, OMCI_RW),
 	OMCI_ATTR(12, 3, 20, OMCI_RW),
-	OMCI_ATTR(11, 23, 20, OMCI_RW),
-	OMCI_ATTR(10, 43, 2, OMCI_R),
+	OMCI_ATTR(11, 23, 20, OMCI_R),
+	OMCI_ATTR(10, 43, 1, OMCI_R),
 };
 
 static const struct omci_attr_desc omci_circuit_pack_attrs[] = {
@@ -385,7 +385,7 @@ static const struct omci_attr_desc omci_circuit_pack_attrs[] = {
 };
 
 static const struct omci_attr_desc omci_pptp_ethernet_uni_attrs[] = {
-	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
 	OMCI_ATTR(14, 1, 1, OMCI_R),
 	OMCI_ATTR(13, 2, 1, OMCI_RW),
 	OMCI_ATTR(12, 3, 1, OMCI_RW),
@@ -515,7 +515,7 @@ static const struct omci_attr_desc omci_gem_port_ctp_attrs[] = {
 	OMCI_ATTR(9, 10, 2, OMCI_RW_SC),
 	OMCI_ATTR(8, 12, 1, OMCI_R),
 	OMCI_ATTR(7, 13, 2, OMCI_RW_SC),
-	OMCI_ATTR(6, 15, 2, OMCI_RW),
+	OMCI_ATTR(6, 15, 1, OMCI_RW_SC),
 };
 
 /* G.988 9.2.9 FEC performance monitoring history data */
@@ -1496,11 +1496,11 @@ static const struct omci_attr_desc omci_voip_feature_access_codes_attrs[] = {
 
 /* G.988 class 148, Authentication security method */
 static const struct omci_attr_desc omci_auth_method_attrs[] = {
-	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),	/* Validation scheme */
-	OMCI_ATTR(14, 1, 25, OMCI_RW_SC),	/* Username 1 */
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* Validation scheme */
+	OMCI_ATTR(14, 1, 25, OMCI_RW),	/* Username 1 */
 	OMCI_ATTR(13, 26, 25, OMCI_RW),	/* Password */
 	OMCI_ATTR(12, 51, 25, OMCI_RW),	/* Realm */
-	OMCI_ATTR(11, 76, 14, OMCI_RW),	/* Username 2 */
+	OMCI_ATTR(11, 76, 25, OMCI_RW),	/* Username 2 */
 };
 
 /* G.988 class 150, SIP agent config data */
@@ -1651,9 +1651,6 @@ static const struct omci_attr_desc omci_dot1_rate_limiter_attrs[] = {
 	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),	/* Upstream unicast flood rate pointer */
 	OMCI_ATTR(12, 5, 2, OMCI_RW_SC),	/* Upstream broadcast rate pointer */
 	OMCI_ATTR(11, 7, 2, OMCI_RW_SC),	/* Upstream multicast payload rate pointer */
-	OMCI_ATTR(10, 9, 2, OMCI_RW),	/* Downstream unicast flood rate pointer */
-	OMCI_ATTR(9, 11, 2, OMCI_RW),	/* Downstream broadcast rate pointer */
-	OMCI_ATTR(8, 13, 2, OMCI_RW),	/* Downstream multicast payload rate pointer */
 };
 
 /* G.988 class 311, Multicast subscriber monitor */
@@ -1777,7 +1774,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      omci_software_image_attrs),
 	STANDARD_DESC(OMCI_CLASS_CARDHOLDER, "Cardholder", STANDARD_ACTIONS,
 		      OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10),
-		      45, OMCI_CLASS_CATEGORY_EQUIPMENT,
+		      44, OMCI_CLASS_CATEGORY_EQUIPMENT,
 		      OMCI_CLASS_SUPPORT_NATIVE, omci_cardholder_attrs),
 	STANDARD_DESC(OMCI_CLASS_CIRCUIT_PACK, "Circuit pack", STANDARD_ACTIONS,
 		      OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2),
@@ -1833,7 +1830,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      omci_gem_iwtp_attrs),
 	STANDARD_DESC(OMCI_CLASS_GEM_PORT_CTP, "GEM port network CTP",
 		      OLT_CREATED_ACTIONS, OMCI_ME_F_DATAPATH,
-		      OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 17,
+		      OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 16,
 		      OMCI_CLASS_CATEGORY_ANI, OMCI_CLASS_SUPPORT_PROVISIONED,
 		      omci_gem_port_ctp_attrs),
 	STANDARD_DESC(OMCI_CLASS_TRAFFIC_DESCRIPTOR, "Traffic descriptor",
@@ -1988,7 +1985,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      omci_voip_feature_access_codes_attrs),
 	STANDARD_DESC(OMCI_CLASS_AUTH_METHOD, "Authentication security method",
 		      OLT_CREATED_ACTIONS, 0,
-		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 90,
+		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 101,
 		      OMCI_CLASS_CATEGORY_SECURITY, OMCI_CLASS_SUPPORT_PARSED,
 		      omci_auth_method_attrs),
 	STANDARD_DESC(OMCI_CLASS_SIP_AGENT_CONFIG_DATA, "SIP agent config data",
@@ -2043,7 +2040,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      omci_ethernet_pm_3_attrs),
 	STANDARD_DESC(OMCI_CLASS_DOT1_RATE_LIMITER, "Dot1 rate limiter",
 		      OLT_CREATED_ACTIONS, 0,
-		      OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 15,
+		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 9,
 		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
 		      omci_dot1_rate_limiter_attrs),
 	STANDARD_DESC(OMCI_CLASS_MULTICAST_SUBSCRIBER_MONITOR, "Multicast subscriber monitor",

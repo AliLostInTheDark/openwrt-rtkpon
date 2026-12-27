@@ -194,9 +194,44 @@ static void custom_profiles(void)
 	remove(path);
 }
 
+/* Sizes and access rights of G.988 that other implementations rely on. */
+static void layouts(void)
+{
+	static const struct {
+		unsigned int class_id, bit, len, access;
+	} attrs[] = {
+		/* Actual equipment ID, and protection profile pointer */
+		{ 5, 11, 20, OMCI_ATTR_ACCESS_READ },
+		{ 5, 10, 1, OMCI_ATTR_ACCESS_READ },
+		/* Expected type */
+		{ 11, 15, 1, OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_WRITE },
+		/* Validation scheme, and both parts of the user name */
+		{ 148, 15, 1, OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_WRITE },
+		{ 148, 14, 25, OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_WRITE },
+		{ 148, 11, 25, OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_WRITE },
+		/* Encryption key ring */
+		{ 268, 6, 1, OMCI_ATTR_ACCESS_READ | OMCI_ATTR_ACCESS_WRITE |
+			     OMCI_ATTR_ACCESS_SET_CREATE },
+	};
+	unsigned int i;
+
+	for (i = 0; i < sizeof(attrs) / sizeof(attrs[0]); i++) {
+		const struct omci_me_desc *desc =
+			omci_me_lookup_profile(OMCI_OLT_PROFILE_GENERIC, attrs[i].class_id);
+		const struct omci_attr_desc *attr;
+
+		CHECK(desc && desc->num_attrs > 15 - attrs[i].bit);
+		attr = &desc->attrs[15 - attrs[i].bit];
+		CHECK(attr->mask == OMCI_BIT(attrs[i].bit) && attr->len == attrs[i].len &&
+		      attr->access == attrs[i].access);
+	}
+	CHECK(omci_me_lookup_profile(OMCI_OLT_PROFILE_GENERIC, 298)->num_attrs == 5);
+}
+
 int main(void)
 {
 	catalogue();
+	layouts();
 	profiles();
 	custom_profiles();
 	printf("%u shared catalogue/attribute/profile checks passed\n", checks);
