@@ -1,0 +1,88 @@
+From 224eb42dc7e2053ef9baf1c307d29231b240e413 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sat, 26 Dec 2026 05:51:30 +0530
+Subject: [PATCH] net: hook up the xPON subsystem
+
+Build the PON link core in net/xpon, the PON PHY core in drivers/phy/xpon
+and the laser driver framework in drivers/net/bob. The code itself is in
+the files directory of the target.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/Kconfig  | 2 ++
+ drivers/net/Makefile | 1 +
+ drivers/phy/Kconfig  | 1 +
+ drivers/phy/Makefile | 1 +
+ net/Kconfig          | 1 +
+ net/Makefile         | 1 +
+ 6 files changed, 7 insertions(+)
+
+diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
+index ac12eaf..cd13920 100644
+--- a/drivers/net/Kconfig
++++ b/drivers/net/Kconfig
+@@ -26,6 +26,8 @@ menuconfig NETDEVICES
+ # that for each of the symbols.
+ if NETDEVICES
+ 
++source "drivers/net/bob/Kconfig"
++
+ config MII
+ 	tristate
+ 
+diff --git a/drivers/net/Makefile b/drivers/net/Makefile
+index 73bc63e..1fe382b 100644
+--- a/drivers/net/Makefile
++++ b/drivers/net/Makefile
+@@ -28,6 +28,7 @@ obj-y += phy/
+ obj-y += pse-pd/
+ obj-y += mdio/
+ obj-y += pcs/
++obj-$(CONFIG_BOB) += bob/
+ obj-$(CONFIG_RIONET) += rionet.o
+ obj-$(CONFIG_NET_TEAM) += team/
+ obj-$(CONFIG_TUN) += tun.o
+diff --git a/drivers/phy/Kconfig b/drivers/phy/Kconfig
+index 7aeb917..a053724 100644
+--- a/drivers/phy/Kconfig
++++ b/drivers/phy/Kconfig
+@@ -152,5 +152,6 @@ source "drivers/phy/tegra/Kconfig"
+ source "drivers/phy/ti/Kconfig"
+ source "drivers/phy/intel/Kconfig"
+ source "drivers/phy/xilinx/Kconfig"
++source "drivers/phy/xpon/Kconfig"
+ 
+ endmenu
+diff --git a/drivers/phy/Makefile b/drivers/phy/Makefile
+index 93715ea..052c4a5 100644
+--- a/drivers/phy/Makefile
++++ b/drivers/phy/Makefile
+@@ -44,3 +44,4 @@ obj-$(CONFIG_GENERIC_PHY)		+= allwinner/	\
+ 					   tegra/	\
+ 					   ti/		\
+ 					   xilinx/
++obj-$(CONFIG_XPON_PHY)			+= xpon/
+diff --git a/net/Kconfig b/net/Kconfig
+index eef9cf9..64751c4 100644
+--- a/net/Kconfig
++++ b/net/Kconfig
+@@ -87,6 +87,7 @@ config NET_CRC32C
+ 
+ menu "Networking options"
+ 
++source "net/xpon/Kconfig"
+ source "net/packet/Kconfig"
+ source "net/psp/Kconfig"
+ source "net/unix/Kconfig"
+diff --git a/net/Makefile b/net/Makefile
+index a6b206f..2bd7145 100644
+--- a/net/Makefile
++++ b/net/Makefile
+@@ -21,6 +21,7 @@ obj-$(CONFIG_UNIX)		+= unix/
+ obj-$(CONFIG_INET_PSP)		+= psp/
+ obj-y				+= ipv6/
+ obj-$(CONFIG_PACKET)		+= packet/
++obj-$(CONFIG_XPON)		+= xpon/
+ obj-$(CONFIG_NET_KEY)		+= key/
+ obj-$(CONFIG_BRIDGE)		+= bridge/
+ obj-$(CONFIG_NET_DEVLINK)	+= devlink/
