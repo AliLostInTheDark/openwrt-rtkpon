@@ -937,6 +937,9 @@ static const struct omci_attr_desc omci_fh_65329_attrs[] = {
 	OMCI_ATTR(10, 20, 19, OMCI_RW),
 	OMCI_ATTR(9, 39, 19, OMCI_RW),
 	OMCI_ATTR(8, 58, 19, OMCI_RW),
+	OMCI_ATTR(7, 77, 19, OMCI_RW),
+	OMCI_ATTR(6, 96, 1, OMCI_RW),
+	OMCI_ATTR(5, 97, 19, OMCI_RW),
 };
 
 static const struct omci_attr_desc omci_fh_65333_attrs[] = {
@@ -956,11 +959,18 @@ static const struct omci_attr_desc omci_fh_65338_attrs[] = {
 };
 
 static const struct omci_attr_desc omci_fh_65363_attrs[] = {
-	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(15, 0, 1, OMCI_R),
 	OMCI_ATTR(14, 1, 12, OMCI_R),
-	OMCI_ATTR(13, 13, 2, OMCI_R),
-	OMCI_ATTR(12, 15, 2, OMCI_R),
-	OMCI_ATTR(11, 17, 2, OMCI_R),
+	OMCI_ATTR(13, 13, 2, OMCI_RW),
+	OMCI_ATTR(12, 15, 2, OMCI_RW),
+	OMCI_ATTR(11, 17, 2, OMCI_RW),
+	OMCI_ATTR(10, 19, 6, OMCI_R),
+	OMCI_ATTR(9, 25, 2, OMCI_R),
+	OMCI_ATTR(8, 27, 1, OMCI_R),
+	OMCI_ATTR(7, 28, 1, OMCI_RW),
+	OMCI_ATTR(6, 29, 1, OMCI_RW),
+	OMCI_ATTR(5, 30, 20, OMCI_R),
+	OMCI_ATTR(4, 50, 4, OMCI_R),
 };
 
 static const struct omci_attr_desc omci_fh_65411_attrs[] = {
@@ -1016,22 +1026,24 @@ static const struct omci_attr_desc omci_ctc_65380_attrs[] = {
 	OMCI_ATTR(11, 5, 1, OMCI_RW_SC),
 	OMCI_ATTR(10, 6, 1, OMCI_RW_SC),
 	OMCI_ATTR(9, 7, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 9, 2, OMCI_RW_SC),
 };
 
 static const struct omci_attr_desc omci_ctc_65381_attrs[] = {
 	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
-	OMCI_ATTR(14, 1, 24, OMCI_RW_SC),
-	OMCI_ATTR(13, 25, 24, OMCI_RW_SC),
-	OMCI_ATTR(12, 49, 1, OMCI_RW_SC),
-	OMCI_ATTR(11, 50, 1, OMCI_RW_SC),
-	OMCI_ATTR(10, 51, 1, OMCI_RW_SC),
-	OMCI_ATTR(9, 52, 4, OMCI_RW_SC),
-	OMCI_ATTR(8, 56, 4, OMCI_RW_SC),
-	OMCI_ATTR(7, 60, 4, OMCI_RW_SC),
-	OMCI_ATTR(6, 64, 4, OMCI_RW_SC),
-	OMCI_ATTR(5, 68, 4, OMCI_RW_SC),
-	OMCI_ATTR(4, 72, 1, OMCI_RW_SC),
-	OMCI_ATTR(3, 73, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 30, OMCI_RW_SC),
+	OMCI_ATTR(13, 31, 30, OMCI_RW_SC),
+	OMCI_ATTR(12, 61, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 62, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 63, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 64, 4, OMCI_RW_SC),
+	OMCI_ATTR(8, 68, 4, OMCI_RW_SC),
+	OMCI_ATTR(7, 72, 4, OMCI_RW_SC),
+	OMCI_ATTR(6, 76, 4, OMCI_RW_SC),
+	OMCI_ATTR(5, 80, 4, OMCI_RW_SC),
+	OMCI_ATTR(4, 84, 1, OMCI_RW_SC),
+	OMCI_ATTR(3, 85, 1, OMCI_RW_SC),
+	OMCI_ATTR(2, 86, 30, OMCI_RW_SC),
 };
 
 static const struct omci_attr_desc omci_ctc_65385_attrs[] = {
@@ -1073,7 +1085,7 @@ static const struct omci_attr_desc omci_ctc_65528_attrs[] = {
 	OMCI_ATTR(13, 6, 2, OMCI_RW),
 	OMCI_ATTR(12, 8, 2, OMCI_RW),
 	OMCI_ATTR(11, 10, 2, OMCI_RW),
-	OMCI_ATTR(10, 12, 0, OMCI_RW),
+	OMCI_ATTR(10, 12, 7, OMCI_RW),
 };
 
 static const struct omci_attr_desc omci_ctc_65529_attrs[] = {
@@ -1153,11 +1165,14 @@ static const struct omci_attr_desc omci_ctc_65408_attrs[] = {
 };
 
 static const struct omci_attr_desc omci_ctc_65527_attrs[] = {
-	OMCI_ATTR(15, 0, 2, OMCI_RW),
-	OMCI_ATTR(14, 2, 2, OMCI_RW),
-	OMCI_ATTR(13, 4, 8, OMCI_RW),
-	OMCI_ATTR(12, 12, 4, OMCI_RW),
-	OMCI_ATTR(11, 16, 8, OMCI_RW),
+	OMCI_ATTR(15, 0, 4, OMCI_RW),
+	OMCI_ATTR(14, 4, 4, OMCI_RW),
+	OMCI_ATTR(13, 8, 2, OMCI_RW),
+	OMCI_ATTR(12, 10, 2, OMCI_RW),
+	OMCI_ATTR(11, 12, 2, OMCI_RW),
+	OMCI_ATTR(10, 14, 8, OMCI_RW),
+	OMCI_ATTR(9, 22, 4, OMCI_RW),
+	OMCI_ATTR(8, 26, 8, OMCI_RW),
 };
 
 /* Genexis Ethernet PM history data 4: two flags, then ten counters */
@@ -2305,7 +2320,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_DESC(OMCI_CLASS_FH_WAN_IP_HOST,
 		    "FiberHome WAN IP host configuration", OMCI_OLT_PROFILE_FIBERHOME,
 		    OLT_CREATED_ACTIONS, 0,
-		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 77,
+		    OMCI_GENMASK(15, 5), OMCI_GENMASK(15, 5), 116,
 		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 		    omci_fh_65329_attrs),
 	VENDOR_DESC(OMCI_CLASS_FH_PON_SWITCHPORT,
@@ -2323,7 +2338,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_DESC(OMCI_CLASS_FH_OMCI_MODE,
 		    "FiberHome OMCI mode", OMCI_OLT_PROFILE_FIBERHOME,
 		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
-		    OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 19,
+		    OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 54,
 		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 		    omci_fh_65363_attrs),
 	VENDOR_DESC(OMCI_CLASS_FH_WIFI_STATUS,
@@ -2361,13 +2376,13 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_WAN_CONN,
 			 "CTC WAN connection configuration", OMCI_PROFILE_STANDARD_MASK,
 			 OLT_CREATED_ACTIONS, 0,
-			 OMCI_GENMASK(15, 9), OMCI_GENMASK(15, 9), 9,
+			 OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 11,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_65380_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_WAN_PROFILE,
 			 "CTC WAN IP/PPPoE profile", OMCI_PROFILE_STANDARD_MASK,
 			 OLT_CREATED_ACTIONS, 0,
-			 OMCI_GENMASK(15, 3), OMCI_GENMASK(15, 3), 74,
+			 OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2), 116,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_65381_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_WIFI_CFG,
@@ -2391,7 +2406,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_LOOP_DETECT,
 			 "CTC loop detection", OMCI_PROFILE_STANDARD_MASK,
 			 STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
-			 OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 11), 12,
+			 OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 11), 19,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_65528_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_ONU_CAP,
@@ -2410,7 +2425,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_OLT_LOCATION,
 			 "CTC OLT location configuration data", OMCI_PROFILE_STANDARD_MASK,
 			 STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
-			 OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 24,
+			 OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 34,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_65527_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_LOID_AUTH,
@@ -2649,6 +2664,12 @@ int omci_me_decode_create_data(const struct omci_me_desc *desc,
 
 		if (!(attr->access & OMCI_ATTR_ACCESS_SET_CREATE))
 			continue;
+		/*
+		 * A vendor ME can have more Set-by-create attributes than a
+		 * baseline message holds. The OLT sets the others later.
+		 */
+		if ((desc->flags & OMCI_ME_F_VENDOR) && len < attr->len)
+			break;
 		if (attr->offset + attr->len > OMCI_MAX_ATTR_DATA ||
 		    len < attr->len)
 			return -EINVAL;

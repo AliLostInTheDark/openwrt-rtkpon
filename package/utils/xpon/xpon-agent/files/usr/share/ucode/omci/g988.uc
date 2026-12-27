@@ -702,7 +702,9 @@ export const classes = {
 		[ 'ip_address', 4, 'c', 'ip' ], [ 'netmask', 4, 'c', 'ip' ],
 		[ 'gateway', 4, 'c', 'ip' ], [ 'primary_dns', 4, 'c', 'ip' ],
 		[ 'secondary_dns', 4, 'c', 'ip' ], [ 'static_ipv6_addr', 19, '', 'str' ],
-		[ 'ipv6_gateway', 19, '', 'str' ], [ 'ipv6_primary_dns', 19, '', 'str' ]
+		[ 'ipv6_gateway', 19, '', 'str' ], [ 'ipv6_primary_dns', 19, '', 'str' ],
+		[ 'ipv6_secondary_dns', 19, '', 'str' ], [ 'protocol_type', 1 ],
+		[ 'static_prefix', 19, '', 'str' ]
 	] ],
 	'65333': [ 'FiberHome PON switchport rate limit', [
 		[ 'us_limit_speed', 4 ], [ 'ds_limit_speed', 4 ]
@@ -715,7 +717,10 @@ export const classes = {
 	] ],
 	'65363': [ 'FiberHome OMCI mode', [
 		[ 'standard_omci_flag', 1 ], [ 'cfg_file_ver', 12, '', 'str' ],
-		[ 'olt_no', 2 ], [ 'pon_no', 2 ], [ 'onu_no', 2 ]
+		[ 'olt_no', 2 ], [ 'pon_no', 2 ], [ 'onu_no', 2 ],
+		[ 'config_mac', 6, '', 'mac' ], [ 'sub_software_version', 2, '', 'hex' ],
+		[ 'voip_mode', 1 ], [ 'tcont_mode', 1 ], [ 'upgrade_mode', 1 ],
+		[ 'sub_equipment_id', 20, '', 'str' ], [ 'special_ability', 4, '', 'hex' ]
 	] ],
 	'65411': [ 'FiberHome WiFi status', [
 		[ 'conversation', 2 ], [ 'overlap', 1 ], [ 'wireless_enable', 1 ]
@@ -747,15 +752,17 @@ export const classes = {
 	'65380': [ 'CTC WAN connection configuration', [
 		[ 'connect_mode', 1, 'c' ], [ 'connect_type', 1, 'c' ],
 		[ 'vlan', 2, 'c' ], [ 'priority', 1, 'c' ],
-		[ 'vlan_mode', 1, 'c' ], [ 'igmp_proxy', 1, 'c' ], [ 'mvlan', 2, 'c' ]
+		[ 'vlan_mode', 1, 'c' ], [ 'igmp_proxy', 1, 'c' ], [ 'mvlan', 2, 'c' ],
+		[ 'mtu', 2, 'c' ]
 	] ],
 	'65381': [ 'CTC WAN IP/PPPoE profile', [
-		[ 'wan_dsp_mode', 1, 'c' ], [ 'pppoe_username', 24, 'c', 'str' ],
-		[ 'pppoe_password', 24, 'c', 'secret' ], [ 'bind_lan_mask', 1, 'c', 'hex' ],
+		[ 'wan_dsp_mode', 1, 'c' ], [ 'pppoe_username', 30, 'c', 'str' ],
+		[ 'pppoe_password', 30, 'c', 'secret' ], [ 'bind_lan_mask', 1, 'c', 'hex' ],
 		[ 'bind_ssid_mask', 1, 'c', 'hex' ], [ 'bind_ssid5g_mask', 1, 'c', 'hex' ],
 		[ 'static_ip', 4, 'c', 'ip' ], [ 'static_netmask', 4, 'c', 'ip' ],
 		[ 'static_gateway', 4, 'c', 'ip' ], [ 'static_dns', 4, 'c', 'ip' ],
-		[ 'static_dns2', 4, 'c', 'ip' ], [ 'bridge_mode', 1, 'c' ], [ 'enable', 1, 'c' ]
+		[ 'static_dns2', 4, 'c', 'ip' ], [ 'bridge_mode', 1, 'c' ], [ 'enable', 1, 'c' ],
+		[ 'pppoe_service_name', 30, 'c', 'str' ]
 	] ],
 	'65385': [ 'CTC WiFi interface configuration', [
 		[ 'wifi_mode', 1, 'c' ], [ 'channel', 1, 'c' ],
@@ -776,6 +783,7 @@ export const classes = {
 		[ 'enable', 1 ], [ 'loop_detection', 1 ]
 	] ],
 	'65527': [ 'CTC OLT location configuration data', [
+		[ 'longitude', 4, '', 'hex' ], [ 'latitude', 4, '', 'hex' ], [ 'elevation', 2 ],
 		[ 'horizontal_error', 2 ], [ 'altitude_error', 2 ],
 		[ 'area_code', 8, '', 'hex' ], [ 'timestamp', 4 ],
 		[ 'gis_digest', 8, '', 'hex' ]
@@ -783,7 +791,7 @@ export const classes = {
 	'65528': [ 'CTC loop detection', [
 		[ 'operator_id', 4, '', 'str' ], [ 'loop_detect_mgmt', 2 ],
 		[ 'loop_port_down', 2 ], [ 'detect_msg_freq', 2 ],
-		[ 'recovery_interval', 2 ], [ 'port_vlan_table', 0, 't' ]
+		[ 'recovery_interval', 2 ], [ 'port_vlan_table', 7, 't' ]
 	] ],
 	'65529': [ 'CTC ONU capability', [
 		[ 'operator_id', 4, '', 'str' ], [ 'ctc_spec_version', 1 ],

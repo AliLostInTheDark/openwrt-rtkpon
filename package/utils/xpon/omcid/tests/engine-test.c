@@ -575,6 +575,21 @@ int main(void)
 			CHECK(!omci_agent_mib_get(&odev, pm[k], 0x0101, &object) && !object.data[0]);
 		}
 	}
+	{
+		/* A vendor ME longer than a baseline Create, and one of the ONU */
+		u8 create[32] = { 1 };
+		u8 area[10] = { 0x04, 0x00, 1, 2, 3, 4, 5, 6, 7, 8 };
+
+		memcpy(create + 1, "user", 4);
+		request(&odev, 133, 4, OMCI_CLASS_CTC_WAN_PROFILE, 1, create, sizeof(create));
+		CHECK(response[8] == 0);
+		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_AGENT_PERMISSIVE,
+					     &(u8){ 1 }, 1));
+		request(&odev, 134, 8, OMCI_CLASS_CTC_OLT_LOCATION, 0, area, sizeof(area));
+		CHECK(response[8] == 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CTC_OLT_LOCATION, 0, &object));
+		CHECK(!memcmp(object.data + 14, area + 2, 8));
+	}
 	omci_agent_cleanup(&odev);
 	CHECK(!odev.agent.mib.count && !odev.agent.services.count);
 	printf("%u native MIB/transaction/rollback/table tests passed\n", checks);
