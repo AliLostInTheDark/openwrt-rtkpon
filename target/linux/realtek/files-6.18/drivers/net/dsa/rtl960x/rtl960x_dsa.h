@@ -130,6 +130,8 @@ struct rtl960x_vlan_layout {
  * @phylink_get_caps: see &struct dsa_switch_ops
  * @sds_pcs_ops: PCS of the SerDes, NULL if not supported
  * @sds_port: port with the SerDes, its link state is set by the driver
+ * @pon_port: PON port, or RTL960X_MAX_PORTS if not supported. The PON driver
+ *	sets the link state of the port and the carrier of its network device.
  * @has_loop_detect: the switch can send probes to detect loops
  */
 struct rtl960x_soc_data {
@@ -159,6 +161,7 @@ struct rtl960x_soc_data {
 
 	const struct phylink_pcs_ops *sds_pcs_ops;
 	u8 sds_port;
+	u8 pon_port;
 	bool has_loop_detect;
 };
 

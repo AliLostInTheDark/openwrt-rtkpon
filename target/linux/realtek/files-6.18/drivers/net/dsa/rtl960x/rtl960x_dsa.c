@@ -87,6 +87,18 @@
 #define   RTL9601D_CPU_TAG_INSERT		BIT(8)
 #define RTL9601D_CPU_TAG_LEN			8
 
+#define RTL9601D_P_MISC(x)			(0x20004 + (x) * 0x400)
+#define   RTL9601D_P_MISC_RX_SHORT		BIT(2)
+
+/* What to do with frames to the PON that match no classification rule */
+#define RTL9601D_CF_CFG				0x1600c
+#define   RTL9601D_CF_CFG_PON			BIT(3)
+#define   RTL9601D_CF_CFG_NO_MATCH		GENMASK(1, 0)
+#define   RTL9601D_CF_CFG_NO_MATCH_NOT_PON	1
+
+#define RTL9601D_UNHIOL_CFG			0x23040
+#define   RTL9601D_UNHIOL_CFG_IPG_COMP		BIT(0)
+
 #define RTL9601D_CHIP_INFO			0x10004
 #define   RTL9601D_CHIP_INFO_EN			(0xaU << 28)
 #define   RTL9601D_CHIP_INFO_ID			GENMASK(15, 0)
@@ -1043,8 +1055,9 @@ static int rtl9601d_start_loop_detect(struct rtl960x_dsa *priv)
 {
 	int ret;
 
+	/* The probes must not reach the network of the operator */
 	ret = regmap_write(priv->map, RTL9601D_RLDP_PORTS,
-			   dsa_user_ports(priv->ds));
+			   dsa_user_ports(priv->ds) & ~BIT(priv->soc->pon_port));
 	if (ret)
 		return ret;
 
@@ -1547,6 +1560,16 @@ static void rtl960x_dsa_mac_link_up(struct phylink_config *config,
 		     val);
 }
 
+static void rtl960x_dsa_phylink_fixed_state(struct dsa_switch *ds, int port,
+					    struct phylink_link_state *state)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	/* Keep phylink from changing the carrier the PON driver has set */
+	if (port == priv->soc->pon_port)
+		state->link = netif_carrier_ok(dsa_to_port(ds, port)->user);
+}
+
 static const struct phylink_mac_ops rtl960x_dsa_phylink_mac_ops = {
 	.mac_select_pcs	= rtl960x_dsa_mac_select_pcs,
 	.mac_config	= rtl960x_dsa_mac_config,
@@ -1560,6 +1583,7 @@ static const struct dsa_switch_ops rtl960x_dsa_ops = {
 	.teardown		= rtl960x_dsa_teardown,
 	.preferred_default_local_cpu_port = rtl960x_dsa_preferred_default_local_cpu_port,
 	.phylink_get_caps	= rtl960x_dsa_phylink_get_caps,
+	.phylink_fixed_state	= rtl960x_dsa_phylink_fixed_state,
 	.port_bridge_join	= rtl960x_port_bridge_join,
 	.port_bridge_leave	= rtl960x_port_bridge_leave,
 	.port_pre_bridge_flags	= rtl960x_port_pre_bridge_flags,
@@ -1751,6 +1775,7 @@ static const struct rtl960x_soc_data rtl9607c_soc_data = {
 	.cpu_tag_enable = rtl9607c_cpu_tag_enable,
 	.set_max_len = rtl9607c_set_max_len,
 	.phylink_get_caps = rtl9607c_phylink_get_caps,
+	.pon_port = RTL960X_MAX_PORTS,
 };
 
 static unsigned int rtl9601d_pcs_inband_caps(struct phylink_pcs *pcs,
@@ -1850,7 +1875,11 @@ static void rtl9601d_phylink_get_caps(struct dsa_switch *ds, int port,
 	case 3:
 		rtl960x_cpu_port_get_caps(config);
 		break;
-	/* The PON port 2 is not supported yet */
+	case 2:
+		__set_bit(PHY_INTERFACE_MODE_INTERNAL,
+			  config->supported_interfaces);
+		config->mac_capabilities = MAC_2500FD;
+		break;
 	default:
 		break;
 	}
@@ -1963,6 +1992,35 @@ static int rtl9601d_storm_setup(struct rtl960x_dsa *priv)
 	return 0;
 }
 
+/* Prepare the switch for the PON port, before the PON driver probes. */
+static int rtl9601d_pon_setup(struct rtl960x_dsa *priv)
+{
+	const u8 ports[] = { priv->soc->pon_port, priv->soc->cpu_port };
+	int i, ret;
+
+	/* An OMCI message is shorter than an Ethernet frame */
+	for (i = 0; i < ARRAY_SIZE(ports); i++) {
+		ret = regmap_set_bits(priv->map, RTL9601D_P_MISC(ports[i]),
+				      RTL9601D_P_MISC_RX_SHORT);
+		if (ret)
+			return ret;
+	}
+
+	/* The vendor firmware sets this. It affects the trap of OMCI messages. */
+	ret = regmap_set_bits(priv->map, RTL9601D_UNHIOL_CFG,
+			      RTL9601D_UNHIOL_CFG_IPG_COMP);
+	if (ret)
+		return ret;
+
+	/* Without a rule, a frame has no GEM port it could be sent to */
+	return regmap_update_bits(priv->map, RTL9601D_CF_CFG,
+				  RTL9601D_CF_CFG_PON |
+				  RTL9601D_CF_CFG_NO_MATCH,
+				  RTL9601D_CF_CFG_PON |
+				  FIELD_PREP(RTL9601D_CF_CFG_NO_MATCH,
+					     RTL9601D_CF_CFG_NO_MATCH_NOT_PON));
+}
+
 static int rtl9601d_setup(struct rtl960x_dsa *priv)
 {
 	int port, ret;
@@ -1981,6 +2039,10 @@ static int rtl9601d_setup(struct rtl960x_dsa *priv)
 		return ret;
 
 	ret = rtl9601d_storm_setup(priv);
+	if (ret)
+		return ret;
+
+	ret = rtl9601d_pon_setup(priv);
 	if (ret)
 		return ret;
 
@@ -2049,6 +2111,7 @@ static const struct rtl960x_soc_data rtl9601d_soc_data = {
 	.phylink_get_caps = rtl9601d_phylink_get_caps,
 	.sds_pcs_ops = &rtl9601d_pcs_ops,
 	.sds_port = 0,
+	.pon_port = 2,
 	.has_loop_detect = true,
 };
 
