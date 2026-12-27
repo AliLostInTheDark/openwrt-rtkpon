@@ -8,18 +8,12 @@ config agent 'main'
 	option reset_mib '0'
 	# Turn the laser on at boot and let the ONU range. Off: it only listens.
 	option transmit '1'
-	# VLAN the LAN side sends untagged, added and removed by the PON driver (0: none).
-	# Set by omci-vlan from the LAN VLAN mode; edit omci.vlan instead.
-	option untag_vlan '0'
 	# LAN VLAN -> network VLAN, 'WAN:LAN', e.g. '100:10' (repeat the list).
 	#list vlan_translate '100:10'
-	# Stack a network S-tag over a LAN C-tag, 'S:C'.
-	#list vlan_stack '200:30'
 
-	# OLT interoperability policy: auto, generic, nokia-alcl, dasan,
-	# huawei, fiberhome, zte, or unspecified.
+	# OLT interoperability: auto, generic, nokia-alcl, dasan, huawei,
+	# fiberhome, zte or genexis.
 	option olt_profile 'auto'
-	option olt_profile_force 'unspecified'
 
 	# ONU identity. Without a serial number, the empty values are taken from
 	# the vendor's data in the flash, if the board supports it.

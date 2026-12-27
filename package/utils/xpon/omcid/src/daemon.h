@@ -28,7 +28,6 @@ struct omcid_olt_watch {
 /* A VLAN of the network that the user wants under another ID on the LAN */
 struct omcid_vlan_map {
 	u16 wan, lan;
-	bool stacked;	/* @wan is the outer tag over @lan */
 };
 #define OMCID_VLAN_MAPS 16
 

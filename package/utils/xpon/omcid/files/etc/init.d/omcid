@@ -29,7 +29,7 @@ load_factory_identity() {
 }
 
 add_vlan_map() {
-	append vlan_map "$2$1"
+	append vlan_map "$1"
 }
 
 start_service() {
@@ -44,7 +44,6 @@ start_service() {
 	config_get serial main serial
 	config_get password main password
 	config_list_foreach main vlan_translate add_vlan_map
-	config_list_foreach main vlan_stack add_vlan_map s
 
 	mkdir -p /var/run
 	load_factory_identity

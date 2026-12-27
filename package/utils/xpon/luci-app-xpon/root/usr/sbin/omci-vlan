@@ -17,11 +17,6 @@
  * Configured in omci.vlan, applied to the network config and reported on
  * ubus as omci.vlan.
  *
- * A driver that forwards the services in its switch (sfu_untag_vlan) adds
- * and removes the VLAN itself: then pon0 stays the bridge port and the VLAN
- * goes to omci.main.untag_vlan, which omci-agent hands to the driver. A
- * pon0.<vid> port there would tag the switch's frames a second time.
- *
  * With vlan_filtering set on br-lan, its bridge-vlan sections say how each port
  * carries a VLAN, and pon0 is a plain port of it. This needs a PON port that
  * belongs to the switch.
@@ -30,7 +25,7 @@
 import * as uloop from 'uloop';
 import * as ubus from 'ubus';
 import { cursor } from 'uci';
-import { lsdir, readfile, stat, writefile } from 'fs';
+import { lsdir, readfile } from 'fs';
 
 const PON = 'pon0';
 const BRIDGE = 'br-lan';
@@ -177,11 +172,6 @@ function priority_unis() {
 	return filter(xpon?.unis() ?? [], (uni) => uni.pcp != null);
 }
 
-function has_port_priority() {
-	return length(priority_unis()) > 0 ||
-	       readfile(`/sys/class/net/${PON}/device/l2_port_priority`) != null;
-}
-
 /* An interface on pon0 or one of its VLANs makes this ONU a router. */
 function pon_routed(uci) {
 	let routed = false;
@@ -197,7 +187,7 @@ function resolve() {
 	let net = cursor(), bridge = bridge_section(net);
 
 	if (bridge && net.get('network', bridge, 'vlan_filtering') == '1' &&
-	    (pon_is_switch_port() || has_port_priority()))
+	    pon_is_switch_port())
 		return { mode: 'bridge', source: 'network', port: PON };
 	let config = read_config();
 
@@ -250,18 +240,6 @@ function current_port() {
 	return bridge ? filter(pon_ports(uci, bridge), is_pon_port)[0] : null;
 }
 
-/* With switch offload, the driver tags: keep pon0 and set omci.main.untag_vlan. */
-function offload_untag(uci, vid) {
-	if (readfile(`/sys/class/net/${PON}/device/sfu_untag_vlan`) == null)
-		return false;
-
-	if (int(uci.get('omci', 'main', 'untag_vlan') ?? '0') != (vid ?? 0)) {
-		uci.set('omci', 'main', 'untag_vlan', `${vid ?? 0}`);
-		uci.commit('omci');
-	}
-	return true;
-}
-
 /* Routed: take the PON out of br-lan and drop the VLAN device made for it. */
 function unbridge() {
 	let uci = cursor();
@@ -285,8 +263,7 @@ function unbridge() {
 function apply(vid, prio) {
 	let uci = cursor();
 	let bridge = bridge_section(uci);
-	let offload = offload_untag(uci, vid);
-	let port = vid && !offload ? `${PON}.${vid}` : PON;
+	let port = vid ? `${PON}.${vid}` : PON;
 	let changed = false;
 
 	if (!bridge) {
@@ -341,13 +318,6 @@ function sync_port_priority(vlan_table) {
 		if (uni.pcp != pcp && !xpon.uni_set(null, { id: uni.id, pcp }))
 			warn(`omci-vlan: could not set the priority of ${uni.name}\n`);
 	}
-
-	let path = `/sys/class/net/${PON}/device/l2_port_priority`;
-	let current = readfile(path);
-	let wanted = join(' ', map([ 'lan2', 'lan1' ], priority));
-
-	if (current != null && trim(current) != wanted && writefile(path, wanted) == null)
-		warn('omci-vlan: could not apply LAN priority\n');
 }
 
 function update() {
@@ -355,8 +325,7 @@ function update() {
 
 	if (next.mode == 'bridge') {
 		/* The simple modes may have left pon0.<vid> in the bridge */
-		if (pon_is_switch_port())
-			next.port = apply(null, null);
+		next.port = apply(null, null);
 		sync_port_priority(true);
 	} else if (next.mode == 'routed') {
 		unbridge();
@@ -374,7 +343,7 @@ function update() {
 }
 
 /* board.d generates this inventory; PON and the CPU conduit are not jacks. */
-function tagging_ports() {
+function lan_ports() {
 	let board;
 
 	try {
@@ -387,9 +356,7 @@ function tagging_ports() {
 	let present = {};
 
 	for (let port in ports) {
-		/* This driver's control mask currently supports LAN1 and LAN2. */
-		if ((port == 'lan1' || port == 'lan2') &&
-		    readfile(`/sys/class/net/${port}/ifindex`) != null)
+		if (port && port != PON && readfile(`/sys/class/net/${port}/ifindex`) != null)
 			present[port] = true;
 	}
 	return sort(keys(present));
@@ -400,17 +367,13 @@ let object = conn.publish('omci.vlan', {
 		/* rpcd adds the session to every call made over HTTP */
 		args: { ubus_rpc_session: '' },
 		call: () => {
-			let supported = readfile(`/sys/class/net/${PON}/device/sfu_lan_tagged`) != null;
+			let reserved = [];
 
-			let reserved = map(match(readfile(`/sys/class/net/${PON}/device/l2_vlan_reserved`) ?? '', /[0-9]+/g) ?? [], (v) => int(v[0]));
 			for (let vid = SWITCH_RESERVED_VID; pon_is_switch_port() && vid < 4095; vid++)
 				push(reserved, vid);
-			return { ...state, port_vlan: pon_is_switch_port() || has_port_priority(),
-				 port_priority: has_port_priority(),
-				 untagged_management: stat('/usr/sbin/omci-management') != null,
-				 lan_ports: tagging_ports(),
-				 reserved_vids: reserved, port_tagging: supported,
-				 port_tagging_ports: supported ? tagging_ports() : [] };
+			return { ...state, port_vlan: pon_is_switch_port(),
+				 port_priority: length(priority_unis()) > 0,
+				 lan_ports: lan_ports(), reserved_vids: reserved };
 		}
 	}
 });

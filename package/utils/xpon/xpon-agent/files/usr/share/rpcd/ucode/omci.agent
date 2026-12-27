@@ -29,8 +29,6 @@ let last_config_signature = null;
 let retry_polls = 0;
 
 const MAX_EVENTS = 64;
-const GPON_REACTIVATE_PATH = '/sys/class/net/pon0/device/reactivate';
-const GPON_LOG_PATH = '/proc/gpon_log';
 
 /* The netlink interface of the xPON core, on the targets that have it. */
 let core = null;
@@ -897,20 +895,7 @@ const methods = {
 	events: {
 		args: { device: 0 },
 		call: function(request) {
-			let device = device_arg(request);
-			let raw_log = readfile(GPON_LOG_PATH);
-			let gpon_log = [];
-
-			if (raw_log) {
-				let lines = filter(split(trim(raw_log), '\n'), (l) => length(trim(l)) > 0);
-				if (length(lines) > 40)
-					lines = slice(lines, length(lines) - 40);
-				gpon_log = lines;
-			}
-			return {
-				events: event_log[`${device}`] || [],
-				gpon_log: gpon_log
-			};
+			return { events: event_log[`${device_arg(request)}`] || [] };
 		}
 	},
 
@@ -926,8 +911,6 @@ const methods = {
 			apply_uci_section(section, device);
 			if (core)
 				driver_bounced = !!core.restart();
-			else if (access(GPON_REACTIVATE_PATH))
-				driver_bounced = !!writefile(GPON_REACTIVATE_PATH, '1\n');
 			record_event(device, 'control',
 				driver_bounced ? 'Manual PON re-registration triggered (O1->O5)' : 'Manual OMCI MIB reset & re-apply triggered');
 			return { success: true, driver_bounced: driver_bounced };
@@ -942,8 +925,11 @@ const methods = {
  * call the same in-process ucode -> C binding -> Generic Netlink function.
  */
 const config_listener = event_bus?.listener('config.change', config_change);
-/* Retry boot-time release until accepted, then honour manual TX holds.
- * Changing transmit from 0 to 1 requests a new release. */
+/*
+ * Drivers with their own core start with the transmitter held (allow_tx): retry
+ * the release until it is accepted, then honour manual holds. Changing transmit
+ * from 0 to 1 requests a new release. With the xPON core, omcid does this.
+ */
 let transmit_applied = false;
 let transmit_policy = null;
 function sync_transmit(fresh) {
@@ -967,136 +953,13 @@ function sync_transmit(fresh) {
 	transmit_applied = current != null && trim(current) == '1';
 }
 
-/*
- * The VLAN the LAN side sends untagged, for drivers that offload it
- * (sfu_untag_vlan): the switch pushes it upstream and pops it downstream.
- * 0 leaves every service tagged on the LAN.
- */
-function sync_untag_vlan(fresh) {
-	let path = `${PON_SYSFS}/sfu_untag_vlan`;
-	let current = readfile(path);
-	if (current == null)
-		return;
-
-	let vid = int(uci_main(fresh).untag_vlan ?? '0');
-	if (vid == null || vid < 0 || vid > 4094)
-		vid = 0;
-	if (int(trim(current)) != vid)
-		writefile(path, `${vid}`);
-}
-
-/* V2802RH physical port 1 is LAN1, port 0 is LAN2. */
-function sync_lan_tagged(fresh) {
-	let path = `${PON_SYSFS}/sfu_lan_tagged`;
-	let current = readfile(path);
-	if (current == null)
-		return;
-	if (fresh)
-		uci.unload('omci');
-	let config = uci.get_all('omci', 'vlan') || {};
-	let mask = (config.lan1_tagged == '1' ? 2 : 0) |
-		   (config.lan2_tagged == '1' ? 1 : 0);
-
-	if (int(trim(current)) != mask)
-		writefile(path, `${mask}`);
-}
-
-/*
- * A bridge port pon0.N means "the LAN sends VLAN N untagged". With a driver
- * that offloads that (sfu_untag_vlan), pon0.N would tag the switch's frames
- * a second time: bridge pon0 itself and keep the intent in untag_vlan. Runs
- * on every poll, so a bridge saved from LuCI is corrected within seconds.
- */
-function migrate_pon_vlan_ports() {
-	if (readfile(`${PON_SYSFS}/sfu_untag_vlan`) == null)
-		return;
-
-	let net = cursor(), vid = 0, changed = false;
-
-	net.foreach('network', 'device', (section) => {
-		let ports = section.ports, out = [], hit = false;
-
-		if (section.vlan_filtering == '1')
-			return;
-
-		if (type(ports) != 'array')
-			return;
-		for (let port in ports) {
-			let m = match(port, /^pon0\.([0-9]+)$/);
-
-			if (m) {
-				hit = true;
-				vid = vid || int(m[1]);
-				port = 'pon0';
-			}
-			if (index(out, port) < 0)
-				push(out, port);
-		}
-		if (hit) {
-			net.set('network', section['.name'], 'ports', out);
-			changed = true;
-		}
-	});
-	if (!changed)
-		return;
-
-	net.commit('network');
-	if (!int(uci_main(true).untag_vlan ?? '0') && vid >= 1 && vid <= 4094) {
-		uci.set('omci', 'main', 'untag_vlan', `${vid}`);
-		uci.commit('omci');
-	}
-	warn(`omci: replaced bridge port pon0.${vid} with pon0; the switch now adds VLAN ${vid}\n`);
-	event_bus.call('network', 'reload', {});
-}
-
-/*
- * Manual LAN-side VLANs for drivers that offload them (sfu_vlan_map):
- * vlan_translate 'WAN:LAN' and vlan_stack 'S:C'. They win over what the
- * OLT's VLAN rules ask for.
- */
-function vlan_map_entries(out, list, mode) {
-	for (let entry in (type(list) == 'array' ? list : (list ? [ list ] : []))) {
-		let m = match(trim(`${entry}`), /^([0-9]+):([0-9]+)$/);
-		let wan = m ? int(m[1]) : 0, lan = m ? int(m[2]) : 0;
-
-		if (wan >= 1 && wan <= 4094 && lan >= 1 && lan <= 4094)
-			push(out, `${mode}${wan}:${lan}`);
-	}
-}
-
-function sync_vlan_map(fresh) {
-	let path = `${PON_SYSFS}/sfu_vlan_map`;
-	let current = readfile(path);
-	if (current == null)
-		return;
-
-	let main = uci_main(fresh), entries = [];
-
-	vlan_map_entries(entries, main.vlan_translate, 't');
-	vlan_map_entries(entries, main.vlan_stack, 's');
-	let want = join(' ', entries);
-	/* A zero-byte write never reaches the driver: a newline clears the map. */
-	if (trim(current) != want)
-		writefile(path, `${want}\n`);
-}
-
-/* In EPON mode epon-oamd owns the LAN VLAN rewrite (CTC Port VLAN). */
+/* In EPON mode there is no OMCI. */
 function pon_mode_epon() {
-	return trim(readfile(`${XPON_SYSFS}/mode_current`) ?? '') == 'epon';
-}
-
-/* omci-vlanscan clears the LAN VLAN rewrite while it probes pon0. */
-function vlanscan_running() {
-	let pid = int(trim(readfile('/var/run/omci-vlanscan.pid') ?? ''));
-
-	return pid > 0 && readfile(`/proc/${pid}/comm`) != null;
+	return (core ? core.status()?.mode : trim(readfile(`${XPON_SYSFS}/mode_current`) ?? '')) == 'epon';
 }
 
 const config_poll = interval(CONFIG_POLL_MS, () => {
-	let epon = pon_mode_epon();
-
-	/* EPON: no OMCI; only the transmitter permission and the bridge check. */
-	if (!epon) {
+	if (!pon_mode_epon()) {
 		auto_apply('poll');
 		let dev = device_from_section(uci_main(false));
 		let live_stat = omci.status(dev, true);
@@ -1104,12 +967,6 @@ const config_poll = interval(CONFIG_POLL_MS, () => {
 			observe_status(dev, live_stat);
 	}
 	sync_transmit(false);
-	migrate_pon_vlan_ports();
-	if (vlanscan_running() || epon)
-		return;
-	sync_untag_vlan(false);
-	sync_vlan_map(false);
-	sync_lan_tagged(false);
 });
 
 /*
@@ -1130,20 +987,10 @@ function boot_mark(what) {
 
 /* Best-effort boot-time UCI application with no external execution. */
 if (!pon_mode_epon()) {
-	boot_mark('loaded');
 	wait_for_omcid();
-	boot_mark('omcid ready');
 	auto_apply('startup');
-	boot_mark('identity applied');
+	boot_mark(last_applied_signature != null ? 'identity applied' : 'omcid does not answer, will retry');
 }
-
 sync_transmit(true);
-boot_mark(transmit_applied ? 'transmitter released' : 'transmitter held or release pending');
-migrate_pon_vlan_ports();
-if (!pon_mode_epon()) {
-	sync_untag_vlan(true);
-	sync_vlan_map(true);
-	sync_lan_tagged(true);
-}
 
 return { 'omci.agent': methods };

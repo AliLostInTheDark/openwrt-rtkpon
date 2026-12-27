@@ -809,8 +809,7 @@ static void map_vlan(const struct omcid *ctx, struct omci_backend_service *s)
 		if (ctx->vlan_map[i].wan != s->vlan)
 			continue;
 		s->uni_vlan = ctx->vlan_map[i].lan;
-		s->uni_mode = ctx->vlan_map[i].stacked ? OMCI_UNI_VLAN_STACKED :
-							 OMCI_UNI_VLAN_TRANSLATE;
+		s->uni_mode = OMCI_UNI_VLAN_TRANSLATE;
 	}
 }
 

@@ -10,12 +10,10 @@
 
 #include <arpa/inet.h>
 #include <errno.h>
-#include <glob.h>
 #include <linux/if_packet.h>
 #include <net/ethernet.h>
 #include <net/if.h>
 #include <poll.h>
-#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -341,84 +339,6 @@ static void usage(void)
 	exit(2);
 }
 
-/*
- * A driver that forwards services in its switch (sfu_offload) sends their
- * replies to the LAN, not to pon0, and its LAN VLAN rewrite (sfu_untag_vlan,
- * sfu_vlan_map) also applies to pon0: an untagged probe would leave tagged.
- * Clear all three while scanning; PAUSE_PID tells omci-agent to wait.
- */
-#define PAUSE_PID "/var/run/omci-vlanscan.pid"
-
-static const char *const pause_attrs[] = {
-	"sfu_offload", "sfu_untag_vlan", "sfu_vlan_map",
-};
-static const char *const pause_vals[] = { "0", "0", "\n" };
-
-static struct {
-	char path[256];
-	char val[128];
-} paused[3];
-
-static void attr_write(const char *path, const char *val)
-{
-	FILE *f = fopen(path, "w");
-
-	if (f) {
-		fputs(val, f);
-		fclose(f);
-	}
-}
-
-static void offload_restore(void)
-{
-	unsigned int i;
-
-	for (i = 0; i < 3; i++) {
-		if (paused[i].path[0])
-			attr_write(paused[i].path, paused[i].val);
-		paused[i].path[0] = 0;
-	}
-	unlink(PAUSE_PID);
-}
-
-static void offload_signal(int sig)
-{
-	offload_restore();
-	_exit(128 + sig);
-}
-
-static void offload_pause(void)
-{
-	char pattern[64], pid[16];
-	unsigned int i;
-	glob_t g;
-	FILE *f;
-
-	snprintf(pid, sizeof(pid), "%d\n", getpid());
-	attr_write(PAUSE_PID, pid);
-	atexit(offload_restore);
-	signal(SIGINT, offload_signal);
-	signal(SIGTERM, offload_signal);
-
-	for (i = 0; i < 3; i++) {
-		snprintf(pattern, sizeof(pattern), "/sys/class/xpon/*/device/%s",
-			 pause_attrs[i]);
-		if (glob(pattern, 0, NULL, &g))
-			continue;
-		f = fopen(g.gl_pathv[0], "r");
-		if (f) {
-			/* sfu_vlan_map: a newline clears the map, keep it */
-			if (!fgets(paused[i].val, sizeof(paused[i].val), f))
-				snprintf(paused[i].val, sizeof(paused[i].val), "\n");
-			fclose(f);
-			snprintf(paused[i].path, sizeof(paused[i].path), "%s",
-				 g.gl_pathv[0]);
-			attr_write(paused[i].path, pause_vals[i]);
-		}
-		globfree(&g);
-	}
-}
-
 int main(int argc, char **argv)
 {
 	const char *ifname = "pon0";
@@ -492,7 +412,6 @@ int main(int argc, char **argv)
 	}
 	memcpy(mac, ifr.ifr_hwaddr.sa_data, ETH_ALEN);
 
-	offload_pause();
 	for (i = 0; i < nprobes; i++) {
 		size_t len;
 
@@ -510,7 +429,6 @@ int main(int argc, char **argv)
 	}
 	receive(fd, wait_s * 1000);
 	close(fd);
-	offload_restore();
 
 	if (json) {
 		printf("[");

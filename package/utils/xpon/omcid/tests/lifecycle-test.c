@@ -97,15 +97,14 @@ static void test_vlan_map(void)
 {
 	struct omcid ctx = {};
 
-	CHECK(!parse_vlan_map(&ctx, " 100:10 s200:30") && ctx.vlan_maps == 2);
-	CHECK(ctx.vlan_map[0].wan == 100 && ctx.vlan_map[0].lan == 10 &&
-	      !ctx.vlan_map[0].stacked);
-	CHECK(ctx.vlan_map[1].wan == 200 && ctx.vlan_map[1].lan == 30 &&
-	      ctx.vlan_map[1].stacked);
+	CHECK(!parse_vlan_map(&ctx, " 100:10 200:30") && ctx.vlan_maps == 2);
+	CHECK(ctx.vlan_map[0].wan == 100 && ctx.vlan_map[0].lan == 10);
+	CHECK(ctx.vlan_map[1].wan == 200 && ctx.vlan_map[1].lan == 30);
 	CHECK(!parse_vlan_map(&ctx, "") && !ctx.vlan_maps);
 	CHECK(parse_vlan_map(&ctx, "100:4095") == -EINVAL);
 	CHECK(parse_vlan_map(&ctx, "100:10x") == -EINVAL);
 	CHECK(parse_vlan_map(&ctx, "100") == -EINVAL);
+	CHECK(parse_vlan_map(&ctx, "s200:30") == -EINVAL);
 }
 
 int main(void)

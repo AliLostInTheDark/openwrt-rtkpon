@@ -490,26 +490,22 @@ static void set_identity(struct omcid *ctx)
 }
 
 /*
- * OMCID_VLAN_MAP: "100:10" gives VLAN 100 of the network the ID 10 on the LAN,
- * and "s200:30" stands for tag 200 over tag 30.
+ * OMCID_VLAN_MAP: "100:10" gives VLAN 100 of the network the ID 10 on the LAN.
  */
 static int parse_vlan_map(struct omcid *ctx, const char *list)
 {
 	unsigned int wan, lan;
-	bool stacked;
 	int len;
 
 	ctx->vlan_maps = 0;
 	for (list += strspn(list, " "); *list; list += len) {
-		stacked = *list == 's';
-		list += stacked;
 		if (sscanf(list, "%u:%u %n", &wan, &lan, &len) != 2 ||
 		    !wan || wan > 4094 || !lan || lan > 4094)
 			return -EINVAL;
 		if (ctx->vlan_maps == OMCID_VLAN_MAPS)
 			return -ENOSPC;
 		ctx->vlan_map[ctx->vlan_maps++] = (struct omcid_vlan_map) {
-			.wan = wan, .lan = lan, .stacked = stacked,
+			.wan = wan, .lan = lan,
 		};
 	}
 	return 0;

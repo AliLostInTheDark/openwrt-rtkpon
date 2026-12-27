@@ -269,15 +269,8 @@ collect() {
 	show "$XPON/config/transmit" "$XPON/tables/gems" \
 	     "$PON/gpon_state" "$PON/gpon_events" "$PON/allow_tx" "$PON/gpon_ber" \
 	     "$PON/ploam_log" "$PON/ploam_trace" "$PON/pon_counters" "$PON/tcont_stats"
-	if [ -r /proc/gpon_health ]; then
-		section "Realtek GPON"
-		show /proc/gpon_health /proc/gpon_timing /proc/gpon_prov /proc/gpon_log
-		if [ "$full" = 1 ]; then
-			show /proc/gpon /proc/ethdump
-		fi
-		if command -v omci-report >/dev/null 2>&1; then
-			if [ "$full" = 1 ]; then run omci-report $mask_values; else run omci-report -b $mask_values; fi
-		fi
+	if command -v omci-report >/dev/null 2>&1; then
+		if [ "$full" = 1 ]; then run omci-report $mask_values; else run omci-report -b $mask_values; fi
 	fi
 
 	section "OMCI"
@@ -294,9 +287,7 @@ collect() {
 	show "$PON/epon_state" "$PON/epon_register" "$PON/epon_oam_link" "$PON/epon_holdover" /var/run/epon-oamd.json
 
 	section "LAN VLAN and switch offload"
-	show "$PON/sfu_untag_vlan" "$PON/sfu_lan_tagged" "$PON/sfu_vlan_map" "$PON/sfu_offload"
-	show "$PON/l2_offload" "$PON/l2_offload_bindings" "$PON/l2_offload_counters" \
-	     /sys/module/rtl9602c_eth/parameters/lan_tx_steer
+	show "$PON/l2_offload" "$PON/l2_offload_bindings" "$PON/l2_offload_counters"
 	run ubus call omci.vlan status
 
 	section "Packet engine"
