@@ -5,6 +5,7 @@
 #include <linux/cleanup.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
+#include <linux/dsa/tag_rtl8_4ap.h>
 #include <linux/etherdevice.h>
 #include <linux/ethtool.h>
 #include <linux/interrupt.h>
@@ -16,6 +17,7 @@
 #include <linux/regmap.h>
 #include <linux/reset.h>
 #include <linux/timer.h>
+#include <net/dst_metadata.h>
 #include <net/page_pool/helpers.h>
 
 #include "rtl960x_gmac.h"
@@ -55,11 +57,18 @@
  * @rx_ring_size: RX descriptors, a power of two from 16 to 4096
  * @tx_ring_size: TX descriptors, a power of two
  * @io_cmd: GMAC_IO_CMD without the enable bits
+ * @cputagcr: GMAC_CPUTAGCR, the format of the CPU tags in TX descriptors
+ * @cputag1cr: GMAC_CPUTAG1CR
+ * @has_pon: the switch has a PON port, whose OMCI messages are shorter than an
+ *	Ethernet frame
  */
 struct rtl960x_gmac_soc_data {
 	u32 rx_ring_size;
 	u32 tx_ring_size;
 	u32 io_cmd;
+	u32 cputagcr;
+	u32 cputag1cr;
+	bool has_pon;
 };
 
 struct rtl960x_gmac {
@@ -149,6 +158,9 @@ static void rtl960x_gmac_set_rx_mode(struct net_device *dev)
 	 */
 	if (dev->flags & IFF_PROMISC)
 		rcr |= RCR_ACCEPT_ALLPHYS;
+
+	if (priv->soc->has_pon)
+		rcr |= RCR_ACCEPT_RUNT;
 
 	if ((dev->flags & (IFF_PROMISC | IFF_ALLMULTI)) ||
 	    !netdev_mc_empty(dev)) {
@@ -288,10 +300,13 @@ static void rtl960x_gmac_init_hw(struct rtl960x_gmac *priv)
 	/* CPUTAGCR_EN_RX bit of GMAC_CPUTAGCR register and TX_OPTS2_CPUTAG of
 	 * TX field descriptor make the CPU NIC itself handle the cpu tag frames,
 	 * from removing on switch->CPU and adding on CPU->switch respectively.
-	 * That is not needed as the DSA tag driver handles it.
+	 * That is not needed as the DSA tag driver handles it, except for the
+	 * frames to a PON port, see linux/dsa/tag_rtl8_4ap.h.
 	 */
 	regmap_write(priv->map32, GMAC_CPUTAGCR, 0);
-	regmap_write(priv->map32, GMAC_CPUTAG1CR, 0);
+	if (priv->soc->cputagcr)
+		regmap_write(priv->map32, GMAC_CPUTAGCR, priv->soc->cputagcr);
+	regmap_write(priv->map32, GMAC_CPUTAG1CR, priv->soc->cputag1cr);
 
 	/* Program the RX/TX ring bases. */
 	regmap_write(priv->map32, GMAC_RXFDP, priv->rx_ring_dma);
@@ -348,7 +363,9 @@ static void rtl960x_gmac_unmask_irqs(struct rtl960x_gmac *priv)
 static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
 {
 	struct net_device *dev = priv->dev;
-	int done = 0;
+	int min_len, done = 0;
+
+	min_len = priv->soc->has_pon ? ETH_HLEN : ETH_ZLEN;
 
 	while (done < budget) {
 		struct rtl960x_rx_desc *d = &priv->rx_ring[priv->rx_head];
@@ -377,7 +394,7 @@ static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
 		 */
 		len = FIELD_GET(DESC_LEN_MASK, opts1);
 		if ((opts1 & (DESC_FS | DESC_LS)) != (DESC_FS | DESC_LS) ||
-		    len < ETH_ZLEN + ETH_FCS_LEN || len > RX_MAX_FRAME_LEN) {
+		    len < min_len + ETH_FCS_LEN || len > RX_MAX_FRAME_LEN) {
 			dev->stats.rx_errors++;
 			goto rearm_same;
 		}
@@ -503,15 +520,33 @@ static void rtl960x_gmac_tx_timer(struct timer_list *t)
 	napi_schedule(&priv->napi);
 }
 
+/* Let the GMAC insert the CPU tag of a frame to a stream of the PON port */
+static void rtl960x_gmac_set_pon_tag(struct rtl960x_tx_desc *d, u32 *opts1,
+				     u32 port_id)
+{
+	u32 port = FIELD_GET(RTL8_4AP_META_PORT, port_id);
+	u32 stream = FIELD_GET(RTL8_4AP_META_STREAM, port_id);
+
+	*opts1 |= RTL9601D_TX_OPTS1_KEEP | RTL9601D_TX_OPTS1_DISLRN |
+		  RTL9601D_TX_OPTS1_PSEL;
+	d->opts2 = TX_OPTS2_CPUTAG | RTL9601D_TX_OPTS2_EFID;
+	d->opts3 = FIELD_PREP(RTL9601D_TX_OPTS3_PORTMASK, BIT(port)) |
+		   FIELD_PREP(RTL9601D_TX_OPTS3_STREAM, stream);
+}
+
 static netdev_tx_t rtl960x_gmac_start_xmit(struct sk_buff *skb,
 					   struct net_device *dev)
 {
+	struct metadata_dst *md_dst = skb_metadata_dst(skb);
 	struct rtl960x_gmac *priv = netdev_priv(dev);
 	struct rtl960x_tx_desc *d;
-	bool tx_empty, last;
+	bool tx_empty, last, pon;
 	u32 opts1, next;
 	dma_addr_t dma;
 	int len;
+
+	pon = priv->soc->has_pon && md_dst &&
+	      md_dst->type == METADATA_HW_PORT_MUX;
 
 	scoped_guard(spinlock, &priv->tx_lock) {
 		rtl960x_gmac_tx_reclaim(priv);
@@ -528,7 +563,8 @@ static netdev_tx_t rtl960x_gmac_start_xmit(struct sk_buff *skb,
 			return NETDEV_TX_BUSY;
 		}
 
-		if (skb_put_padto(skb, TX_MIN_LEN))
+		/* An OMCI message must keep its length */
+		if (!pon && skb_put_padto(skb, TX_MIN_LEN))
 			return NETDEV_TX_OK;	/* skb freed by skb_put_padto */
 		len = skb->len;
 
@@ -545,9 +581,14 @@ static netdev_tx_t rtl960x_gmac_start_xmit(struct sk_buff *skb,
 		d = &priv->tx_ring[priv->tx_head];
 		priv->tx_skb[priv->tx_head] = skb;
 		d->addr = dma;
+		d->opts2 = 0;
+		d->opts3 = 0;
 		d->opts4 = 0;
 		opts1 = DESC_OWN | DESC_FS | DESC_LS | TX_DESC_CRC |
 			FIELD_PREP(DESC_LEN_MASK, len) | (last ? DESC_EOR : 0);
+		if (pon)
+			rtl960x_gmac_set_pon_tag(d, &opts1,
+						 md_dst->u.port_info.port_id);
 		dma_wmb();
 		d->opts1 = opts1;
 		dma_wmb();
@@ -722,6 +763,7 @@ static int rtl960x_gmac_probe(struct platform_device *pdev)
 		eth_hw_addr_random(dev);
 
 	netif_carrier_off(dev);
+	netif_keep_dst(dev);
 
 	priv = netdev_priv(dev);
 	priv->dev = dev;
@@ -814,6 +856,15 @@ static const struct rtl960x_gmac_soc_data rtl9601d_gmac_data = {
 	.rx_ring_size = 128,
 	.tx_ring_size = 256,
 	.io_cmd = RTL960X_IO_CMD_CONFIG,
+	.cputagcr = FIELD_PREP_CONST(CPUTAGCR_TSIZE, CPUTAGCR_SIZE_8B) |
+		    FIELD_PREP_CONST(CPUTAGCR_SWITCH, CPUTAGCR_FMT_9601D) |
+		    FIELD_PREP_CONST(CPUTAGCR_RSIZE_L, CPUTAGCR_SIZE_8B) |
+		    FIELD_PREP_CONST(CPUTAGCR_PROTOCOL_MASK,
+				     CPUTAGCR_PROTO_MASK_8370) |
+		    FIELD_PREP_CONST(CPUTAGCR_PROTOCOL_VAL,
+				     CPUTAGCR_PROTO_8370),
+	.cputag1cr = CPUTAG1CR_SID | CPUTAG1CR_9601D,
+	.has_pon = true,
 };
 
 static const struct of_device_id rtl960x_gmac_of_match[] = {
