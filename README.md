@@ -35,7 +35,8 @@ image, and don't share one built with private settings in `files/`.
 The `luci` and `packages` feeds come from
 [AliLostInTheDark/luci](https://github.com/AliLostInTheDark/luci) and
 [AliLostInTheDark/packages](https://github.com/AliLostInTheDark/packages),
-branch `vsol-rtkpon`: upstream plus a few changes these devices use.
+branches `master` and `vsol-rtkpon`: upstream plus a few changes these devices
+use.
 
 ## Layout
 
