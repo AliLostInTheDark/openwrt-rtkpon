@@ -1110,12 +1110,14 @@ export function result_name(r) {
 const ploam_down = {
 	'1': 'Upstream_Overhead', '2': 'Serial_Number_Mask', '3': 'Assign_ONU-ID',
 	'4': 'Ranging_Time', '5': 'Deactivate_ONU-ID', '6': 'Disable_Serial_Number',
+	'7': 'Configure_VP/VC',
 	'8': 'Encrypted_Port-ID', '9': 'Request_Password', '10': 'Assign_Alloc-ID',
 	'11': 'No_Message', '12': 'POPUP', '13': 'Request_Key',
 	'14': 'Configure_Port-ID', '15': 'PEE', '16': 'Change_Power_Level',
 	'17': 'PST', '18': 'BER_Interval', '19': 'Key_Switching_Time',
 	'20': 'Extended_Burst_Length', '21': 'PON-ID', '22': 'Swift_POPUP',
-	'23': 'Ranging_Adjustment', '24': 'Sleep_Allow'
+	'23': 'Ranging_Adjustment', '24': 'Sleep_Allow',
+	'129': 'Disable_Serial_Number (vendor)'
 };
 
 const ploam_up = {

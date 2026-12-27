@@ -39,6 +39,8 @@ for d in /sys/bus/platform/devices/*.packet-engine; do
 	[ -d "$d" ] && ETH=$d && break
 done
 omci_status=$(ubus call omci.agent status 2>/dev/null)
+core=	# the xPON core that answers over netlink
+xpon-diag state >/dev/null 2>&1 && core=1
 taurus=
 grep -qs 'realtek,taurus' /proc/device-tree/compatible && taurus=1
 
@@ -191,6 +193,60 @@ collect_taurus() {
 	dmesg
 }
 
+# What the OLT or the ONU has refused comes first: it is what most reports are
+# about. The rest is needed to find out why.
+collect_core() {
+	local u= brief=-b
+	[ "$unmasked" = 1 ] && u=--unmasked
+	[ "$full" = 1 ] && brief=
+
+	section "Refused by the OLT or the ONU"
+	run xpon-diag rejects
+
+	section "System"
+	run date
+	run uptime
+	show /etc/openwrt_release /proc/version
+	run cat /tmp/sysinfo/model
+
+	section "PON state"
+	run xpon-diag state $u
+
+	section "OMCI"
+	printf -- '--- ubus call omci.agent status\n%s\n' "$omci_status"
+	show /tmp/omcid-olt-diag.txt /etc/omci/olt-profiles.conf
+	run omcictl mib list
+	run logread -e omcid
+
+	section "PLOAM and OMCI trace"
+	run xpon-diag status
+	if [ -r /sys/kernel/debug/xpon-diag/trace ]; then
+		run omci-report -d /sys/kernel/debug/xpon-diag/trace $brief
+	else
+		echo "No trace. For one that covers the registration, install kmod-xpon-diag,"
+		echo "run \"xpon-diag boot on\", restart, and run xpon-report again."
+	fi
+
+	[ "$olt_only" = 1 ] && return
+
+	section "Network"
+	run ip -s -d link show
+	run bridge link show
+	run bridge vlan show
+	show /proc/net/dev
+
+	section "Settings"
+	run uci show xpon
+	run uci show omci
+	run uci show network
+
+	section "Kernel log (PON)"
+	dmesg | grep -iE 'pon|omci|ploam|bosa' 2>&1
+
+	section "Kernel log"
+	dmesg
+}
+
 collect() {
 	[ -n "$taurus" ] && { collect_taurus; return; }
 	section "System"
@@ -290,7 +346,9 @@ trap 'exit 1' HUP INT TERM
 [ "$unmasked" = 1 ] || build_mask "$mask"
 
 run_collect() {
-	if [ "$olt_only" = 1 ]; then
+	if [ -n "$core" ]; then
+		collect_core
+	elif [ "$olt_only" = 1 ]; then
 		collect_olt
 	else
 		collect

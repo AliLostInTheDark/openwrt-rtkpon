@@ -4,18 +4,21 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
+PKG_FLAGS:=nonshared
+PKG_FILE_DEPENDS:=$(TOPDIR)/target/linux/generic/files/include/uapi/linux/xpon.h
 
 include $(INCLUDE_DIR)/package.mk
+include $(INCLUDE_DIR)/kernel.mk
 
 define Package/xpon-agent
   SECTION:=utils
   CATEGORY:=Utilities
   SUBMENU:=xPON
   TITLE:=Unified xPON userspace control plane (GPON OMCI + EPON OAM)
-  DEPENDS:=@(TARGET_realtek_luna||TARGET_taurus) \
+  DEPENDS:=@(TARGET_realtek_luna||TARGET_realtek_rtl9601||TARGET_taurus) \
 	+omcid +omci-vlanscan +TARGET_realtek_luna:omci-management \
 	+ucode +libucode +ucode-mod-fs +ucode-mod-log +ucode-mod-math \
 	+ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop \
@@ -37,7 +40,30 @@ define Build/Prepare
 	$(CP) ./src/. $(PKG_BUILD_DIR)/
 endef
 
+# The targets that still have their own PON core do not have this interface.
+ifdef CONFIG_TARGET_realtek_rtl9601
+  define Build/Compile/xpon
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) \
+		-fPIC -Wall -Wextra -Werror \
+		-I$(STAGING_DIR)/usr/include \
+		-isystem $(LINUX_DIR)/user_headers/include \
+		-o $(PKG_BUILD_DIR)/xpon.so \
+		$(PKG_BUILD_DIR)/xpon_ucode.c \
+		-shared $(TARGET_LDFLAGS) -lucode -lm
+  endef
+
+  define Package/xpon-agent/install/xpon
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/xpon.so $(1)/usr/lib/ucode/xpon.so
+	$(INSTALL_DIR) $(1)/usr/share/ucode/xpon
+	$(INSTALL_DATA) ./files/usr/share/ucode/xpon/diag.uc \
+		$(1)/usr/share/ucode/xpon/diag.uc
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/usr/sbin/xpon-diag $(1)/usr/sbin/xpon-diag
+  endef
+endif
+
 define Build/Compile
+	$(call Build/Compile/xpon)
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_CPPFLAGS) \
 		-fPIC -Wall -Wextra -Werror \
 		-I$(STAGING_DIR)/usr/include \
@@ -53,6 +79,8 @@ endef
 define Package/xpon-agent/install
 	$(INSTALL_DIR) $(1)/usr/lib/ucode
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/omci.so $(1)/usr/lib/ucode/omci.so
+
+	$(call Package/xpon-agent/install/xpon,$(1))
 
 	$(INSTALL_DIR) $(1)/usr/share/ucode/omci
 	$(INSTALL_DATA) ./files/usr/share/ucode/omci/mib.uc \

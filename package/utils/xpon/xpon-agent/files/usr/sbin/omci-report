@@ -7,7 +7,8 @@
  * and the datapath the OLT provisioned. Reads files only, so a copy of a
  * trace can be analysed off the board too.
  *
- *   omci-report [-t omcid-trace] [-p ploamcap] [-b] [-q]
+ *   omci-report [-t omcid-trace] [-p ploamcap] [-d xpon-diag-trace] [-b] [-q]
+ *     -d  read PLOAM and OMCI from a trace of the xpon-diag module instead
  *     -b  brief: leave out the message-by-message conversation
  *     -q  no PLOAM section (OMCI only)
  *
@@ -18,16 +19,17 @@ import { readfile } from 'fs';
 import * as g from 'omci.g988';
 
 let trace_path = '/tmp/omcid-trace.txt', ploam_path = '/proc/ploamcap';
-let brief = false, with_ploam = true;
+let diag_path = null, brief = false, with_ploam = true;
 
 for (let i = 0; i < length(ARGV); i++) {
 	switch (ARGV[i]) {
 	case '-t': trace_path = ARGV[++i]; break;
 	case '-p': ploam_path = ARGV[++i]; break;
+	case '-d': diag_path = ARGV[++i]; break;
 	case '-b': brief = true; break;
 	case '-q': with_ploam = false; break;
 	default:
-		warn('usage: omci-report [-t omcid-trace] [-p ploamcap] [-b] [-q]\n');
+		warn('usage: omci-report [-t omcid-trace] [-p ploamcap] [-d xpon-diag-trace] [-b] [-q]\n');
 		exit(2);
 	}
 }
@@ -37,6 +39,33 @@ function lines(path) {
 
 	return data ? split(trim(data), '\n') : null;
 }
+
+/* Turn a trace of xpon-diag into the records of the other two sources. */
+function load_diag(path) {
+	let out = { ploam: [], omci: [] }, state = 0;
+
+	for (let line in lines(path) ?? []) {
+		let m = match(line, /^\[ *([0-9]+)\.([0-9]+)\] xpon[0-9]+ (.*)$/);
+
+		if (!m)
+			continue;
+		let us = +m[1] * 1000000 + int(m[2], 10), text = m[3];
+
+		if ((m = match(text, /^STATE O[0-9]+ -> O([0-9]+)/)))
+			state = m[1];
+		else if ((m = match(text, /^PLOAM_(RX|TX) (O[0-9]+ )?onu=([0-9]+) .*\(0x([0-9a-f]+)\) .*data=([^ ]+)$/)))
+			push(out.ploam, sprintf('olt1 0 %d %s %s 0 0 %02x%s%s', us,
+						m[1] == 'RX' ? 'd' : 'u',
+						m[2] ? substr(trim(m[2]), 1) : state, +m[3], m[4],
+						m[5] == '[masked]' ? '00000000000000000000 masked' : m[5]));
+		else if ((m = match(text, /^OMCI_(RX|TX) .* pdu=([0-9a-f]+)$/)))
+			push(out.omci, `# ms ${us / 1000}`,
+			     `${m[1] == 'RX' ? 'rx' : 'tx'} 0 0 0 ${m[2]}`);
+	}
+	return out;
+}
+
+const diag = diag_path ? load_diag(diag_path) : null;
 
 function secs(ms, base) {
 	return sprintf('%8.3f', (ms - base) / 1000.0);
@@ -66,7 +95,7 @@ let ploam = { records: [], onu_id: null, eqd: null, alloc: {}, ports: {},
 	      encrypted: {}, counts: {}, dropped: 0 };
 
 function load_ploam() {
-	let l = lines(ploam_path);
+	let l = diag ? diag.ploam : lines(ploam_path);
 
 	for (let line in l ?? []) {
 		let f = split(line, ' ');
@@ -86,6 +115,8 @@ function load_ploam() {
 		m.ms = +f[2] / 1000.0;
 		m.state = m.last_state = +f[4];
 		m.hex = f[7];
+		if (f[8])
+			m.info = '<redacted>';
 
 		/* The OLT sends each message up to three times, and the ONU answers each. */
 		let n = length(ploam.records), prev = null;
@@ -104,12 +135,14 @@ function load_ploam() {
 		let key = (down ? 'OLT ' : 'ONU ') + m.name;
 
 		ploam.counts[key] = (ploam.counts[key] ?? 0) + 1;
+		if (m.onu != 255)
+			ploam.onu_id ??= m.onu;
 		if (!down)
 			continue;
 		let d = g.bytes(substr(f[7], 4, 20));
 
 		switch (m.id) {
-		case 3: ploam.onu_id = d[0]; break;
+		case 3: if (!f[8]) ploam.onu_id = d[0]; break;
 		case 4: ploam.eqd = m.info; break;
 		case 10: {
 			let id = (d[0] << 4) | (d[1] >> 4);
@@ -255,7 +288,7 @@ function note_identity(req, resp) {
 }
 
 function load_trace() {
-	let l = lines(trace_path), ms = 0;
+	let l = diag ? diag.omci : lines(trace_path), ms = 0;
 
 	if (!l)
 		return false;
