@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/realtek,rtl9601d-pon.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Realtek RTL9601D PON MAC
+
+maintainers:
+  - Ifran Ali <khanu.i.i.k.2000@gmail.com>
+
+description:
+  The RTL9601D has a GPON MAC, a packet buffer for the PON and a SerDes for
+  the optical module. The PON is a port of the Ethernet switch, which also has
+  the registers of the SerDes.
+
+properties:
+  compatible:
+    const: realtek,rtl9601d-pon
+
+  reg:
+    items:
+      - description: GPON MAC
+      - description: PON packet buffer
+
+  reg-names:
+    items:
+      - const: gpon
+      - const: buffer
+
+  interrupts:
+    maxItems: 1
+
+  resets:
+    maxItems: 1
+
+  memory-region:
+    items:
+      - description: Memory for upstream packets
+      - description: Memory for downstream packets
+
+  memory-region-names:
+    items:
+      - const: upstream
+      - const: downstream
+
+  realtek,switch:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The Ethernet switch.
+
+  xpon-phys:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    maxItems: 1
+    description: The PON SerDes.
+
+  bobs:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    maxItems: 1
+    description: The laser driver of the optical module.
+
+  xpon-unis:
+    $ref: /schemas/types.yaml#/definitions/phandle-array
+    description: The LAN ports of the switch, in the order of the OMCI UNIs.
+
+  leds: true
+
+  led-names:
+    minItems: 1
+    maxItems: 2
+    items:
+      enum:
+        - pon
+        - los
+
+  phy:
+    type: object
+    additionalProperties: false
+
+    properties:
+      compatible:
+        const: realtek,rtl9601d-pon-serdes
+
+      "#xpon-phy-cells":
+        const: 0
+
+    required:
+      - compatible
+      - "#xpon-phy-cells"
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - resets
+  - memory-region
+  - memory-region-names
+  - realtek,switch
+  - xpon-phys
+  - phy
+
+additionalProperties: false
+
+examples:
+  - |
+    pon@1b700000 {
+        compatible = "realtek,rtl9601d-pon";
+        reg = <0x1b700000 0x10000>, <0x1bf00000 0x10000>;
+        reg-names = "gpon", "buffer";
+        interrupts = <8>;
+        resets = <&pon_rst 5>;
+        memory-region = <&pon_us_pool>, <&pon_ds_pool>;
+        memory-region-names = "upstream", "downstream";
+        realtek,switch = <&switch0>;
+        xpon-phys = <&pon_serdes>;
+        bobs = <&bosa>;
+        xpon-unis = <&port_lan1>, <&port_lan2>;
+
+        pon_serdes: phy {
+            compatible = "realtek,rtl9601d-pon-serdes";
+            #xpon-phy-cells = <0>;
+        };
+    };
