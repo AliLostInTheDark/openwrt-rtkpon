@@ -1,0 +1,39 @@
+From ade8c3af0da40a01e2368ce99a49b8dd1bd9f8c4 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Sun, 27 Dec 2026 06:21:36 +0530
+Subject: [PATCH] random_seed: do not wait for the kernel RNG during boot
+
+getrandom() with GRND_NONBLOCK fails until the kernel has initialized its
+random number generator. json-c then reads /dev/urandom. Since Linux 5.18,
+that read first tries to collect enough entropy, which takes 256 timer
+ticks or more. This is over 2.5 seconds with HZ=100.
+
+The seed only protects the hash table against collisions. Use
+GRND_INSECURE in this case, which never waits. Kernels before 5.6 do not
+know the flag and still use /dev/urandom.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ random_seed.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/random_seed.c b/random_seed.c
+index 0ea57e0..c71c7a1 100644
+--- a/random_seed.c
++++ b/random_seed.c
+@@ -192,7 +192,15 @@ static int get_getrandom_seed(int *seed)
+ 		if (errno == ENOSYS) /* syscall not available in kernel */
+ 			return -1;
+ 		if (errno == EAGAIN) /* entropy not yet initialized */
++		{
++#ifdef GRND_INSECURE
++			/* Reading /dev/urandom may wait until it is */
++			ret = getrandom(seed, sizeof(*seed), GRND_INSECURE);
++			if (ret == sizeof(*seed))
++				return 0;
++#endif
+ 			return -1;
++		}
+ 
+ 		fprintf(stderr, "error from getrandom(): %s", strerror(errno));
+ 		return -1;
