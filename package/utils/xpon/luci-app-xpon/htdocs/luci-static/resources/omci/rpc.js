@@ -31,7 +31,7 @@ return baseclass.extend({
 	mibDelete: declare('mib_delete', [ 'device', 'class_id', 'entity_id' ], {}),
 	mibReset: declare('mib_reset', [ 'device' ], {}),
 	apply: declare('apply', [ 'device' ], {}),
-	events: declare('events', [ 'device' ], { events: [], gpon_log: [] }),
+	events: declare('events', [ 'device' ], { events: [] }),
 	reRegister: declare('re_register', [ 'device' ], {}),
 	vlanStatus: rpc.declare({ object: 'omci.vlan', method: 'status', expect: { '': {} } })
 });

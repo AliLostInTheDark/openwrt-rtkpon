@@ -74,13 +74,13 @@ function epon() {
 return baseclass.extend({
 	__init__: function() {
 		return ui.menu.load().then(L.bind(function(tree) {
-			var net = (((tree.children || {}).admin || {}).children || {}).network || {};
-			var nodes = net.children || {};
+			var pon = (((tree.children || {}).admin || {}).children || {}).pon || {};
+			var nodes = pon.children || {};
 
-			if (nodes.omci)
-				return this.start(gpon, 'admin/network/omci/status');
-			if (nodes.epon)
-				return this.start(epon, 'admin/network/epon/status');
+			if (nodes.omci && nodes.omci.satisfied)
+				return this.start(gpon, 'admin/pon/omci/status');
+			if (nodes.epon && nodes.epon.satisfied)
+				return this.start(epon, 'admin/pon/epon/status');
 		}, this));
 	},
 

@@ -15,6 +15,7 @@ var vendorSections = {
 	vendor_genexis: true
 };
 
+/* The categories offered, in this order, with the classes that each one takes. */
 var groups = {
 	inventory: function(c) { return c.category_name === 'equipment' || c.category_name === 'management'; },
 	gpon: function(c) { return c.category_name === 'ani'; },
@@ -71,12 +72,19 @@ function load() {
 	return Promise.all([ omci.classList(0), omci.mibList(0) ]);
 }
 
-function render(group, data, title, description) {
+var groupLabels = {
+	inventory: _('Equipment'), gpon: _('ANI'), bridge: _('UNI and layer 2'), multicast: _('Multicast'),
+	voice: _('Voice'), performance: _('Performance'), other: _('Other'), nokia: _('Nokia / ALCL'),
+	huawei: _('Huawei'), zte: _('ZTE'), fiberhome: _('FiberHome'), ctc: _('CTC'), genexis: _('Genexis')
+};
+
+function render(data) {
 	widgets.style();
 	var classes = data[0] || [], objects = data[1] || [];
 	var writable = L.hasViewPermission();
-	var predicate = groups[group] || groups.other;
 	var byId, groupClasses, createButton;
+	var groupFilter = E('select', { 'class': 'cbi-input-select', 'id': 'omci-mib-group-filter' },
+		Object.keys(groupLabels).map(function(key) { return E('option', { 'value': key }, groupLabels[key]); }));
 	var originFilter = E('select', { 'class': 'cbi-input-select', 'id': 'omci-mib-origin-filter' }, [
 		E('option', { 'value': 'all' }, _('All origins')),
 		E('option', { 'value': 'olt_any', 'title': _('Every instance the OLT created or changed.') },
@@ -92,7 +100,7 @@ function render(group, data, title, description) {
 	function updateCatalog() {
 		byId = {};
 		classes.forEach(function(c) { byId[c.class_id] = c; });
-		groupClasses = classes.filter(predicate).sort(function(a, b) { return a.class_id - b.class_id; });
+		groupClasses = classes.filter(groups[groupFilter.value]).sort(function(a, b) { return a.class_id - b.class_id; });
 	}
 
 	function reloadObjects() {
@@ -217,7 +225,7 @@ function render(group, data, title, description) {
 	function renderTable() {
 		var filtered = objects.filter(function(o) {
 			var c = byId[o.class_id] || { category_name: 'unknown', flags: 0 };
-			return predicate(c) && originMatches(o);
+			return groups[groupFilter.value](c) && originMatches(o);
 		});
 		count.textContent = _('%d object(s)').format(filtered.length);
 		if (createButton)
@@ -262,6 +270,10 @@ function render(group, data, title, description) {
 	updateCatalog();
 	if (writable)
 		createButton = modalButton(_('Create MIB object'), 'action', function() { showEditor(null); });
+	groupFilter.addEventListener('change', function() {
+		updateCatalog();
+		renderTable();
+	});
 	originFilter.addEventListener('change', function() {
 		var opt = originFilter.options[originFilter.selectedIndex];
 
@@ -271,8 +283,10 @@ function render(group, data, title, description) {
 	renderTable();
 
 	return layout.apply(E([], [
-		E('h2', {}, title), E('p', {}, description),
+		E('h2', {}, _('MIB Editor')),
+		E('p', {}, _('The managed entities by category. A change applies to the live MIB at once; the OLT may replace it.')),
 		E('div', { 'class': 'cbi-section omci-mib-filter' }, [
+			E('label', { 'for': 'omci-mib-group-filter' }, _('Category')), groupFilter,
 			E('label', { 'for': 'omci-mib-origin-filter' }, _('Origin')), originFilter, count, originHelp
 		]),
 		tableRoot,

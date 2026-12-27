@@ -5,8 +5,8 @@
 'require ui';
 
 /*
- * Shared GPON/EPON status widgets: optical power against the module's own
- * warning and alarm levels (the class window when it has none),
+ * Shared GPON/EPON status widgets: optical readings against the module's own
+ * warning and alarm levels (its rated window when it has none),
  * the activation stages, and what saving a setting costs. Colours come from
  * the Slate tokens, with LuCI's generic variables as the fallback.
  */
@@ -17,31 +17,31 @@ var CSS = [
 	'.xpon-panel>h4{margin:0 0 10px;padding:0;border:0;font-size:13px;font-weight:600;color:var(--text-2,var(--text-color-medium,#555))}',
 	'.xpon-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--surface-2,var(--background-color-medium,#eef0f3));color:var(--text-2,var(--text-color-medium,#555))}',
 	'.xpon-pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}',
-	'.xpon-ok{background:var(--success-soft,rgba(16,185,129,.12));color:var(--success,#047857)}',
-	'.xpon-warn{background:var(--warn-soft,rgba(245,158,11,.14));color:var(--warn,#b45309)}',
-	'.xpon-bad{background:var(--danger-soft,rgba(220,38,38,.1));color:var(--danger,#dc2626)}',
+	'.xpon-ok{background:var(--success-soft,rgba(16,185,129,.12));color:var(--success,var(--success-color-high,#047857))}',
+	'.xpon-warn{background:var(--warn-soft,rgba(245,158,11,.14));color:var(--warn,var(--warn-color-high,#b45309))}',
+	'.xpon-bad{background:var(--danger-soft,rgba(220,38,38,.1));color:var(--danger,var(--error-color-high,#dc2626))}',
 	'.xpon-gauge-head{display:flex;align-items:center;justify-content:space-between;gap:8px}',
 	'.xpon-gauge-title{font-weight:600}',
 	'.xpon-gauge-value{margin:6px 0 12px;font-size:34px;font-weight:650;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}',
-	'.xpon-gauge-value small{margin-left:6px;font-size:14px;font-weight:500;letter-spacing:0;color:var(--text-3,var(--text-color-low,#888))}',
+	'.xpon-gauge-value small{margin-left:6px;font-size:14px;font-weight:500;letter-spacing:0;color:var(--text-3,var(--text-color-medium,#888))}',
 	'.xpon-gauge-bar{position:relative;height:10px;border-radius:999px;background:var(--surface-3,var(--background-color-low,#e5e7eb))}',
 	'.xpon-gauge-window{position:absolute;top:0;bottom:0;border-radius:999px;background:var(--accent-soft,rgba(16,185,129,.18));box-shadow:inset 0 0 0 1px var(--accent-ring,rgba(16,185,129,.4))}',
-	'.xpon-gauge-alarm{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:var(--danger,#dc2626)}',
+	'.xpon-gauge-alarm{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:var(--danger,var(--error-color-high,#dc2626))}',
 	'.xpon-gauge-mark{position:absolute;top:-4px;width:4px;height:18px;margin-left:-2px;border-radius:2px;background:var(--text,var(--text-color-highest,#111));box-shadow:0 0 0 2px var(--surface,var(--background-color-high,#fff))}',
-	'.xpon-gauge-scale{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-3,var(--text-color-low,#888))}',
+	'.xpon-gauge-scale{display:flex;justify-content:space-between;margin-top:6px;font-size:11px;font-variant-numeric:tabular-nums;color:var(--text-3,var(--text-color-medium,#888))}',
 	'.xpon-gauge-note{margin-top:8px;font-size:12px;color:var(--text-2,var(--text-color-medium,#555))}',
 	'.xpon-stages{display:flex;gap:4px;margin:2px 0 12px;container-type:inline-size}',
-	'.xpon-stage{flex:1 1 0;min-width:0;padding:7px 4px;border-radius:var(--radius-sm,8px);text-align:center;font-size:12px;font-weight:600;line-height:1.25;background:var(--surface-2,var(--background-color-medium,#eef0f3));color:var(--text-3,var(--text-color-low,#888))}',
+	'.xpon-stage{flex:1 1 0;min-width:0;padding:7px 4px;border-radius:var(--radius-sm,8px);text-align:center;font-size:12px;font-weight:600;line-height:1.25;background:var(--surface-2,var(--background-color-medium,#eef0f3));color:var(--text-3,var(--text-color-medium,#888))}',
 	'.xpon-stage span{display:block;overflow:hidden;font-size:11px;font-weight:500;white-space:nowrap;text-overflow:ellipsis}',
-	'.xpon-stage.done{background:var(--accent-soft,rgba(16,185,129,.14));color:var(--accent,#047857)}',
-	'.xpon-stage.current{background:var(--accent,#047857);color:var(--on-accent,#fff)}',
-	'.xpon-stage.fail{background:var(--danger-soft,rgba(220,38,38,.1));color:var(--danger,#dc2626)}',
+	'.xpon-stage.done{background:var(--accent-soft,rgba(16,185,129,.14));color:var(--accent,var(--success-color-high,#047857))}',
+	'.xpon-stage.current{background:var(--accent,var(--success-color-low,#047857));color:var(--on-accent,#fff)}',
+	'.xpon-stage.fail{background:var(--danger-soft,rgba(220,38,38,.1));color:var(--danger,var(--error-color-high,#dc2626))}',
 	'.xpon-stage-text{margin:0;color:var(--text-2,var(--text-color-medium,#555))}',
 	'.xpon-cost{display:inline-flex;align-items:center;gap:5px;margin-right:6px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;vertical-align:1px}',
 	'.xpon-cost::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}',
-	'.xpon-cost-live{background:var(--success-soft,rgba(16,185,129,.12));color:var(--success,#047857)}',
+	'.xpon-cost-live{background:var(--success-soft,rgba(16,185,129,.12));color:var(--success,var(--success-color-high,#047857))}',
 	'.xpon-cost-next{background:var(--info-soft,rgba(59,130,246,.1));color:var(--info,#1d4ed8)}',
-	'.xpon-cost-drop{background:var(--warn-soft,rgba(245,158,11,.14));color:var(--warn,#b45309)}',
+	'.xpon-cost-drop{background:var(--warn-soft,rgba(245,158,11,.14));color:var(--warn,var(--warn-color-high,#b45309))}',
 	'.xpon-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 16px;font-size:12px;color:var(--text-2,var(--text-color-medium,#555))}',
 	'.xpon-legend>div{display:flex;align-items:center;flex-wrap:wrap}',
 	'.xpon-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}',
@@ -51,9 +51,9 @@ var CSS = [
 	'.xpon-lead{margin:0 0 12px;overflow-wrap:anywhere}',
 	'.xpon-report-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-bottom:12px}',
 	/* The PON pages are read-outs: an arrow, not the text I-beam, except where one types. */
-	'body:is([data-page^="admin-network-omci"],[data-page^="admin-network-xpon"],[data-page^="admin-network-epon"]) #maincontent{cursor:default}',
-	'body:is([data-page^="admin-network-omci"],[data-page^="admin-network-xpon"],[data-page^="admin-network-epon"]) #maincontent :is(input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset]),textarea){cursor:text}',
-	'body:is([data-page^="admin-network-omci"],[data-page^="admin-network-xpon"],[data-page^="admin-network-epon"]) #maincontent :is(a[href],button,select,summary,label[for],.cbi-button,.btn){cursor:pointer}',
+	'body[data-page^="admin-pon"] #maincontent{cursor:default}',
+	'body[data-page^="admin-pon"] #maincontent :is(input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset]),textarea){cursor:text}',
+	'body[data-page^="admin-pon"] #maincontent :is(a[href],button,select,summary,label[for],.cbi-button,.btn){cursor:pointer}',
 	/* Stage names need about 80px each; below that the sentence says where it stands. */
 	'@container (max-width:420px){.xpon-stage span{display:none}.xpon-stage{padding:8px 2px}}',
 	'@media (max-width:600px){.xpon-panel{padding:14px}.xpon-gauge-value{font-size:28px}}',
@@ -117,14 +117,17 @@ return baseclass.extend({
 	},
 
 	/*
-	 * @g: title, value (dBm or null), scale min/max, the class window lo/hi
-	 * with the names of its edges, note, the text for no reading, and the
-	 * module's levels (limits), which replace the class window when known.
+	 * @g: title, value (or null), unit (dBm by default), decimals, scale
+	 * min/max, the rated window lo/hi with the names of its edges, how close
+	 * to an edge is worth a warning (near), note, the text for no reading, and
+	 * the module's levels (limits), which replace the rated window when known.
 	 */
 	gauge: function(g) {
 		var span = g.max - g.min, pct = function(v) { return clamp((v - g.min) / span * 100, 0, 100); };
 		var v = g.value, m = g.limits, pill, cls, margin = '', ticks = [], note = g.note, i;
 		var lo = m ? m.warnLo : g.lo, hi = m ? m.warnHi : g.hi;
+		var unit = g.unit || 'dBm', digits = g.digits == null ? 2 : g.digits;
+		var distance = function(d) { return '%s %s'.format(d.toFixed(g.unit ? digits : 1), g.unit || 'dB'); };
 		var loName = m ? _('the low warning') : g.loName, hiName = m ? _('the high warning') : g.hiName;
 
 		if (v == null) {
@@ -136,7 +139,7 @@ return baseclass.extend({
 		} else if (v < lo || v > hi) {
 			pill = m ? _('Warning') : v < lo ? _('Below window') : _('Above window');
 			cls = m ? 'xpon-warn' : 'xpon-bad';
-		} else if (!m && Math.min(v - lo, hi - v) < 3) {
+		} else if (!m && Math.min(v - lo, hi - v) < g.near) {
 			pill = _('Near limit');
 			cls = 'xpon-warn';
 		} else {
@@ -145,33 +148,32 @@ return baseclass.extend({
 		}
 
 		if (v != null)
-			margin = (v >= lo ? _('%.1f dB above %s').format(v - lo, loName) : _('%.1f dB below %s').format(lo - v, loName)) +
+			margin = (v >= lo ? _('%s above %s').format(distance(v - lo), loName) : _('%s below %s').format(distance(lo - v), loName)) +
 				' · ' +
-				(v <= hi ? _('%.1f dB below %s').format(hi - v, hiName) : _('%.1f dB above %s').format(v - hi, hiName));
+				(v <= hi ? _('%s below %s').format(distance(hi - v), hiName) : _('%s above %s').format(distance(v - hi), hiName));
 		if (m)
-			note = [ _('Module: warning %.1f to %.1f dBm, alarm %.1f / %.1f dBm').format(m.warnLo, m.warnHi, m.alarmLo, m.alarmHi),
-				 E('br'), g.note ];
+			note = _('Module: warning %.1f to %.1f dBm, alarm %.1f / %.1f dBm').format(m.warnLo, m.warnHi, m.alarmLo, m.alarmHi);
 
 		/* Round steps; scales are chosen so that the step divides them. */
-		var step = [ 1, 2, 5, 10 ].filter(function(s) { return span / s <= 6; })[0] || 10;
-		for (i = g.min; i <= g.max; i += step)
-			ticks.push(E('span', {}, String(i)));
+		var step = [ 0.2, 1, 2, 5, 10, 25 ].filter(function(s) { return span / s <= 6; })[0];
+		for (i = 0; i <= Math.round(span / step); i++)
+			ticks.push(E('span', {}, String(+(g.min + i * step).toFixed(1))));
 
 		return E('div', { 'class': 'xpon-gauge' }, [
 			E('div', { 'class': 'xpon-gauge-head' }, [
 				E('span', { 'class': 'xpon-gauge-title' }, g.title),
 				E('span', { 'class': 'xpon-pill ' + cls }, pill)
 			]),
-			E('div', { 'class': 'xpon-gauge-value' }, v == null ? '–' : [ v.toFixed(2), E('small', {}, 'dBm') ]),
+			E('div', { 'class': 'xpon-gauge-value' }, v == null ? '–' : [ v.toFixed(digits), E('small', {}, unit) ]),
 			E('div', { 'class': 'xpon-gauge-bar', 'role': 'img',
-				   'aria-label': '%s: %s'.format(g.title, v == null ? pill : v.toFixed(2) + ' dBm') }, [
+				   'aria-label': '%s: %s'.format(g.title, v == null ? pill : '%s %s'.format(v.toFixed(digits), unit)) }, [
 				E('div', { 'class': 'xpon-gauge-window', 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(lo), pct(hi) - pct(lo)) }),
 				m ? E('div', { 'class': 'xpon-gauge-alarm', 'style': 'left:%.2f%%'.format(pct(m.alarmLo)) }) : '',
 				m ? E('div', { 'class': 'xpon-gauge-alarm', 'style': 'left:%.2f%%'.format(pct(m.alarmHi)) }) : '',
 				v == null ? '' : E('div', { 'class': 'xpon-gauge-mark', 'style': 'left:%.2f%%'.format(pct(v)) })
 			]),
 			E('div', { 'class': 'xpon-gauge-scale' }, ticks),
-			E('div', { 'class': 'xpon-gauge-note' }, margin ? [ margin, E('br') ].concat(note) : note)
+			E('div', { 'class': 'xpon-gauge-note' }, margin ? [ margin, E('br'), note ] : note)
 		]);
 	},
 

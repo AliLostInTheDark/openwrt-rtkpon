@@ -155,7 +155,6 @@ return view.extend({
 
 	render: function(data) {
 		var status = data[2], ports = status.lan_ports || [];
-		var taggingPorts = status.port_tagging_ports || [];
 		var bridge = uci.sections('network', 'device').find(function(s) { return s.name == 'br-lan'; });
 		var supported = !!(bridge && status.port_vlan && ports.length);
 		var reserved = status.reserved_vids || [];
@@ -240,7 +239,7 @@ return view.extend({
 		o.value('transparent', _('Transparent (router tags)'));
 		o.value('tagged', _('Tagged (router untagged)'));
 		o.value('olt', _('Control by OLT'));
-		o.description = _('<em>Automatic</em> is Routed when a network interface uses the PON, as on a home gateway, and Transparent otherwise. <em>Control by OLT</em> works like Tagged, using the VLAN that the OLT assigns to untagged traffic. To mix ports, choose Tagged or Control by OLT, then set the port below to Transparent.');
+		o.description = _('<em>Automatic</em> is Routed when a network interface uses the PON, as on a home gateway, and Transparent otherwise. <em>Control by OLT</em> works like Tagged, using the VLAN that the OLT assigns to untagged traffic. To set each port on its own, use the VLAN table.');
 
 		o = s.option(form.Value, 'vid', _('VLAN ID'));
 		o.datatype = 'range(1,4094)';
@@ -260,19 +259,6 @@ return view.extend({
 		o.default = '0';
 		o.depends('mode', 'tagged');
 
-		taggingPorts.forEach(function(port) {
-			o = s.option(form.ListValue, port + '_tagged', _('%s mode').format(port.toUpperCase()));
-			o.value('0', _('Tagged (router untagged)'));
-			o.value('1', _('Transparent (router tags)'));
-			o.depends('mode', 'tagged');
-			o.depends('mode', 'olt');
-			o.retain = true;
-			o.default = '0';
-			o.rmempty = false;
-			if (port == taggingPorts[taggingPorts.length - 1])
-				o.description = _('Set independently for each port. Other VLANs pass unchanged. Needs exactly one untagged service VLAN.');
-		});
-
 		if (supported) {
 			if (uci.get('network', 'lan', '.type') == 'interface') {
 				s = policySection(m.section(form.NamedSection, 'lan', 'interface', _('ONU management')), true);
@@ -283,69 +269,19 @@ return view.extend({
 				o.forcewrite = true;
 				o.description = _('A VLAN from the table below with ONU (CPU) ticked, for example br-lan.1. A port reaches the ONU in this VLAN only, tagged or untagged as set for the port.');
 				o.cfgvalue = function() {
-					var device = uci.get('network', 'lan', 'device') == 'br-onu'
-						? (uci.get('network', 'omci_management', 'ports') || [])[0]
-						: uci.get('network', 'lan', 'device');
+					var device = uci.get('network', 'lan', 'device');
 					return device == 'br-lan' ? 'br-lan.1' : device;
-				};
-				o.write = function(id, value) {
-					if (uci.get('network', 'lan', 'device') == 'br-onu')
-						uci.set('network', 'omci_management', 'ports', [ value ]);
-					else
-						uci.set('network', 'lan', 'device', value);
 				};
 				o.validate = function(id, value) {
 					var match = /^br-lan\.([1-9][0-9]{0,3})$/.exec(value);
 					return match && Number(match[1]) <= 4094 &&
-						reserved.indexOf(Number(match[1])) < 0 ? true : _('Use br-lan.VID with ONU (CPU) membership (1–4094). The service bridge br-lan cannot be a port of br-onu.');
+						reserved.indexOf(Number(match[1])) < 0 ? true : _('Use br-lan.VID with ONU (CPU) membership (1–4094).');
 				};
-				if (status.untagged_management) {
-					o = s.option(form.MultiValue, 'omci_management_ports', _('Untagged management access'));
-					o.optional = true;
-					o.rmempty = true;
-					ports.forEach(function(port) { o.value(port, port.toUpperCase()); });
-					o.description = _('Selected ports reach this ONU’s IPv4 address without a VLAN tag, even when the port is Tagged (router untagged) on the Internet VLAN. Service traffic is not affected.');
-					o.validate = function(id, value) {
-						var existing = uci.get('network', 'omci_management');
-						var collision = uci.sections('network', 'device').some(function(dev) {
-							return dev.name == 'br-onu' && dev['.name'] != 'omci_management';
-						});
-						return !L.toArray(value).length || (!collision && (!existing ||
-							(existing['.type'] == 'device' && existing.name == 'br-onu' && existing.type == 'bridge')))
-							? true : _('The network section omci_management is already used by another device.');
-					};
-					o.write = function(id, value) {
-						var selected = L.toArray(value);
-						var lower = uci.get('network', 'lan', 'device');
-						if (selected.length) {
-							if (lower == 'br-lan')
-								lower = 'br-lan.1';
-							if (lower != 'br-onu') {
-								uci.add('network', 'device', 'omci_management');
-								uci.set('network', 'omci_management', 'type', 'bridge');
-								uci.set('network', 'omci_management', 'name', 'br-onu');
-								uci.set('network', 'omci_management', 'ports', [ lower ]);
-								if (bridge.macaddr)
-									uci.set('network', 'omci_management', 'macaddr', bridge.macaddr);
-								uci.set('network', 'lan', 'device', 'br-onu');
-							}
-							uci.set('network', id, this.option, selected);
-						} else {
-							if (lower == 'br-onu') {
-								uci.set('network', 'lan', 'device',
-									(uci.get('network', 'omci_management', 'ports') || [])[0]);
-								uci.remove('network', 'omci_management');
-							}
-							uci.unset('network', id, this.option);
-						}
-					};
-					o.remove = function(id) { return this.write(id, []); };
-				}
 			}
 
 			s = policySection(m.section(form.GridSection, 'bridge-vlan', _('VLAN table')), true);
 			s.uciconfig = 'network';
-			s.description = _('For each VLAN, choose how each LAN port carries it. <em>Transparent</em>: the router must tag this VLAN. <em>Tagged</em>: the ONU adds and removes the VLAN, so the router sends plain frames; each port can do this on one VLAN only. To move it to another VLAN, turn on Untagged management access above for that port first, then set the old VLAN to Transparent or Not a member. <em>PON</em> carries the VLAN to the OLT. <em>ONU (CPU)</em> gives the ONU itself access to the VLAN.');
+			s.description = _('For each VLAN, choose how each LAN port carries it. <em>Transparent</em>: the router must tag this VLAN. <em>Tagged</em>: the ONU adds and removes the VLAN, so the router sends plain frames; each port can do this on one VLAN only. To move it to another VLAN, first set the old one to Transparent or Not a member. <em>PON</em> carries the VLAN to the OLT. <em>ONU (CPU)</em> gives the ONU itself access to the VLAN.');
 			s.anonymous = true;
 			s.addremove = true;
 			s.sortable = true;
@@ -418,6 +354,18 @@ return view.extend({
 			});
 
 		}
+
+		s = m.section(form.NamedSection, 'main', 'agent', _('VLAN translation'));
+		s.uciconfig = 'omci';
+		s.addremove = false;
+		o = s.option(form.DynamicList, 'vlan_translate', _('Network VLAN:LAN VLAN'));
+		o.placeholder = '100:10';
+		o.description = _('Gives a VLAN of the network another ID on the LAN, in both directions, whatever the OLT asks for.');
+		o.validate = function(id, value) {
+			var match = /^([0-9]+):([0-9]+)$/.exec(value);
+			return !value || (match && [ match[1], match[2] ].every(function(vid) { return +vid >= 1 && +vid <= 4094; })) ?
+				true : _('Expecting two VLAN IDs from 1 to 4094, for example 100:10');
+		};
 
 		s = m.section(form.NamedSection, 'main', 'agent', _('VLAN scan'));
 		s.uciconfig = 'omci';

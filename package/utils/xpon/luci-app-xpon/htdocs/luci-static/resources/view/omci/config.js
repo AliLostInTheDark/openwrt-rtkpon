@@ -6,7 +6,7 @@
 'require xpon.widgets as widgets';
 
 /*
- * Field limits follow the agent's identity parser (net/xpon/omci/identity.c):
+ * Field limits follow the identity parser of omcid (identity.c):
  * fixed-size OMCI string attributes, ASCII only.
  */
 /* @max is a length, or a function of the current value for dual-format fields. */
@@ -86,8 +86,8 @@ function hexLabel(value, text) {
  */
 var applyCost = {
 	enabled: 'drop', serial: 'drop', vendor_id: 'drop',
-	permissive: 'live', fake_omci: 'live', reboot: 'live', transmit: 'live',
-	vlan_translate: 'live', vlan_stack: 'live', olt_profile: 'live', olt_profile_force: 'live',
+	permissive: 'live', fake_omci: 'live', reboot: 'live', transmit: 'drop',
+	olt_profile: 'live', veip_slot: 'next',
 	password: 'next', loid: 'next', loid_password: 'next',
 	hardware_version: 'next', software_version_0: 'next', software_version_1: 'next',
 	equipment_id: 'next', omcc_version: 'next', traffic_management_option: 'next',
@@ -102,7 +102,7 @@ return view.extend({
 	render: function(data) {
 		var m, s, o;
 
-		m = new form.Map('omci', _('GPON OMCI Configuration'),
+		m = new form.Map('omci', _('GPON Settings'),
 			_('ITU-T G.988 OMCI control plane settings. Each option indicates when a saved change takes effect on the OLT. Leave identity fields empty to retain the current values.'));
 
 		s = m.section(form.NamedSection, 'main', 'agent');
@@ -111,12 +111,6 @@ return view.extend({
 		s.tab('agent', _('Agent'));
 		s.tab('identity', _('ONU Identity'));
 		s.tab('capabilities', _('Advertised Capabilities'));
-		s.tab('rewrite', _('VLAN Rewrite'));
-		s.tab('info', _('Info'));
-
-		o = s.taboption('agent', form.Value, 'device', _('OMCI Device'));
-		o.datatype = 'uinteger';
-		o.default = '0';
 
 		/* omci.agent applies only the options present in UCI, and a flag
 		 * left at its default would be removed: write them all. */
@@ -140,30 +134,24 @@ return view.extend({
 		o = s.taboption('agent', form.Flag, 'transmit', _('Optical Transmitter'));
 		o.default = o.enabled;
 		o.rmempty = false;
-		o.description = _('When disabled, the laser stays off and the ONU only receives. A change of this setting interrupts the connection.');
-
-		o = s.taboption('rewrite', form.DynamicList, 'vlan_translate', _('VLAN Translation'));
-		o.datatype = 'string';
-		o.placeholder = '100:10';
-		o.description = _('Pairs of <code>Network VLAN:LAN VLAN</code>. Translates between the LAN VLAN and the network-side VLAN in both directions, overriding OLT-provisioned VLAN rules.');
-
-		o = s.taboption('rewrite', form.DynamicList, 'vlan_stack', _('VLAN Stacking (QinQ)'));
-		o.datatype = 'string';
-		o.placeholder = '200:30';
-		o.description = _('Pairs of <code>S-VLAN:C-VLAN</code>. Pushes the outer S-VLAN tag upstream and strips it downstream.');
+		o.description = _('When disabled, the laser stays off and the ONU only receives.');
 
 		o = s.taboption('agent', form.ListValue, 'olt_profile', _('OLT Interoperability Profile'));
-		o.description = _('Selects vendor-specific ITU-T G.988 workarounds. Does not affect OLT-G vendor identification.');
+		o.description = _('Workarounds for the vendor of the OLT. Auto follows the vendor that the OLT reports.');
 		[ ['auto', _('Auto')], ['generic', _('Generic')], ['nokia-alcl', _('Nokia / Alcatel-Lucent')],
-		  ['dasan', _('DASAN')], ['huawei', _('Huawei')], ['fiberhome', _('FiberHome')], ['zte', _('ZTE')], ['genexis', _('Genexis')],
-		  ['unspecified', _('Unspecified')] ].forEach(function(v) { o.value(v[0], v[1]); });
-		o.default = 'auto';
-
-		o = s.taboption('agent', form.ListValue, 'olt_profile_force', _('Force OLT Profile'));
-		o.description = _('Overrides automatic OLT interoperability profile detection.');
-		[ ['unspecified', _('Auto')], ['generic', _('Generic')], ['nokia-alcl', _('Nokia / Alcatel-Lucent')],
 		  ['dasan', _('DASAN')], ['huawei', _('Huawei')], ['fiberhome', _('FiberHome')], ['zte', _('ZTE')], ['genexis', _('Genexis')] ].forEach(function(v) { o.value(v[0], v[1]); });
-		o.default = 'unspecified';
+		o.default = 'auto';
+		o.rmempty = false;
+		/* olt_profile_force wins over olt_profile: show it, and leave one setting behind. */
+		o.cfgvalue = function(section_id) {
+			var forced = uci.get('omci', section_id, 'olt_profile_force');
+
+			return forced && forced != 'unspecified' ? forced : uci.get('omci', section_id, 'olt_profile');
+		};
+		o.write = function(section_id, value) {
+			uci.set('omci', section_id, 'olt_profile', value);
+			uci.set('omci', section_id, 'olt_profile_force', 'unspecified');
+		};
 
 		o = s.taboption('identity', form.Value, 'serial', _('GPON serial number'));
 		o.placeholder = 'ABCD12345678';
@@ -268,16 +256,16 @@ return view.extend({
 		o.value('', _('Keep Current Value'));
 		[
 			_('Other'),
-			_('SFU'),
-			_('HGU'),
-			_('MDU'),
-			_('SBU'),
-			_('MTU'),
-			_('CBU')
+			_('SFU, single family unit (bridge)'),
+			_('HGU, home gateway unit (router)'),
+			_('MDU, multi-dwelling unit'),
+			_('SBU, single business unit'),
+			_('MTU, multi-tenant unit'),
+			_('CBU, cellular backhaul unit')
 		].forEach(function(name, value) {
 			o.value(String(value), name);
 		});
-		o.description = _('Advertised ONU architecture type (see the Info tab for SFU, HGU, MDU, SBU, MTU, and CBU definitions).');
+		o.description = _('The kind of ONU advertised to the OLT.');
 
 		o = s.taboption('capabilities', form.ListValue, 'uni_count', _('UNI Count'));
 		numericList(o, _('Keep Current Value'), Array.from({ length: 16 }, function(x, i) {
@@ -291,32 +279,7 @@ return view.extend({
 		o.value('6', _('Slot 6 (0x0601)'));
 		o.value('10', _('Slot 10 (0x0A01)'));
 		o.default = '';
-		o.description = _('Virtual Ethernet Interface Point (VEIP) slot ID. Defaults to Slot 6 under the Nokia/ALCL profile and Slot 10 otherwise, then adapts to OLT provisioning.');
-
-		o = s.taboption('info', form.DummyValue, '_info_onu_types', _('ONU Types'));
-		o.rawhtml = true;
-		o.cfgvalue = function() {
-			return [
-				'<strong>SFU</strong> (Single Family Unit): Bridged ONU/ONT; layer-2 forwarding controlled by the OLT.<br>',
-				'<strong>HGU</strong> (Home Gateway Unit): Routed ONU/ONT with integrated gateway and VEIP.<br>',
-				'<strong>MDU</strong> (Multi-Dwelling Unit): Multi-subscriber residential ONU.<br>',
-				'<strong>SBU</strong> (Single Business Unit): Single-tenant business ONU.<br>',
-				'<strong>MTU</strong> (Multi-Tenant Unit): Multi-tenant commercial ONU.<br>',
-				'<strong>CBU</strong> (Cellular Backhaul Unit): Mobile backhaul ONU.'
-			].join('');
-		};
-
-		o = s.taboption('info', form.DummyValue, '_info_terms', _('ITU-T G.984 / G.988 Terms'));
-		o.rawhtml = true;
-		o.cfgvalue = function() {
-			return [
-				'<strong>OMCI / OMCC</strong>: ONU Management and Control Interface / Channel (ITU-T G.988).<br>',
-				'<strong>DBA / DBRu</strong>: Dynamic Bandwidth Assignment / Dynamic Bandwidth Report upstream.<br>',
-				'<strong>FEC</strong>: Forward Error Correction (RS(255,239) on GPON/EPON; shown as On or Off).<br>',
-				'<strong>VEIP</strong>: Virtual Ethernet Interface Point connecting the PON MAC to the HGU router.<br>',
-				'<strong>SLID / LOID</strong>: Subscriber Line ID (PLOAM password) / Logical ONU ID.'
-			].join('');
-		};
+		o.description = _('Virtual Ethernet Interface Point (VEIP) slot ID. Auto starts with slot 6 and follows the slot that the OLT provisions.');
 
 		m.children.forEach(function(section) {
 			section.children.forEach(function(option) {

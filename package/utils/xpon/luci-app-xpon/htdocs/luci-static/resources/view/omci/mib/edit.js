@@ -4,9 +4,7 @@
 
 return view.extend({
 	load: mib.load,
-	render: function(data) {
-		return mib.render('other', data, _('Other'), _('Managed entities outside the equipment, ANI, UNI and layer 2, and multicast groups.'));
-	},
+	render: mib.render,
 	handleSaveApply: null,
 	handleSave: null,
 	handleReset: null

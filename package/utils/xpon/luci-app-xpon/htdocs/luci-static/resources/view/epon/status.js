@@ -99,12 +99,12 @@ function line(s, hw, ddm, limits) {
 		widgets.panel(_('Bring-up'), widgets.stages(bringUp, st[0], st[1], st[2])),
 		widgets.panel(null, widgets.gauge({
 			title: _('Receive'), value: widgets.dbm(ddm.rx_nw), limits: limits.rx,
-			min: -35, max: -5, lo: -27, hi: -3, loName: _('sensitivity'), hiName: _('overload'),
+			min: -35, max: -5, lo: -27, hi: -3, loName: _('sensitivity'), hiName: _('overload'), near: 2,
 			note: _('PX20+ receive window, -27 to -3 dBm'), empty: _('No light'), emptyBad: true
 		})),
 		widgets.panel(null, widgets.gauge({
 			title: _('Transmit'), value: widgets.dbm(ddm.tx_nw), limits: limits.tx,
-			min: -4, max: 6, lo: -1, hi: 4, loName: _('minimum'), hiName: _('maximum'),
+			min: -4, max: 6, lo: -1, hi: 4, loName: _('minimum'), hiName: _('maximum'), near: 0.5,
 			note: _('PX20 launch power, -1 to 4 dBm'), empty: _('Laser off')
 		}))
 	]);
