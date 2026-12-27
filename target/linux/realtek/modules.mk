@@ -56,3 +56,19 @@ define KernelPackage/hasivo-mcu-sensor/description
 endef
 
 $(eval $(call KernelPackage,hasivo-mcu-sensor))
+
+define KernelPackage/xpon-diag
+  SUBMENU:=$(OTHER_MENU)
+  TITLE:=PLOAM and OMCI trace of the xPON core
+  KCONFIG:=CONFIG_XPON_DIAG
+  FILES:=$(LINUX_DIR)/net/xpon/xpon-diag.ko
+  DEPENDS:=@TARGET_realtek_rtl9601 @KERNEL_DEBUG_FS
+endef
+
+define KernelPackage/xpon-diag/description
+ Records the PLOAM and OMCI messages, the changes of the registration state
+ and what the OLT or the ONU has refused in a buffer in debugfs. It can also
+ pass the messages to a packet capture. It is not loaded by default.
+endef
+
+$(eval $(call KernelPackage,xpon-diag))

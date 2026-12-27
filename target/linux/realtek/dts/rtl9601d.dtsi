@@ -60,6 +60,29 @@
 		clock-frequency = <250000000>;
 	};
 
+	/* The I2C controllers divide this clock by (divisor + 1) */
+	i2cclk: clock-i2c {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <31250000>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		pon_ds_pool: pon-pool@1e00000 {
+			reg = <0x01e00000 0x00100000>;
+			no-map;
+		};
+
+		pon_us_pool: pon-pool@1f00000 {
+			reg = <0x01f00000 0x00100000>;
+			no-map;
+		};
+	};
+
 	soc: soc {
 		compatible = "simple-bus";
 		#address-cells = <1>;
@@ -77,6 +100,12 @@
 			compatible = "snps,dw-low-reset";
 			#reset-cells = <1>;
 			reg = <0x600 0x4>;
+		};
+
+		pon_rst: reset-controller@63c {
+			compatible = "snps,dw-low-reset";
+			#reset-cells = <1>;
+			reg = <0x63c 0x4>;
 		};
 
 		spi0: spi@1200 {
@@ -230,6 +259,39 @@
 			};
 		};
 
+		i2c1: i2c@b4 {
+			compatible = "realtek,rtl9601d-i2c";
+			reg = <0xb4 0x4>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			clocks = <&i2cclk>;
+
+			pinctrl-names = "default";
+			pinctrl-0 = <&i2c1_pins>;
+
+			status = "disabled";
+		};
+
+		iomode: pinmux@23018 {
+			compatible = "pinctrl-single";
+			reg = <0x23018 0x4>;
+
+			#pinctrl-cells = <2>;
+			pinctrl-single,bit-per-mux;
+			pinctrl-single,register-width = <32>;
+			pinctrl-single,function-mask = <0x1>;
+
+			i2c1_pins: i2c1-pins {
+				pinctrl-single,bits = <0x0 0x4000 0x4000>;
+			};
+
+			/* Signal detect and TX disable of the optical module */
+			pon_pins: pon-pins {
+				pinctrl-single,bits = <0x0 0x80000 0x80000>;
+			};
+		};
+
 		table {
 			compatible = "realtek,rtl9601d-table", "realtek,otto-table";
 		};
@@ -237,6 +299,33 @@
 		soc_thermal: thermal {
 			compatible = "realtek,rtl9601d-thermal";
 			#thermal-sensor-cells = <0>;
+		};
+	};
+
+	pon: pon@1b700000 {
+		compatible = "realtek,rtl9601d-pon";
+		reg = <0x1b700000 0x10000>, <0x1bf00000 0x10000>;
+		reg-names = "gpon", "buffer";
+
+		resets = <&pon_rst 5>;
+
+		interrupt-parent = <&intc>;
+		interrupts = <8>;
+
+		memory-region = <&pon_us_pool>, <&pon_ds_pool>;
+		memory-region-names = "upstream", "downstream";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&pon_pins>;
+
+		realtek,switch = <&switch0>;
+		xpon-phys = <&pon_serdes>;
+
+		status = "disabled";
+
+		pon_serdes: phy {
+			compatible = "realtek,rtl9601d-pon-serdes";
+			#xpon-phy-cells = <0>;
 		};
 	};
 
