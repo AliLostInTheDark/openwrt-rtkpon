@@ -44,11 +44,16 @@ const CLASS_VLAN_FILTER = 84;
 const CLASS_EXTENDED_VLAN = 171;
 const PBIT_NO_TAG = 15;
 const TAGS_DISCARD = 3;
+/* XPON_RULE_PCP_KEEP */
+const PCP_KEEP = 255;
 
 uloop.init();
 
 let conn = ubus.connect();
 let state = {};
+let xpon;
+
+try { xpon = require('xpon'); } catch (e) {}
 
 function number(value) {
 	let n = int(value ?? '');
@@ -167,8 +172,14 @@ function pon_is_switch_port() {
 	return length(lsdir(`/sys/class/net/${PON}/lower_eth0`)) > 0;
 }
 
+/* The UNIs whose upstream priority the PON driver can set */
+function priority_unis() {
+	return filter(xpon?.unis() ?? [], (uni) => uni.pcp != null);
+}
+
 function has_port_priority() {
-	return readfile(`/sys/class/net/${PON}/device/l2_port_priority`) != null;
+	return length(priority_unis()) > 0 ||
+	       readfile(`/sys/class/net/${PON}/device/l2_port_priority`) != null;
 }
 
 /* An interface on pon0 or one of its VLANs makes this ONU a router. */
@@ -313,18 +324,29 @@ function apply(vid, prio) {
 	return port;
 }
 
-function sync_port_priority() {
+/* The VLAN table can give the frames of a port another upstream priority. */
+function sync_port_priority(vlan_table) {
+	let net = cursor(), bridge = bridge_section(net);
+	let priority = function(port) {
+		let pcp = vlan_table ? number(net.get('network', bridge, `omci_pcp_${port}`)) : null;
+
+		return pcp != null && pcp >= 0 && pcp <= 7 ? pcp : -1;
+	};
+
+	for (let uni in priority_unis()) {
+		let pcp = priority(uni.name);
+
+		if (pcp < 0)
+			pcp = PCP_KEEP;
+		if (uni.pcp != pcp && !xpon.uni_set(null, { id: uni.id, pcp }))
+			warn(`omci-vlan: could not set the priority of ${uni.name}\n`);
+	}
+
 	let path = `/sys/class/net/${PON}/device/l2_port_priority`;
 	let current = readfile(path);
-	if (current == null)
-		return;
-	let net = cursor(), bridge = bridge_section(net), values = [];
-	for (let port in [ 'lan2', 'lan1' ]) {
-		let pcp = number(net.get('network', bridge, `omci_pcp_${port}`) ?? '-1');
-		push(values, pcp != null && pcp >= -1 && pcp <= 7 ? pcp : -1);
-	}
-	let wanted = join(' ', values);
-	if (trim(current) != wanted && writefile(path, wanted) == null)
+	let wanted = join(' ', map([ 'lan2', 'lan1' ], priority));
+
+	if (current != null && trim(current) != wanted && writefile(path, wanted) == null)
 		warn('omci-vlan: could not apply LAN priority\n');
 }
 
@@ -335,16 +357,14 @@ function update() {
 		/* The simple modes may have left pon0.<vid> in the bridge */
 		if (pon_is_switch_port())
 			next.port = apply(null, null);
-		sync_port_priority();
+		sync_port_priority(true);
 	} else if (next.mode == 'routed') {
 		unbridge();
 	} else if (next.error || next.source == 'pending') {
 		next.port = current_port();
 	} else {
 		next.port = apply(next.vid, next.prio);
-		let path = `/sys/class/net/${PON}/device/l2_port_priority`;
-		if (trim(readfile(path) ?? '-1 -1') != '-1 -1')
-			writefile(path, '-1 -1');
+		sync_port_priority(false);
 	}
 
 	if (next.error && next.error != state.error)

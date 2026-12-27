@@ -652,6 +652,7 @@ static int uni_reply_cb(struct nlmsghdr *nlh, void *arg)
 	obj_add_u32(o, "ageing", a[XPON_ATTR_AGEING]);
 	obj_add_u32(o, "us_rate", a[XPON_ATTR_US_RATE]);
 	obj_add_u32(o, "ds_rate", a[XPON_ATTR_DS_RATE]);
+	obj_add_u8(o, "pcp", a[XPON_ATTR_UNI_PCP]);
 	obj_add_u32(o, "netdev_ifindex", a[XPON_ATTR_NETDEV_IFINDEX]);
 	obj_add_str(o, "name", a[XPON_ATTR_NAME]);
 	ucv_array_push(r->value, o);
@@ -1398,17 +1399,21 @@ static uc_value_t *uc_uni_set(uc_vm_t *vm, size_t nargs)
 	struct nl_request req;
 	struct dev_target target;
 	uc_value_t *opts = uc_fn_arg(1);
+	uc_value_t *enabled_opt, *pcp_opt;
+	uint8_t enabled = 0, pcp = 0;
 	uint16_t uni_id;
-	uint8_t enabled;
 	int ret;
 	(void)vm;
 	(void)nargs;
 
+	enabled_opt = ucv_object_get(opts, "enabled", NULL);
+	pcp_opt = ucv_object_get(opts, "pcp", NULL);
 	ret = parse_target(uc_fn_arg(0), &target);
 	if (ret || ucv_type(opts) != UC_OBJECT ||
 	    !parse_u16_arg(ucv_object_get(opts, "id", NULL), &uni_id) || !uni_id ||
-	    !parse_u8_arg(ucv_object_get(opts, "enabled", NULL), &enabled) ||
-	    enabled > 1)
+	    (!enabled_opt && !pcp_opt) ||
+	    (enabled_opt && (!parse_u8_arg(enabled_opt, &enabled) || enabled > 1)) ||
+	    (pcp_opt && !parse_u8_arg(pcp_opt, &pcp)))
 		return failure(-EINVAL, "uni_set invalid arguments");
 
 	ret = open_client(&ctx);
@@ -1419,13 +1424,15 @@ static uc_value_t *uc_uni_set(uc_vm_t *vm, size_t nargs)
 	ret = add_target_attr(&req, &target);
 	if (!ret)
 		ret = add_u16(&req, XPON_ATTR_UNI_ID, uni_id);
-	if (!ret)
+	if (!ret && enabled_opt)
 		ret = add_u8(&req, XPON_ATTR_ENABLED, enabled);
+	if (!ret && pcp_opt)
+		ret = add_u8(&req, XPON_ATTR_UNI_PCP, pcp);
 	if (!ret)
 		ret = request_exec(&ctx, &req, false, NULL, NULL);
 	nl_close(&ctx);
 	if (ret)
-		return failure(ret, "set UNI admin state");
+		return failure(ret, "set UNI");
 	set_error(0, "success");
 	return ucv_boolean_new(true);
 }
