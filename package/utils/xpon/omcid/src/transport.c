@@ -133,6 +133,8 @@ static int enqueue(struct omcid_transport *t, const struct nlmsghdr *n)
 	struct omcid_message *message;
 	unsigned int index;
 
+	if (t->wanted && !t->wanted(n))
+		return 0;
 	if (t->count == OMCID_BACKLOG_MAX)
 		return -ENOBUFS;
 	message = malloc(sizeof(*message));

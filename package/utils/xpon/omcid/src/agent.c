@@ -3633,7 +3633,7 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 	service.tcont_entity_id = get_unaligned_be16(gem->data + 2);
 	tcont = omci_mib_lookup(agent, OMCI_CLASS_TCONT,
 				 service.tcont_entity_id);
-	if (!tcont || get_unaligned_be16(tcont->data) == 0xffff)
+	if (!tcont)
 		return -ENOENT;
 	/* Carry the Alloc-ID: the backend may need it to rebuild the channel. */
 	service.alloc_id = get_unaligned_be16(tcont->data);

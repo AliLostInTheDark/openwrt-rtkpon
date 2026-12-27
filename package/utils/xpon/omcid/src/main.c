@@ -77,6 +77,33 @@ fail:
 	return ret ? ret : ctx->error;
 }
 
+/* A value that the kernel does not have keeps the default of the engine. */
+static void import_identity(struct omci_identity *identity, const struct omcid_config *config)
+{
+	const struct {
+		void *value;
+		size_t len;
+		u16 key;
+		u32 valid;
+	} fields[] = {
+		{ identity->serial_number, 8, OMCI_CONFIG_SERIAL_NUMBER, OMCI_IDENTITY_F_SERIAL_NUMBER },
+		{ identity->vendor_id, 4, OMCI_CONFIG_VENDOR_ID, OMCI_IDENTITY_F_VENDOR_ID },
+		{ identity->password, 10, OMCI_CONFIG_PASSWORD, OMCI_IDENTITY_F_PASSWORD },
+		{ identity->version, OMCI_HARDWARE_VERSION_LEN, OMCI_CONFIG_HARDWARE_VERSION,
+		  OMCI_IDENTITY_F_VERSION },
+		{ identity->equipment_id, OMCI_OLT_EQUIPMENT_ID_LEN, OMCI_CONFIG_EQUIPMENT_ID,
+		  OMCI_IDENTITY_F_EQUIPMENT_ID },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(fields); i++) {
+		if (!config->present[fields[i].key])
+			continue;
+		memcpy(fields[i].value, config->value[fields[i].key], fields[i].len);
+		identity->valid |= fields[i].valid;
+	}
+}
+
 /*
  * Open the control socket. A socket that is left over from a daemon that is
  * gone refuses connections and is replaced. One that answers belongs to a
@@ -533,13 +560,7 @@ int main(int argc, char **argv)
 		goto out;
 	/* Handoff disables the old responder, not the requested daemon setting. */
 	config.value[OMCI_CONFIG_AGENT_ENABLED][0] = enabled;
-	ctx.identity.valid = OMCI_IDENTITY_F_SERIAL_NUMBER | OMCI_IDENTITY_F_VENDOR_ID |
-		OMCI_IDENTITY_F_PASSWORD | OMCI_IDENTITY_F_VERSION | OMCI_IDENTITY_F_EQUIPMENT_ID;
-	memcpy(ctx.identity.serial_number, config.value[OMCI_CONFIG_SERIAL_NUMBER], 8);
-	memcpy(ctx.identity.vendor_id, config.value[OMCI_CONFIG_VENDOR_ID], 4);
-	memcpy(ctx.identity.password, config.value[OMCI_CONFIG_PASSWORD], 10);
-	memcpy(ctx.identity.version, config.value[OMCI_CONFIG_HARDWARE_VERSION], OMCI_HARDWARE_VERSION_LEN);
-	memcpy(ctx.identity.equipment_id, config.value[OMCI_CONFIG_EQUIPMENT_ID], OMCI_OLT_EQUIPMENT_ID_LEN);
+	import_identity(&ctx.identity, &config);
 	ctx.parent.identity = &ctx.identity;
 	ctx.parent.onu_type = config.value[OMCI_CONFIG_ONU_TYPE][0];
 	ctx.parent.uni_count = config.value[OMCI_CONFIG_UNI_COUNT][0];

@@ -73,6 +73,26 @@ static int recover(struct omcid *ctx, const struct omcid_request *q)
 	return recover_status(ctx, &r.status);
 }
 
+static void identity_defaults(void)
+{
+	static struct omcid_config config = {
+		.value[OMCI_CONFIG_SERIAL_NUMBER] = "TEST0002",
+		.present[OMCI_CONFIG_SERIAL_NUMBER] = true,
+	};
+	struct omci_identity id = {};
+	struct device parent = { .identity = &id, .onu_type = OMCI_ONU_TYPE_SFU, .uni_count = 1 };
+	const struct omci_device_ops ops = { .xmit = tx, .set_tcont = tcont, .get_ani_topology = topology };
+	struct omci_device dev = { .parent = &parent, .ops = &ops, .started = true };
+	struct omci_mib_object object;
+
+	import_identity(&id, &config);
+	CHECK(!omci_agent_init(&dev));
+	CHECK(!memcmp(dev.agent.config.serial_number, "TEST0002", 8));
+	CHECK(!omci_agent_mib_get(&dev, OMCI_CLASS_SOFTWARE_IMAGE, 0, &object));
+	CHECK(!memcmp(object.data, "OpenWrt", 8));
+	omci_agent_cleanup(&dev);
+}
+
 int main(void)
 {
 	struct omcid ctx = { .restoring = true };
@@ -84,6 +104,7 @@ int main(void)
 	struct omci_mib_object object;
 	unsigned int before;
 
+	identity_defaults();
 	ctx.transport.family = 37;
 	ctx.transport.generation = 1;
 	ctx.engine = (struct omci_device) { .parent = &parent, .ops = &ops,

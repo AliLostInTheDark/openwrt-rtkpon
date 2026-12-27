@@ -2,6 +2,7 @@
 CC ?= cc
 TEST_BIN ?= /tmp/omcid-engine-test
 LIB := ../../libomci-protocol/src
+UAPI := ../../../../../target/linux/generic/files/include/uapi
 CFLAGS ?= -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 WARN := -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-pointer-sign -Wno-sign-compare \
 	-Wno-unterminated-string-initialization
@@ -34,6 +35,9 @@ test: check-sync
 		-o $(TEST_BIN)-client backend-client-test.c $(SOURCES) $(LIB_SOURCES) \
 		../src/backend-client.c ../src/link-omci.c ../src/backend.c ../src/checkpoint.c ../src/olt-watch.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-client
+	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include -isystem $(UAPI) \
+		-o $(TEST_BIN)-link-xpon link-xpon-test.c $(SOURCES) $(LIB_SOURCES)
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-link-xpon
 
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
 		-o $(TEST_BIN)-seed profile-seed-test.c $(SOURCES) $(LIB_SOURCES)

@@ -18,6 +18,8 @@ struct omcid_transport {
 	uint32_t device, sequence, generation;
 	struct omcid_message *pending[OMCID_BACKLOG_MAX];
 	unsigned int head, count;
+	/* Tells which events to keep while a request waits. NULL: all. */
+	bool (*wanted)(const struct nlmsghdr *n);
 };
 struct omcid_request {
 	struct nlmsghdr header;

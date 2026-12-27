@@ -1,5 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
-/* The kernel side of omcid */
+/*
+ * The kernel side of omcid. link-xpon.c speaks to the shared xPON core and
+ * link-omci.c to the older OMCI interface of the targets that still have
+ * their own PON core. The build takes one of them.
+ */
 #ifndef OMCID_LINK_H
 #define OMCID_LINK_H
 #include "daemon.h"

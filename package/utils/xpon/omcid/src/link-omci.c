@@ -177,6 +177,10 @@ int omcid_link_backend(struct omcid *ctx, u16 op, const void *data, size_t len,
 	u16 returned_op;
 	int ret;
 
+	/* These drivers need the Alloc-ID that the OLT writes to the T-CONT. */
+	if (op == OMCI_BACKEND_SERVICE &&
+	    ((const struct omci_backend_service *)data)->alloc_id == 0xffff)
+		return -EAGAIN;
 	request_init(ctx, &q, OMCI_CMD_BACKEND);
 	omcid_put(&q, OMCI_ATTR_GENERATION, &ctx->transport.generation,
 		  sizeof(ctx->transport.generation));
