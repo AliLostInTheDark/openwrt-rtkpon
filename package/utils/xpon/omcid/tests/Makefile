@@ -54,6 +54,8 @@ test: check-sync
 		-o $(TEST_BIN)-replay replay-test.c $(SOURCES) $(LIB_SOURCES)
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/genexis-gnxs-boot.txt genexis
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/transparent-vlan.txt generic 8
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/airtel-alcl.txt nokia-alcl
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/jio-alcl.txt nokia-alcl
 
 check-sync:
 	sh check-sync.sh

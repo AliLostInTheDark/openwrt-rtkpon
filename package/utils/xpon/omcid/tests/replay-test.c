@@ -5,7 +5,9 @@
  * Get and Test must be the result code the ONU gave on the board. Run as
  * replay-test SESSION PROFILE; a session file has one baseline PDU in hex per
  * line followed by that result code, or "-" where the answer is data. With a
- * third argument, the session must end with that number of services.
+ * third argument, the session must end with that number of services. Lines of
+ * "=", a GEM port, a VLAN ID and a priority at the end of a session name the
+ * services that it must end with; the engine can install one more than once.
  */
 #include "native.h"
 #include <stdio.h>
@@ -65,6 +67,19 @@ static unsigned long services_installed(struct omci_device *odev)
 	return count;
 }
 
+static unsigned long services_matching(struct omci_device *odev, unsigned int gem_port,
+				       unsigned int vlan, unsigned int pcp)
+{
+	unsigned long index, count = 0;
+	struct omci_service_config *s;
+
+	xa_for_each(&odev->agent.services, index, s)
+		if (s->gem_port_id == gem_port && s->vlan_valid && s->vlan_id == vlan &&
+		    s->pcp_valid && s->pcp == pcp)
+			count++;
+	return count;
+}
+
 int main(int argc, char **argv)
 {
 	struct omci_identity identity = { .valid = OMCI_IDENTITY_F_SERIAL_NUMBER |
@@ -75,6 +90,7 @@ int main(int argc, char **argv)
 		.set_tcont = tcont, .set_gem_port = gem, .replace_service = service,
 		.delete_service = service_delete };
 	struct omci_device odev = { .parent = &parent, .ops = &ops, .started = true };
+	unsigned long expected = 0;
 	char line[256];
 	FILE *fp;
 	u8 profile;
@@ -101,6 +117,16 @@ int main(int argc, char **argv)
 
 		if (line[0] == '#' || line[0] == '\n')
 			continue;
+		if (line[0] == '=') {
+			unsigned int port, vlan, pcp;
+			unsigned long count;
+
+			CHECK(sscanf(line, "= %u %u %u", &port, &vlan, &pcp) == 3);
+			count = services_matching(&odev, port, vlan, pcp);
+			CHECK(count);
+			expected += count;
+			continue;
+		}
 		space = strchr(line, ' ');
 		CHECK(space && space - line == 2 * sizeof(pdu));
 		for (i = 0; i < sizeof(pdu); i++) {
@@ -128,7 +154,9 @@ int main(int argc, char **argv)
 	}
 	fclose(fp);
 	CHECK(!mismatches);
-	if (argc == 4)
+	if (expected)
+		CHECK(services_installed(&odev) == expected);
+	else if (argc == 4)
 		CHECK(services_installed(&odev) == strtoul(argv[3], NULL, 10));
 	else
 		CHECK(replayed > 100 && creates > 50);
