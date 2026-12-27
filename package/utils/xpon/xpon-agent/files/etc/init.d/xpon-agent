@@ -4,12 +4,18 @@
 
 START=18
 
+PON_GUARD=/usr/share/nftables.d/ruleset-post/20-pon-guard.nft
+
 boot() {
 	start
 }
 
 start() {
 	local mode cur
+
+	# fw4 loads the ruleset if it is installed. Without the file, the kernel has
+	# a guard of its own.
+	[ -x /sbin/fw4 ] || [ ! -f "$PON_GUARD" ] || nft -f "$PON_GUARD"
 
 	[ -w /sys/class/xpon/pon0/mode_current ] || return 0
 	mode=$(uci -q get xpon.main.mode)

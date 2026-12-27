@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=7
+PKG_RELEASE:=8
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 PKG_FLAGS:=nonshared
@@ -23,7 +23,8 @@ define Package/xpon-agent
 	+ucode +libucode +ucode-mod-fs +ucode-mod-log +ucode-mod-math \
 	+ucode-mod-ubus +ucode-mod-uci +ucode-mod-uloop \
 	+rpcd +rpcd-mod-ucode +libuci +libubus \
-	+ip-bridge +nftables-json +kmod-nft-bridge
+	+ip-bridge +!TARGET_realtek_rtl9601:nftables \
+	+!TARGET_realtek_rtl9601:kmod-nft-bridge
   PROVIDES:=omci-agent epon-oamd
 endef
 
@@ -62,6 +63,25 @@ ifdef CONFIG_TARGET_realtek_rtl9601
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/xpon-diag $(1)/usr/sbin/xpon-diag
   endef
+else
+  # Their xPON core does not protect the management access. Voice and multicast
+  # are handled by the CPU.
+  define Package/xpon-agent/install/router
+	$(INSTALL_DIR) $(1)/usr/share/ucode/omci
+	$(INSTALL_DATA) ./files/usr/share/ucode/omci/voice.uc \
+		$(1)/usr/share/ucode/omci/voice.uc
+	$(INSTALL_DATA) ./files/usr/share/ucode/omci/mcast.uc \
+		$(1)/usr/share/ucode/omci/mcast.uc
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) ./files/usr/sbin/omci-voice $(1)/usr/sbin/omci-voice
+	$(INSTALL_BIN) ./files/usr/sbin/omci-mcast $(1)/usr/sbin/omci-mcast
+	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
+	$(INSTALL_DATA) ./files/usr/share/nftables.d/ruleset-post/20-pon-guard.nft \
+		$(1)/usr/share/nftables.d/ruleset-post/
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/etc/init.d/omci-voice $(1)/etc/init.d/omci-voice
+	$(INSTALL_BIN) ./files/etc/init.d/omci-mcast $(1)/etc/init.d/omci-mcast
+  endef
 endif
 
 define Build/Compile
@@ -83,16 +103,13 @@ define Package/xpon-agent/install
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/omci.so $(1)/usr/lib/ucode/omci.so
 
 	$(call Package/xpon-agent/install/xpon,$(1))
+	$(call Package/xpon-agent/install/router,$(1))
 
 	$(INSTALL_DIR) $(1)/usr/share/ucode/omci
 	$(INSTALL_DATA) ./files/usr/share/ucode/omci/mib.uc \
 		$(1)/usr/share/ucode/omci/mib.uc
 	$(INSTALL_DATA) ./files/usr/share/ucode/omci/g988.uc \
 		$(1)/usr/share/ucode/omci/g988.uc
-	$(INSTALL_DATA) ./files/usr/share/ucode/omci/voice.uc \
-		$(1)/usr/share/ucode/omci/voice.uc
-	$(INSTALL_DATA) ./files/usr/share/ucode/omci/mcast.uc \
-		$(1)/usr/share/ucode/omci/mcast.uc
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_BIN) ./files/usr/share/rpcd/ucode/omci.agent \
@@ -106,18 +123,10 @@ define Package/xpon-agent/install
 	$(INSTALL_BIN) ./files/usr/sbin/omcictl $(1)/usr/sbin/omcictl
 	$(INSTALL_BIN) ./files/usr/sbin/omci-diag $(1)/usr/sbin/omci-diag
 	$(INSTALL_BIN) ./files/usr/sbin/omci-report $(1)/usr/sbin/omci-report
-	$(INSTALL_BIN) ./files/usr/sbin/omci-voice $(1)/usr/sbin/omci-voice
-	$(INSTALL_BIN) ./files/usr/sbin/omci-mcast $(1)/usr/sbin/omci-mcast
-
-	$(INSTALL_DIR) $(1)/usr/share/nftables.d/ruleset-post
-	$(INSTALL_DATA) ./files/usr/share/nftables.d/ruleset-post/20-pon-guard.nft \
-		$(1)/usr/share/nftables.d/ruleset-post/
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/xpon-agent $(1)/etc/init.d/xpon-agent
 	$(INSTALL_BIN) ./files/etc/init.d/epon-oamd $(1)/etc/init.d/epon-oamd
-	$(INSTALL_BIN) ./files/etc/init.d/omci-voice $(1)/etc/init.d/omci-voice
-	$(INSTALL_BIN) ./files/etc/init.d/omci-mcast $(1)/etc/init.d/omci-mcast
 
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/omci $(1)/etc/config/omci
