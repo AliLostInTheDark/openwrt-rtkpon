@@ -76,7 +76,7 @@ your ISP credentials and factory calibration: keep it private.
 | TR-069 client (`cwmpd`) | Provisioning code is in, not tested against an ACS |
 | EPON | The EPON code is carried in `xpon-agent`; not tested on this board |
 | Dying gasp on a power cut | Sent on a power cut (seen on the serial console); not yet confirmed on the OLT side |
-| Crypto engine | Passes the kernel self-tests, but does only 30-35 MB/s on 1420-byte AES-CBC/GCM buffers; the kernel now uses the CPU's AES instructions (280-670 MB/s) ahead of it |
+| Crypto engine | Passes the kernel self-tests, but does only 30-35 MB/s on 1420-byte AES-CBC/GCM buffers; the kernel prefers the CPU's AES instructions (280-670 MB/s) |
 
 ### Known limits
 
@@ -202,7 +202,7 @@ The stock firmware is VSOL's V1.0.00 (builds of August 2026) on the same hardwar
 
 | Test | Result |
 | --- | --- |
-| Boot, power-on to the LAN ports | About 20 s with the 3 s boot delay (about 44 s before the boot work) |
+| Boot, power-on to the LAN ports | About 20 s with the 3 s boot delay |
 | GPON, Airtel Fiber | O5 about 32 s after boot, rx -20.1 to -25.5 dBm, downstream FEC on |
 | SPI NAND read | About 7 MiB/s in Linux, 5.4 MiB/s in U-Boot |
 | TFTP in U-Boot | 24 MiB/s |
@@ -292,7 +292,7 @@ nand write 0x05000000 0x40000 ${filesize}
 reset
 ```
 
-The board now prints `BL2: v2.14.0`, `BL31: v2.14.0` and `U-Boot 2026.10 ...
+The board then prints `BL2: v2.14.0`, `BL31: v2.14.0` and `U-Boot 2026.10 ...
 hg325ax30`. Stop it at the 3 s autoboot countdown (otherwise it falls through
 to `boot_tftp_forever` looking for `hg325ax30-initramfs-recovery.itb`). `fip1` still holds
 the vendor FIP at this point: if the new FIP does not come up, the mask ROM
@@ -427,24 +427,6 @@ sysupgrade sets `upgrade_available` in the U-Boot environment, and U-Boot counts
 the boots of the new image until OpenWrt clears it after a good boot. After three
 failed boots in a row it boots the recovery image. Other boots only read the
 environment.
-
-Installs from before the `fit` layout (with `kernel` and `rootfs` volumes)
-cannot be upgraded with sysupgrade, which refuses the new image (compat version
-2.0). Update both FIP slots as below, then at the U-Boot prompt load the new
-default environment, remove the old volumes and install the two images. Settings
-are not kept:
-
-```text
-env default -a; saveenv; reset
-```
-
-```text
-ubi part ubi_device; ubi remove kernel; ubi remove rootfs; ubi remove rootfs_data
-```
-
-```text
-setenv noboot 1 && setenv replacevol 1 && run boot_tftp_recovery && run boot_tftp_production && reset
-```
 
 The bootloaders are updated from the U-Boot prompt. Put the new FIP on the TFTP
 server as `hg325ax30-fip.bin`; the scripts check its size (<= 0xb3800) and magic,
