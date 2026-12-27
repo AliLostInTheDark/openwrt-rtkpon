@@ -144,7 +144,7 @@
 #define RTL960X_LEARN_OVER_ACT_DROP	1
 
 #define RTL960X_SUPPORTED_BRIDGE_FLAGS \
-		(BR_LEARNING | BR_FLOOD | BR_BCAST_FLOOD)
+		(BR_LEARNING | BR_FLOOD | BR_MCAST_FLOOD | BR_BCAST_FLOOD)
 
 /* Per port MIB statistics */
 #define RTL960X_STAT_PORT_MIB_BASE		(0x32000)
@@ -1400,6 +1400,13 @@ static int rtl960x_port_bridge_flags(struct dsa_switch *ds, int port,
 			return ret;
 	}
 
+	if (flags.mask & BR_MCAST_FLOOD) {
+		enable = !!(flags.val & BR_MCAST_FLOOD);
+		ret = rtl960x_port_set_mcast_flood(priv, port, enable);
+		if (ret)
+			return ret;
+	}
+
 	if (flags.mask & BR_BCAST_FLOOD) {
 		enable = !!(flags.val & BR_BCAST_FLOOD);
 		ret = rtl960x_port_set_bcast_flood(priv, port, enable);
@@ -1610,6 +1617,8 @@ static const struct dsa_switch_ops rtl960x_dsa_ops = {
 	.port_fdb_add		= rtl960x_port_fdb_add,
 	.port_fdb_del		= rtl960x_port_fdb_del,
 	.port_fdb_dump		= rtl960x_port_fdb_dump,
+	.port_mdb_add		= rtl960x_port_mdb_add,
+	.port_mdb_del		= rtl960x_port_mdb_del,
 	.get_strings		= rtl960x_get_strings,
 	.get_ethtool_stats	= rtl960x_get_ethtool_stats,
 	.get_sset_count		= rtl960x_get_sset_count,
@@ -2166,6 +2175,8 @@ static const struct rtl960x_soc_data rtl9601d_soc_data = {
 		.ivl = { 63, 1 },
 		.port = { 65, 2 },
 		.age = { 67, 3 },
+		.member = { 66, 4 },
+		.member_cpu_ext = { 70, 1 },
 		.valid = { 77, 1 },
 	},
 	.vlan = {

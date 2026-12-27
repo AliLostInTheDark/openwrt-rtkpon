@@ -432,3 +432,105 @@ int rtl960x_port_fdb_dump(struct dsa_switch *ds, int port,
 
 	return ret;
 }
+
+/*
+ * Add a port to a multicast group, or remove it.
+ *
+ * The switch forwards IGMP and MLD reports like the data of the group, so the
+ * CPU port and the PON port are members of every group. Without them, the
+ * bridge and the multicast router would miss the reports of further members.
+ */
+static int rtl960x_l2_set_member(struct rtl960x_dsa *priv, int port,
+				 const struct switchdev_obj_port_mdb *mdb,
+				 bool join)
+{
+	u32 always = dsa_cpu_ports(priv->ds) | BIT(priv->soc->pon_port);
+	const struct rtl960x_l2_layout *l = &priv->soc->l2;
+	u32 data[RTL960X_L2_ENTRY_SIZE];
+	struct rtl960x_l2_uc entry = {
+		/* Unlike in a unicast entry, the FID is in the VID field */
+		.key.vid = mdb->vid ?: RTL960X_FID_BRIDGED,
+		.key.ivl = !!mdb->vid,
+	};
+	u32 member = 0;
+	int ret;
+
+	ether_addr_copy(entry.key.mac_addr, mdb->addr);
+	rtl960x_l2_uc_to_data(l, &entry, data);
+	ret = otto_table_l2_read(priv->soc->l2_table, 0, &data, 0,
+				 OTTO_TABLE_L2_METHOD_MAC);
+	if (ret >= 0)
+		member = rtl960x_l2_field_get(data, l->member);
+	else if (ret != -ENOENT)
+		return ret;
+	else if (!join)
+		return 0;
+
+	if (join)
+		member |= BIT(port) | always;
+	else
+		member &= ~BIT(port) | always;
+
+	if (join || member & ~always) {
+		entry.is_static = true;
+		entry.valid = true;
+	}
+	rtl960x_l2_uc_to_data(l, &entry, data);
+	if (entry.valid) {
+		rtl960x_l2_field_set(data, l->member, member);
+		rtl960x_l2_field_set(data, l->member_cpu_ext, 1);
+	}
+
+	ret = otto_table_l2_write(priv->soc->l2_table, 0, &data, 0,
+				  OTTO_TABLE_L2_METHOD_MAC);
+
+	return ret < 0 ? ret : 0;
+}
+
+/**
+ * rtl960x_port_mdb_add() - add a port to a multicast group
+ * @ds: DSA switch instance
+ * @port: port index
+ * @mdb: address and VLAN ID of the group
+ * @db: database the entry belongs to
+ *
+ * Context: Can sleep. Takes and releases &priv->l2_lock.
+ * Return: 0 on success, or a negative error code on failure.
+ */
+int rtl960x_port_mdb_add(struct dsa_switch *ds, int port,
+			 const struct switchdev_obj_port_mdb *mdb,
+			 const struct dsa_db db)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	if (!priv->soc->l2.member.bits)
+		return -EOPNOTSUPP;
+
+	guard(mutex)(&priv->l2_lock);
+
+	return rtl960x_l2_set_member(priv, port, mdb, true);
+}
+
+/**
+ * rtl960x_port_mdb_del() - remove a port from a multicast group
+ * @ds: DSA switch instance
+ * @port: port index
+ * @mdb: address and VLAN ID of the group
+ * @db: database the entry belongs to
+ *
+ * Context: Can sleep. Takes and releases &priv->l2_lock.
+ * Return: 0 on success, or a negative error code on failure.
+ */
+int rtl960x_port_mdb_del(struct dsa_switch *ds, int port,
+			 const struct switchdev_obj_port_mdb *mdb,
+			 const struct dsa_db db)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	if (!priv->soc->l2.member.bits)
+		return -EOPNOTSUPP;
+
+	guard(mutex)(&priv->l2_lock);
+
+	return rtl960x_l2_set_member(priv, port, mdb, false);
+}

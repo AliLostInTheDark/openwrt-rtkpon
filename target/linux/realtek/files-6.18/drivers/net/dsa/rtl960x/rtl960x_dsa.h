@@ -83,7 +83,10 @@ struct rtl960x_regs {
 	u32 stat_reset_config;
 };
 
-/* L2 unicast entry. The MAC address is in bits 47:0 on all SoCs. */
+/*
+ * L2 table entry. The MAC address is in bits 47:0 on all SoCs. A multicast
+ * entry has the member ports in place of @port and @age.
+ */
 struct rtl960x_l2_layout {
 	struct rtl960x_entry_field vid;
 	struct rtl960x_entry_field is_static;
@@ -91,6 +94,8 @@ struct rtl960x_l2_layout {
 	struct rtl960x_entry_field fid;
 	struct rtl960x_entry_field port;
 	struct rtl960x_entry_field age;
+	struct rtl960x_entry_field member;
+	struct rtl960x_entry_field member_cpu_ext;
 	struct rtl960x_entry_field valid;
 };
 
