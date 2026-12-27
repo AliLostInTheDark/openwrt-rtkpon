@@ -61,6 +61,11 @@
 #define RTL9310_TM_ADC_OSR_SEL_MASK	GENMASK(2, 0)
 #define RTL9310_TM_ADC_OSR_SEL		1
 
+#define RTL9601_THERMAL_CTRL_2		0x138
+#define RTL9601_THERMAL_CTRL_2_VAL	0x34ad7
+#define RTL9601_THERMAL_STS_0		0x13c
+#define RTL9601_TEMP_OUT_MASK		GENMASK(22, 16)
+
 #define RTL9607_THERMAL_CTRL_0		0x150
 #define RTL9607_REG_PPOW		BIT(29)
 #define RTL9607_THERMAL_CTRL_2		0x158
@@ -251,6 +256,43 @@ static const struct realtek_thermal_chip rtl9310_chip = {
 	.init = rtl9310_thermal_init
 };
 
+static int rtl9601_thermal_init(struct regmap *regmap)
+{
+	/* Calibration of the vendor firmware, it also enables the meter */
+	return regmap_write(regmap, RTL9601_THERMAL_CTRL_2,
+			    RTL9601_THERMAL_CTRL_2_VAL);
+}
+
+static int rtl9601_get_temp(struct thermal_zone_device *tz, int *res)
+{
+	struct realtek_thermal_priv *priv = thermal_zone_device_priv(tz);
+	int offset = thermal_zone_get_offset(tz);
+	int slope = thermal_zone_get_slope(tz);
+	u32 val;
+	int ret;
+
+	ret = regmap_read(priv->regmap, RTL9601_THERMAL_STS_0, &val);
+	if (ret)
+		return ret;
+
+	/* The valid flag can be clear although the meter has a result */
+	val = FIELD_GET(RTL9601_TEMP_OUT_MASK, val);
+	if (!val)
+		return -EAGAIN;
+
+	*res = val * slope + offset;
+	return 0;
+}
+
+static const struct thermal_zone_device_ops rtl9601_ops = {
+	.get_temp = rtl9601_get_temp,
+};
+
+static const struct realtek_thermal_chip rtl9601_chip = {
+	.ops = &rtl9601_ops,
+	.init = rtl9601_thermal_init
+};
+
 static int rtl9607_thermal_init(struct regmap *regmap)
 {
 	return regmap_update_bits(regmap, RTL9607_THERMAL_CTRL_0,
@@ -327,6 +369,7 @@ static const struct of_device_id realtek_sensor_ids[] = {
 	{ .compatible = "realtek,rtl8390-thermal", .data = &rtl8390_chip, },
 	{ .compatible = "realtek,rtl9300-thermal", .data = &rtl9300_chip, },
 	{ .compatible = "realtek,rtl9310-thermal", .data = &rtl9310_chip, },
+	{ .compatible = "realtek,rtl9601d-thermal", .data = &rtl9601_chip, },
 	{ .compatible = "realtek,rtl9607-thermal", .data = &rtl9607_chip, },
 	{ /* sentinel */ }
 };

@@ -233,5 +233,26 @@
 		table {
 			compatible = "realtek,rtl9601d-table", "realtek,otto-table";
 		};
+
+		soc_thermal: thermal {
+			compatible = "realtek,rtl9601d-thermal";
+			#thermal-sensor-cells = <0>;
+		};
+	};
+
+	thermal_zones: thermal-zones {
+		cpu-thermal {
+			polling-delay-passive = <1000>;
+			polling-delay = <1000>;
+			coefficients = <1000 0>;
+			thermal-sensors = <&soc_thermal>;
+			trips {
+				critical {
+					temperature = <105000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
 	};
 };
