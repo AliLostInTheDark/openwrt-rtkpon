@@ -147,6 +147,63 @@ function portMode(id, port) {
 	return spec ? (spec.split(':')[1] || 'u*') : '-';
 }
 
+function vlanRows() {
+	return uci.sections('network', 'bridge-vlan').filter(function(row) { return row.device == 'br-lan'; });
+}
+
+/*
+ * br-mgmt holds the address of the ONU and joins the VLANs that have ONU (CPU)
+ * ticked. Its ports are isolated, so it never forwards between these VLANs.
+ */
+function updateManagement(ports) {
+	var device = uci.get('network', 'lan', 'device') || '', members = {};
+
+	if (!/^br-(mgmt|lan(\.[0-9]+)?)$/.test(device))
+		return;
+
+	if (perPort) {
+		/* Without any VLAN, the bridge drops all frames */
+		if (!vlanRows().length) {
+			var id = uci.add('network', 'bridge-vlan');
+			uci.set('network', id, 'device', 'br-lan');
+			uci.set('network', id, 'vlan', '1');
+			uci.set('network', id, 'ports', ports.map(function(port) { return port + ':u*'; }));
+		}
+
+		vlanRows().forEach(function(row) {
+			if (row.local != '0')
+				members['br_lan_' + row.vlan] = 'br-lan.' + row.vlan;
+		});
+		if (!Object.keys(members).length)
+			throw new Error(_('Tick ONU (CPU) on at least one VLAN, or the ONU can no longer be reached.'));
+	}
+
+	uci.sections('network', 'device').forEach(function(dev) {
+		if (/^br_lan_[0-9]+$/.test(dev['.name']) && !members[dev['.name']])
+			uci.remove('network', dev['.name']);
+	});
+
+	if (!perPort) {
+		uci.remove('network', 'br_mgmt');
+		uci.set('network', 'lan', 'device', 'br-lan');
+		return;
+	}
+
+	Object.keys(members).forEach(function(id) {
+		if (!uci.get('network', id))
+			uci.add('network', 'device', id);
+		uci.set('network', id, 'name', members[id]);
+		uci.set('network', id, 'isolate', '1');
+	});
+	if (!uci.get('network', 'br_mgmt'))
+		uci.add('network', 'device', 'br_mgmt');
+	uci.set('network', 'br_mgmt', 'name', 'br-mgmt');
+	uci.set('network', 'br_mgmt', 'type', 'bridge');
+	if (String(uci.get('network', 'br_mgmt', 'ports')) != String(Object.values(members)))
+		uci.set('network', 'br_mgmt', 'ports', Object.values(members));
+	uci.set('network', 'lan', 'device', 'br-mgmt');
+}
+
 return view.extend({
 	load: function() {
 		return Promise.all([ uci.load('omci'), L.resolveDefault(uci.load('network'), null),
@@ -163,6 +220,12 @@ return view.extend({
 		var s, o, root;
 
 		vlanMap = m;
+		m.parse = function() {
+			return form.Map.prototype.parse.apply(this, arguments).then(function() {
+				if (supported)
+					updateManagement(ports);
+			});
+		};
 		m.chain('omci');
 		perPort = supported && uci.get('network', bridge['.name'], 'vlan_filtering') == '1';
 
@@ -192,29 +255,13 @@ return view.extend({
 			o.rmempty = false;
 			o.forcewrite = true;
 			o.cfgvalue = function() { return perPort ? '1' : '0'; };
-			o.description = _('Only the selected control applies. Before switching to the VLAN table, make sure your LAN port can still reach the ONU in the management VLAN.');
+			o.description = _('Only the selected control applies.');
 			o.onchange = function(ev, section_id, value) {
 				perPort = value == '1';
 				root.querySelectorAll('[data-vlan-policy]').forEach(function(node) {
 					node.hidden = perPort != (node.getAttribute('data-vlan-policy') == 'ports');
 				});
 				root.querySelectorAll('[data-vlan-apply]').forEach(function(button) { button.disabled = perPort; });
-			};
-			o.write = function(id, value) {
-				var device = uci.get('network', 'lan', 'device') || '';
-
-				uci.set('network', id, 'vlan_filtering', value);
-				if (value == '1') {
-					/* Without any VLAN, the bridge drops all frames */
-					if (!uci.sections('network', 'bridge-vlan').some(function(row) { return row.device == 'br-lan'; })) {
-						var row = uci.add('network', 'bridge-vlan');
-						uci.set('network', row, 'device', 'br-lan');
-						uci.set('network', row, 'vlan', '1');
-						uci.set('network', row, 'ports', ports.map(function(port) { return port + ':u*'; }));
-					}
-				} else if (/^br-lan\.[0-9]+$/.test(device)) {
-					uci.set('network', 'lan', 'device', 'br-lan');
-				}
 			};
 			(status.port_priority ? ports : []).forEach(function(port) {
 				o = s.option(form.ListValue, 'omci_pcp_' + port, _('%s upstream priority').format(port.toUpperCase()));
@@ -260,28 +307,9 @@ return view.extend({
 		o.depends('mode', 'tagged');
 
 		if (supported) {
-			if (uci.get('network', 'lan', '.type') == 'interface') {
-				s = policySection(m.section(form.NamedSection, 'lan', 'interface', _('ONU management')), true);
-				s.uciconfig = 'network';
-				o = s.option(form.Value, 'device', _('Management device'));
-				o.rmempty = false;
-				o.placeholder = 'br-lan.1';
-				o.forcewrite = true;
-				o.description = _('A VLAN from the table below with ONU (CPU) ticked, for example br-lan.1. A port reaches the ONU in this VLAN only, tagged or untagged as set for the port.');
-				o.cfgvalue = function() {
-					var device = uci.get('network', 'lan', 'device');
-					return device == 'br-lan' ? 'br-lan.1' : device;
-				};
-				o.validate = function(id, value) {
-					var match = /^br-lan\.([1-9][0-9]{0,3})$/.exec(value);
-					return match && Number(match[1]) <= 4094 &&
-						reserved.indexOf(Number(match[1])) < 0 ? true : _('Use br-lan.VID with ONU (CPU) membership (1–4094).');
-				};
-			}
-
 			s = policySection(m.section(form.GridSection, 'bridge-vlan', _('VLAN table')), true);
 			s.uciconfig = 'network';
-			s.description = _('For each VLAN, choose how each LAN port carries it. <em>Transparent</em>: the router must tag this VLAN. <em>Tagged</em>: the ONU adds and removes the VLAN, so the router sends plain frames; each port can do this on one VLAN only. To move it to another VLAN, first set the old one to Transparent or Not a member. <em>PON</em> carries the VLAN to the OLT. <em>ONU (CPU)</em> gives the ONU itself access to the VLAN.');
+			s.description = _('For each VLAN, choose how each LAN port carries it. <em>Transparent</em>: the router must tag this VLAN. <em>Tagged</em>: the ONU adds and removes the VLAN, so the router sends plain frames; each port can do this on one VLAN only. To move it to another VLAN, first set the old one to Transparent or Not a member. <em>PON</em> carries the VLAN to the OLT. <em>ONU (CPU)</em> makes this page reachable in the VLAN, with or without a tag as set for the port. The ONU never answers on the PON side.');
 			s.anonymous = true;
 			s.addremove = true;
 			s.sortable = true;
