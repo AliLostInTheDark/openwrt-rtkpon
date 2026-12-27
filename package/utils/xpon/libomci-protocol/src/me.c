@@ -2562,6 +2562,10 @@ static __u32 omci_class_flags(__u16 class_id, const char *name)
 	return flags;
 }
 
+/*
+ * The description of a class. A vendor class only exists in the profile of that
+ * vendor.
+ */
 const struct omci_me_desc *omci_me_lookup_profile(__u8 profile, __u16 class_id)
 {
 	unsigned int i;
@@ -2584,6 +2588,10 @@ const struct omci_me_desc *omci_me_lookup_profile(__u8 profile, __u16 class_id)
 	return NULL;
 }
 
+/*
+ * Does the ONU answer for this class? A standard class without a description is
+ * only stored.
+ */
 bool omci_me_active_profile(__u8 profile, __u16 class_id)
 {
 	const struct omci_me_desc *desc;
@@ -2624,6 +2632,10 @@ omci_me_find_attr(const struct omci_me_desc *desc, __u16 mask)
 	return NULL;
 }
 
+/*
+ * A Create carries the values of the Set-by-create attributes in their order,
+ * without a mask
+ */
 int omci_me_decode_create_data(const struct omci_me_desc *desc,
 			       __u8 *object_data, __u16 *object_mask,
 			       const __u8 *data, size_t len)
@@ -2653,6 +2665,10 @@ int omci_me_decode_create_data(const struct omci_me_desc *desc,
 	return 0;
 }
 
+/*
+ * A Set carries a mask and the values of the attributes in it, attribute 1
+ * first
+ */
 int omci_me_decode_set_data(const struct omci_me_desc *desc,
 			    __u8 *object_data, __u16 *object_mask, __u16 mask,
 			    const __u8 *data, size_t len)
@@ -2691,6 +2707,10 @@ int omci_me_decode_set_data(const struct omci_me_desc *desc,
 	return 0;
 }
 
+/*
+ * Put the attributes of @mask in a Get response. @encoded_mask names the ones
+ * that are readable and fit.
+ */
 int omci_me_encode_data(const struct omci_me_desc *desc,
 			const __u8 *object_data,
 			__u16 mask, __u8 *data, size_t len,
@@ -2746,6 +2766,10 @@ unsigned int omci_me_attr_count_profile(__u8 profile)
 	return count;
 }
 
+/*
+ * The Attribute ME (class 289) has an instance for each attribute, so each needs
+ * a number that is unique in the ONU. Count through all classes to make one.
+ */
 int omci_me_attr_id_profile(__u8 profile, __u16 class_id,
 			    unsigned int attr_index, __u16 *attr_id)
 {

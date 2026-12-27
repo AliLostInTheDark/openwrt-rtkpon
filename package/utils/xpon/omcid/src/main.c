@@ -127,6 +127,11 @@ fail:
 	return ret ? ret : ctx->error;
 }
 
+/*
+ * Open the control socket. A socket that is left over from a daemon that is
+ * gone refuses connections and is replaced. One that answers belongs to a
+ * running daemon and is left alone, as is anything that is not our socket.
+ */
 static int listener_open(const char *path)
 {
 	struct sockaddr_un addr = { .sun_family = AF_UNIX };
@@ -179,6 +184,10 @@ fail:
 	return ret;
 }
 
+/*
+ * Answer one request on the control socket. The loop serves the OLT as well, so
+ * a client that sends nothing is given up after 200 ms.
+ */
 static void control_client(struct omcid *ctx, int listener)
 {
 	struct omcid_message request, reply;
@@ -218,6 +227,13 @@ out:
 	close(fd);
 }
 
+/*
+ * Handle a message from the kernel: a change of state or an OMCI message.
+ *
+ * An OMCI message can be older or newer than the session that is known here,
+ * because the two arrive independently. An old one is dropped. For a newer one
+ * the state is read again first.
+ */
 static int handle_record(struct omcid *ctx, const struct nlmsghdr *n)
 {
 	const struct genlmsghdr *g = NLMSG_DATA(n);
@@ -320,6 +336,10 @@ static int recover_status(struct omcid *ctx, const struct nlmsghdr *n)
 	return omcid_checkpoint_save(ctx);
 }
 
+/*
+ * The session can end again during the recovery. Try a few times before giving
+ * up.
+ */
 static int recover_session(struct omcid *ctx)
 {
 	struct omcid_message reply;
@@ -337,6 +357,12 @@ static int recover_session(struct omcid *ctx)
 	return -ESTALE;
 }
 
+/*
+ * Serve the kernel, the control socket and the timers of the agent until there
+ * is an error or a signal. An ended session (-ESTALE) is the one error that is
+ * handled here. With any other, the state of the hardware is unknown and the
+ * daemon ends.
+ */
 static int loop(struct omcid *ctx, int listener)
 {
 	while (!stopping) {
@@ -434,6 +460,10 @@ static void pon_write(const char *attr, const char *value)
 	close(fd);
 }
 
+/*
+ * Save the state first. Without it the OLT would find an ONU that has forgotten
+ * the transaction that asked for the reboot.
+ */
 static void reboot_request(struct omci_device *odev)
 {
 	struct omcid *ctx = odev->priv;
@@ -446,6 +476,10 @@ static void reboot_request(struct omci_device *odev)
 	ctx->error = -errno;
 }
 
+/*
+ * Only one daemon may use a checkpoint. The lock goes with the process, so it
+ * needs no cleaning up after a crash.
+ */
 static int checkpoint_lock(const char *path)
 {
 	char lock[256];

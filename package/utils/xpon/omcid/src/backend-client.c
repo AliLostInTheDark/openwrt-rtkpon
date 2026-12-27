@@ -63,6 +63,10 @@ static int transport_result(struct omcid *ctx, int ret)
 	return ret;
 }
 
+/*
+ * The kernel answers -EBUSY while another user holds the PON lock, so try again
+ * for as long as that can take.
+ */
 static int backend_call(struct omcid *ctx, u16 op, const void *data, size_t len,
 			void *out, size_t out_len)
 {
@@ -142,6 +146,10 @@ int omcid_backend(struct omcid *ctx, u16 op, const void *data, size_t len,
 	return ret;
 }
 
+/*
+ * The numbers go into smaller fields of the agent. Refuse the ones that do not
+ * fit.
+ */
 int omcid_get_topology(struct omci_device *odev, struct omci_ani_topology *t)
 {
 	struct omci_backend_topology result;
@@ -207,6 +215,7 @@ static int rate(struct omci_device *odev, u16 port, bool upstream, u32 rate, u32
 	return ret == -EOPNOTSUPP ? 0 : ret;
 }
 
+/* The state is kept for the checkpoint and the status */
 static int uni(struct omci_device *odev, u16 entity, bool enabled)
 {
 	struct omci_backend_uni q = { entity, enabled };
@@ -303,6 +312,11 @@ static void operational(struct omci_device *odev, bool operational)
 		ctx->error = ret;
 }
 
+/*
+ * The kernel needs the serial number and the password for the activation. If
+ * the session has ended in the meantime, the change is kept for
+ * omcid_retry_identity().
+ */
 static void config_changed(struct omci_device *odev, u16 key, const struct omci_identity *id)
 {
 	struct omcid *ctx = odev->priv;
@@ -354,6 +368,11 @@ int omcid_retry_identity(struct omcid *ctx)
 	return 0;
 }
 
+/*
+ * Send a response. It must be the one that the agent has cached for a repeated
+ * request: if caching failed, the OLT could make the ONU carry out the request
+ * twice.
+ */
 static int tx(struct omci_device *odev, struct sk_buff *skb, u16 gem_port)
 {
 	struct omcid *ctx = odev->priv;

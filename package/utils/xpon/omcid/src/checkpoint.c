@@ -34,6 +34,10 @@ enum {
 	CP_REBOOT_PENDING = 1024,
 };
 
+/*
+ * FNV-1a. It finds a damaged file and is not meant to protect against a forged
+ * one: only root can write the file.
+ */
 static u32 checksum(const void *data, size_t len)
 {
 	const u8 *p = data;
@@ -61,6 +65,11 @@ static int full_io(int fd, void *data, size_t len, bool writing)
 	return 0;
 }
 
+/*
+ * Write the state of the agent to a file, so that a restarted daemon can go on
+ * with the MIB the OLT has provisioned. The file is written under another name
+ * and then renamed, so there is always a complete one.
+ */
 int omcid_checkpoint_save(struct omcid *ctx)
 {
 	struct omci_agent *a = &ctx->engine.agent;
@@ -212,6 +221,11 @@ long omcid_checkpoint_poll(struct omcid *ctx, unsigned long now)
 	return -1;
 }
 
+/*
+ * Check an object from the file before it is used as a structure. A bool with
+ * another value than 0 or 1 is undefined behaviour, and the counts are used as
+ * limits of loops.
+ */
 static bool object_valid(const u8 *raw)
 {
 	const struct omci_mib_object *o = (const void *)raw;
@@ -245,6 +259,10 @@ static bool object_valid(const u8 *raw)
 		!o->olt_g.version[OMCI_OLT_VERSION_LEN];
 }
 
+/*
+ * Restore the agent from the file. Everything is read and checked first, and
+ * the agent is only changed once nothing can fail any more.
+ */
 int omcid_checkpoint_load(struct omcid *ctx)
 {
 	struct checkpoint_header *h;

@@ -632,6 +632,11 @@ static int omci_agent_snapshot_vendor_objects_locked(struct omci_agent *agent,
 	return 0;
 }
 
+/*
+ * Undo a profile change: drop the vendor MEs the new profile created and move
+ * the ones in @snapshot back into the MIB. The snapshot is empty afterwards. An
+ * object that cannot be stored is lost, but the others are still restored.
+ */
 static int omci_agent_restore_vendor_objects_locked(struct omci_agent *agent,
 						     struct xarray *snapshot)
 {
@@ -661,6 +666,15 @@ static int omci_agent_restore_vendor_objects_locked(struct omci_agent *agent,
 	return ret;
 }
 
+/*
+ * Work out which OLT profile applies and switch to it. @olt is the OLT-G
+ * content the OLT wrote, or NULL when there is none.
+ *
+ * A switch replaces the vendor MEs and can change the services, so the vendor
+ * MEs are copied first and put back when a later step fails. The backend is
+ * told of the profile even when it did not change, because the OLT-G content
+ * can be new.
+ */
 static int
 omci_agent_profile_refresh_locked(struct omci_device *odev,
 				  struct omci_olt_g *olt,
@@ -784,6 +798,10 @@ static bool omci_agent_mib_olt_provisioned_locked(struct omci_agent *agent)
 	return false;
 }
 
+/*
+ * Create an ME that the ONU itself provides, with the attributes in @attr_mask.
+ * A vendor ME belongs to @profile and goes away with it.
+ */
 static int
 omci_mib_add_default_profile_mask(struct omci_agent *agent, u8 profile,
 				  u16 class_id, u16 entity_id,
@@ -840,6 +858,7 @@ static int omci_mib_add_default(struct omci_agent *agent, u16 class_id,
 					 data, len);
 }
 
+/* The vendor MEs that the Huawei profile adds to the MIB */
 static int
 omci_agent_seed_huawei_locked(struct omci_device *odev, u8 profile)
 {
@@ -1037,6 +1056,10 @@ static u16 omci_mib_count_class(struct omci_agent *agent, u16 class_id)
 	return count;
 }
 
+/*
+ * Write the configured identity into the MEs that report it. The same values
+ * appear in several of them, and the OLT may compare them.
+ */
 static void omci_agent_refresh_identity_locked(struct omci_agent *agent)
 {
 	struct omci_mib_object *object;
@@ -1128,6 +1151,9 @@ static void omci_agent_refresh_identity_locked(struct omci_agent *agent)
 	}
 }
 
+/*
+ * Take over the fields that @identity marks as valid, and where they came from
+ */
 static void omci_agent_apply_identity(struct omci_agent *agent,
 				      const struct omci_identity *identity)
 {
@@ -1193,6 +1219,11 @@ omci_agent_identity_state_locked(const struct omci_agent *agent,
 	identity->equipment_source = agent->config.equipment_source;
 }
 
+/*
+ * Ask the backend how many T-CONTs, queues and GEM ports there are and how they
+ * are numbered. The defaults apply when it does not say. The numbers end up in
+ * entity IDs of 16 bits, so a range that does not fit is refused here.
+ */
 static int omci_agent_get_ani_topology(struct omci_device *odev,
 				       struct omci_ani_topology *topology)
 {
@@ -1638,6 +1669,10 @@ static const u16 omci_bridge_port_companions[] = {
 	OMCI_CLASS_MAC_BRIDGE_PORT_FILTER_PREASSIGN,
 };
 
+/*
+ * The MEs above exist exactly as long as the bridge port with their entity ID.
+ * The ONU creates and deletes them, not the OLT.
+ */
 static void omci_agent_sync_bridge_port_companions_locked(struct omci_agent *agent)
 {
 	u8 data[OMCI_MAX_ATTR_DATA] = {};
@@ -1672,6 +1707,11 @@ static void omci_agent_sync_bridge_port_companions_locked(struct omci_agent *age
 	}
 }
 
+/*
+ * Fill the MIB with the MEs that the ONU creates by itself: what a MIB upload
+ * shows before the OLT has provisioned anything. Used at start and after a MIB
+ * reset, so it leaves alone what the OLT provisioned.
+ */
 static int omci_agent_populate_defaults(struct omci_device *odev)
 {
 	struct omci_agent *agent = &odev->agent;
@@ -2259,6 +2299,10 @@ static void omci_agent_load_board(struct omci_device *odev)
 	omci_native_load_board(odev);
 }
 
+/*
+ * Start with a generic identity, then let the stored identity and the board
+ * data replace it, and build the first MIB from the result
+ */
 int omci_agent_init(struct omci_device *odev)
 {
 	struct omci_agent *agent = &odev->agent;
@@ -2952,6 +2996,12 @@ static u8 omci_agent_get_attribute_locked(struct omci_device *odev,
 	return OMCI_RESULT_SUCCESS;
 }
 
+/*
+ * Return one part of a table that a Get has announced. The Get took a copy of
+ * the table, so that all parts belong together even if the table changes in
+ * between. The copy is only valid for the same attribute of the same instance,
+ * and for a limited time.
+ */
 static u8 omci_agent_get_next_locked(struct omci_device *odev,
 				     u16 class_id, u16 entity_id,
 				     u8 device_id, const u8 *content,
@@ -3039,6 +3089,13 @@ static void omci_agent_reset_olt_objects_locked(struct omci_agent *agent)
 	}
 }
 
+/*
+ * Return the MIB to its initial state. @all also drops what was set locally; a
+ * reset by the OLT removes only what the OLT created.
+ *
+ * The services are removed first. If the backend cannot do that, the MIB is
+ * left as it is, because it would no longer describe the hardware.
+ */
 static int omci_agent_mib_reset_locked(struct omci_device *odev, bool all,
 				       bool *profile_changed)
 {
@@ -3112,6 +3169,10 @@ static int omci_agent_mib_reset_locked(struct omci_device *odev, bool all,
 	}								\
 } while (0)
 
+/*
+ * Apply the traffic descriptors of a GEM port CTP, or no limit with @remove.
+ * The pointers are attributes 5 (upstream) and 9 (downstream) of G.988 9.2.3.
+ */
 static int omci_agent_gem_rate_locked(struct omci_device *odev,
 				      const struct omci_mib_object *gem, bool remove)
 {
@@ -3155,6 +3216,14 @@ static u16 omci_agent_backend_uni(const struct omci_agent *agent, u16 entity)
 	return omci_profile_normalize_uni_entity(agent->profile_effective, entity);
 }
 
+/*
+ * Apply a change of one ME that maps directly to hardware: a T-CONT, a GEM port
+ * or a UNI. Everything that takes more than one ME to describe is left to
+ * omci_agent_reconcile_services_locked().
+ *
+ * An ME that carries datapath state but is only stored is refused, so that the
+ * OLT does not take it for applied.
+ */
 static int omci_agent_hw_update(struct omci_device *odev,
 				struct omci_mib_object *object,
 				u8 action, const u8 *content)
@@ -3236,6 +3305,11 @@ static void omci_agent_free_service_array(struct xarray *services)
 	}
 }
 
+/*
+ * Remove all services and give the GEM ports and T-CONTs their default QoS.
+ * Continue after an error to remove as much as possible, and return the first
+ * one.
+ */
 static int omci_agent_clear_services_locked(struct omci_device *odev)
 {
 	struct omci_agent *agent = &odev->agent;
@@ -3288,6 +3362,12 @@ static int omci_agent_stage_service(struct xarray *services,
 	return 0;
 }
 
+/*
+ * Change the hardware from the current set of services to @desired. The new
+ * services are added before the old ones are removed, so a service that is in
+ * both sets keeps running. When a step fails, the old set is installed again
+ * and stays the current one.
+ */
 static int omci_agent_apply_services_locked(struct omci_device *odev,
 					    struct xarray *desired)
 {
@@ -3405,6 +3485,11 @@ static bool omci_agent_uni_enabled(struct omci_agent *agent, u8 tp_type,
 	return false;
 }
 
+/*
+ * A service has no ID of its own in OMCI. Derive one from the MEs it comes
+ * from, so that the same service gets the same cookie each time the MIB is
+ * resolved.
+ */
 static u32 omci_agent_service_cookie(u16 lan_port, u16 gem_ctp,
 				     u16 gem_port, u16 selector)
 {
@@ -3457,6 +3542,10 @@ static int omci_agent_tm_queue_locked(struct omci_agent *agent,
 	return 0;
 }
 
+/*
+ * Has the OLT configured the queues, the scheduler or the policy of the T-CONT
+ * of this GEM port?
+ */
 static bool omci_agent_gem_qos_locked(struct omci_agent *agent,
 				      const struct omci_mib_object *gem)
 {
@@ -3669,6 +3758,11 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 	return omci_agent_stage_service(services, &service);
 }
 
+/*
+ * Does this VLAN ME apply to the path? A tagging filter has the entity ID of
+ * the bridge port it belongs to, the other two name the ME they are associated
+ * with. OLTs attach them to either end of the bridge.
+ */
 static bool
 omci_agent_vlan_associated(const struct omci_mib_object *object,
 			   u16 lan_port_entity, u16 uni_entity,
@@ -3692,6 +3786,19 @@ omci_agent_vlan_associated(const struct omci_mib_object *object,
 	return false;
 }
 
+/*
+ * Add the services of one path through the bridge, from a UNI to one GEM port.
+ * @mapper is NULL when the path does not go through an 802.1p mapper.
+ *
+ * The VLAN MEs decide which services there are:
+ *
+ *  * one for each entry of a tagging filter;
+ *  * one for each row of a VLAN operation table. Rows that the OLT wrote win
+ *    over the default ones;
+ *  * without a table, one for the untagged frames if the others do not include
+ *    them;
+ *  * without a table and a filter, one that takes all frames.
+ */
 static int
 omci_agent_stage_path_locked(struct omci_device *odev,
 			     struct xarray *services,
@@ -3796,6 +3903,11 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 		multicast, ani_entity_id, ani_valid, ani_filter);
 }
 
+/*
+ * Pair a UNI-side bridge port with every ANI-side port of the same bridge. An
+ * ANI-side port leads to a GEM port directly or through an 802.1p mapper, which
+ * has a GEM port for each priority. A path that is not complete yet is skipped.
+ */
 static int
 omci_agent_resolve_bridge_locked(struct omci_device *odev,
 				 struct xarray *services,
@@ -4000,6 +4112,11 @@ static int omci_agent_apply_uni_attrs_locked(struct omci_device *odev)
 	return err;
 }
 
+/*
+ * True when the GEM ports of a T-CONT point straight at its queues and neither
+ * the T-CONT nor a scheduler sets a policy. There is nothing to schedule
+ * between the queues then.
+ */
 static bool omci_agent_tcont_direct_queues_locked(struct omci_agent *agent,
 						  const struct omci_mib_object *tcont)
 {
@@ -4044,6 +4161,15 @@ static bool omci_agent_tcont_direct_queues_locked(struct omci_agent *agent,
 	return used;
 }
 
+/*
+ * Translate the priority queues and the traffic scheduler of a T-CONT into one
+ * policy, strict priority (1) or weighted round robin (2), with a weight for
+ * each queue.
+ *
+ * The hardware has one scheduling stage for each T-CONT. A layout that needs
+ * more, or that is not complete yet, falls back to the default queues: refusing
+ * it would cost the user the service.
+ */
 static int omci_agent_tcont_qos_locked(struct omci_device *odev,
 				       const struct omci_mib_object *tcont)
 {
@@ -4159,6 +4285,11 @@ static int omci_agent_reconcile_resources_locked(struct omci_device *odev)
 	return 0;
 }
 
+/*
+ * Bring the hardware in line with the MIB. A service is spread over many MEs,
+ * which the OLT creates in any order, so every change resolves all services
+ * from the start and applies the difference.
+ */
 static int omci_agent_reconcile_services_locked(struct omci_device *odev)
 {
 	struct omci_agent *agent = &odev->agent;
@@ -4295,6 +4426,7 @@ static void omci_mcast_table_store(struct omci_mib_object *object, u8 attr,
 	memcpy(free_row->data, row, len);
 }
 
+/* Store a Set on one of the multicast MEs. Return false for other classes. */
 static bool omci_mcast_set_locked(struct omci_mib_object *object, u16 mask,
 				  const u8 *data, size_t len)
 {
@@ -4334,6 +4466,11 @@ static bool omci_mcast_set_locked(struct omci_mib_object *object, u16 mask,
 	return true;
 }
 
+/*
+ * Create an ME for the OLT. The object enters the MIB only after the hardware
+ * has taken it, and it is removed from both if the services cannot be resolved
+ * with it.
+ */
 static u8 omci_agent_create_locked(struct omci_device *odev,
 				   u16 class_id, u16 entity_id,
 				   const u8 *content, size_t content_len)
@@ -4487,6 +4624,12 @@ static int omci_agent_set_onu_g(struct omci_device *odev,
 	return 0;
 }
 
+/*
+ * Write the attributes of an ME for the OLT. A copy of the old object is kept
+ * until the hardware has taken the new values. On an error the copy goes back
+ * into the MIB and the hardware, so that the two stay the same and the OLT can
+ * rely on the result code.
+ */
 static u8 omci_agent_set_locked(struct omci_device *odev, u16 class_id,
 				u16 entity_id, u8 action, const u8 *content,
 				size_t content_len, bool *profile_changed)
@@ -4653,6 +4796,10 @@ out_free_previous:
 	return ret;
 }
 
+/*
+ * Delete an ME for the OLT. It is marked first, which hides it from the service
+ * resolver, and only freed once the hardware has let go of it.
+ */
 static u8 omci_agent_delete_locked(struct omci_device *odev, u16 class_id,
 				   u16 entity_id, bool *profile_changed)
 {
@@ -4759,6 +4906,10 @@ static u16 omci_bias_ua_to_test_level(u32 bias_ua)
 	return min_t(u32, DIV_ROUND_CLOSEST(bias_ua, 2), 65535);
 }
 
+/*
+ * Answer a Get of the optical levels of the ANI-G with a fresh reading. A level
+ * that the transceiver does not report is named as failed.
+ */
 static u8 omci_agent_get_ani_g_telemetry(struct omci_device *odev, u16 mask,
 					 u8 *response_content,
 					 size_t response_capacity,
@@ -5208,6 +5359,10 @@ static int omci_agent_send_test_result(struct omci_device *odev,
 	return ret;
 }
 
+/*
+ * Report the measurements of the ANI-G self-test. The message always has a
+ * field for each of them, marked as unsupported if there is no reading.
+ */
 static int
 omci_agent_send_ani_g_test_result(struct omci_device *odev,
 				  const struct omci_wire_request *request)
@@ -5405,6 +5560,11 @@ static unsigned int omci_mib_upload_count_locked(struct omci_agent *agent)
 	return count;
 }
 
+/*
+ * Fill in the response to MIB Upload Next number @sequence. An ME takes as many
+ * messages as its attributes need, so count through the MEs to find the one
+ * that this message is about.
+ */
 static int omci_agent_upload_next_locked(struct omci_agent *agent,
 					 u16 sequence, u8 *content)
 {
@@ -5480,6 +5640,10 @@ static u8 omci_agent_activate_sw_locked(struct omci_device *odev, u16 entity_id)
 	return OMCI_RESULT_SUCCESS;
 }
 
+/*
+ * Handle a Reboot request. The restart itself is delayed, so that the response
+ * still reaches the OLT.
+ */
 static u8 omci_agent_reboot_locked(struct omci_device *odev, u16 class_id,
 				   u16 entity_id, const u8 *payload,
 				   size_t payload_len)
@@ -5724,6 +5888,10 @@ static u8 omci_alarm_ber(u8 alarms, u8 bit, u64 errors, unsigned int secs,
 	return alarms;
 }
 
+/*
+ * Raise or clear the signal fail and signal degrade alarms of the ANI-G from
+ * the BIP errors. Without error counts the measurement starts again later.
+ */
 static u8 omci_agent_ber_alarms_locked(struct omci_agent *agent,
 				       const u8 *data,
 				       const struct omci_telemetry *telemetry,
@@ -5763,6 +5931,10 @@ static u8 omci_agent_ber_alarms_locked(struct omci_agent *agent,
 			      errors, secs, sd);
 }
 
+/*
+ * Read what the alarms depend on. This asks the kernel, so it is done without
+ * the agent lock.
+ */
 static void omci_agent_read_alarm_inputs(struct omci_device *odev,
 					 struct omci_alarm_inputs *in)
 {
@@ -5812,6 +5984,10 @@ static void omci_agent_update_op_state_locked(struct omci_mib_object *object,
 	pdu[10] = disabled;
 }
 
+/*
+ * Compare the readings with the alarm state of the MEs and build a message for
+ * each change. Return the number of messages in @pdus.
+ */
 static unsigned int
 omci_agent_evaluate_alarms_locked(struct omci_device *odev,
 				  const struct omci_alarm_inputs *in,
@@ -5926,6 +6102,10 @@ static unsigned int omci_agent_evaluate_tca_locked(struct omci_device *odev,
 	return count;
 }
 
+/*
+ * Poll for alarms while the OMCI channel is up. The messages are sent after the
+ * lock is released.
+ */
 static void omci_agent_alarm_work(struct work_struct *work)
 {
 	struct omci_agent *agent = container_of(to_delayed_work(work),
@@ -6090,6 +6270,11 @@ ssize_t omci_agent_show_traffic(struct omci_device *odev, char *buf)
 	return len;
 }
 
+/*
+ * Carry out a request and write the content of its response. @unsupported and
+ * @fake say that the request was refused or only acknowledged, so that the
+ * caller can count it.
+ */
 static int
 omci_agent_build_response_locked(struct omci_device *odev,
 				 const struct omci_wire_request *request,
@@ -6290,6 +6475,10 @@ static void omci_agent_reset_duplicate_locked(struct omci_agent *agent)
 	agent->last_response_fake = false;
 }
 
+/*
+ * Remember a request and its response. The OLT repeats a request when it misses
+ * the response, and an action such as Create must not be carried out twice.
+ */
 static int
 omci_agent_cache_exchange_locked(struct omci_agent *agent,
 				 const struct sk_buff *request,
@@ -6318,6 +6507,10 @@ omci_agent_cache_exchange_locked(struct omci_agent *agent,
 	return 0;
 }
 
+/*
+ * Handle an OMCI message from the OLT and send the response. The first request
+ * that was really carried out makes the agent operational.
+ */
 void omci_agent_receive(struct omci_device *odev, const struct sk_buff *skb)
 {
 	struct omci_agent *agent = &odev->agent;
@@ -6468,6 +6661,10 @@ static bool omci_mib_has_olt_objects_locked(struct omci_agent *agent)
 	return false;
 }
 
+/*
+ * The OMCI channel came up or went down. The services go when it goes down, but
+ * the MIB stays, because the OLT may continue with it afterwards.
+ */
 void omci_agent_channel_changed(struct omci_device *odev, bool valid)
 {
 	struct omci_agent *agent = &odev->agent;
@@ -7221,6 +7418,11 @@ int omci_agent_mib_status(struct omci_device *odev,
 	return 0;
 }
 
+/*
+ * Set an ME locally, for the configuration and for tests. It takes the same
+ * path to the hardware as a Set from the OLT, but does not count in the MIB
+ * data sync.
+ */
 int omci_agent_mib_set(struct omci_device *odev,
 		       const struct omci_mib_object *object)
 {
@@ -7317,6 +7519,7 @@ unlock:
 	return ret;
 }
 
+/* Delete an ME locally, see omci_agent_mib_set() */
 int omci_agent_mib_delete(struct omci_device *odev, u16 class_id,
 			  u16 entity_id)
 {
@@ -7389,6 +7592,10 @@ u32 omci_agent_mib_class_index(u16 class_id)
 	return omci_mib_key(class_id, 0);
 }
 
+/*
+ * Copy the first ME at or after @index. The index is the key in the MIB, so a
+ * dump can go on after the MIB has changed.
+ */
 int omci_agent_mib_next(struct omci_device *odev, u32 index,
 			struct omci_mib_object *object, u32 *next_index,
 			const char **name)

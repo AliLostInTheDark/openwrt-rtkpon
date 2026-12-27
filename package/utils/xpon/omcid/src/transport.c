@@ -27,6 +27,7 @@ void omcid_request_init(struct omcid_request *q, uint16_t family, uint8_t comman
 	q->generic.version = family == GENL_ID_CTRL ? 1 : OMCI_GENL_VERSION;
 }
 
+/* Append an attribute to a request */
 int omcid_put(struct omcid_request *q, uint16_t type, const void *data, size_t len)
 {
 	struct nlattr *a;
@@ -78,6 +79,7 @@ int omcid_parse(const struct nlmsghdr *n, const struct nlattr **tb, unsigned int
 	return 0;
 }
 
+/* Read a number, and refuse one of another size */
 int omcid_scalar(const struct nlattr *a, void *value, size_t size)
 {
 	if (!a || omcid_length(a) != size)
@@ -86,6 +88,10 @@ int omcid_scalar(const struct nlattr *a, void *value, size_t size)
 	return 0;
 }
 
+/*
+ * Read one message, but only from the kernel: any process can send to a netlink
+ * socket.
+ */
 static int receive(struct omcid_transport *t, struct omcid_message *out, int timeout)
 {
 	struct pollfd pfd = { .fd = t->fd, .events = POLLIN };
@@ -109,6 +115,11 @@ static int receive(struct omcid_transport *t, struct omcid_message *out, int tim
 	return 0;
 }
 
+/*
+ * Keep an event that arrives while a request is waiting for its answer. The
+ * main loop handles it later. Losing one would lose an OMCI message, so a full
+ * backlog is an error.
+ */
 static int enqueue(struct omcid_transport *t, const struct nlmsghdr *n)
 {
 	struct omcid_message *message;
@@ -127,6 +138,10 @@ static int enqueue(struct omcid_transport *t, const struct nlmsghdr *n)
 	return 0;
 }
 
+/*
+ * Send a request and wait up to 2 s for its acknowledgement and, with @reply,
+ * for its answer. Events have the sequence number 0 and can come in between.
+ */
 int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	      struct omcid_message *out)
 {
@@ -191,6 +206,7 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	return 0;
 }
 
+/* The next event, the ones that arrived during a request first */
 int omcid_transport_next(struct omcid_transport *t, struct omcid_message *message, int timeout)
 {
 	if (t->count) {
