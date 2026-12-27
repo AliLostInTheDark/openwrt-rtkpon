@@ -3,12 +3,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 LUCI_TITLE:=Unified LuCI support for xPON (GPON OMCI + EPON OAM + PON Mode)
 LUCI_PKGARCH:=all
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
-LUCI_DEPENDS:=@(TARGET_realtek_luna||TARGET_taurus) +luci-base +xpon-agent +xpon-report
+LUCI_DEPENDS:=@(TARGET_realtek_luna||TARGET_realtek_rtl9601||TARGET_taurus) +luci-base +xpon-agent +xpon-report
 
 define Package/luci-app-xpon/extra
   PROVIDES:=luci-app-omci luci-app-epon

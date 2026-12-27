@@ -61,8 +61,26 @@
 				],
 				"/etc/xpon-rogue": [
 					"read"
+				],
+				"/usr/sbin/xpon-diag rejects --json": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag status": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag state": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag report": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag trace": [
+					"exec"
 				]
 			},
+			"cgi-io": [
+				"exec"
+			],
 			"uci": [
 				"xpon",
 				"omci",
@@ -107,6 +125,33 @@
 					"exec"
 				],
 				"/usr/sbin/omci-vlanscan *": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag rejects clear": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag start": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag stop": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag clear": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag boot on": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag boot off": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag set monitor 0": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag set monitor 1": [
+					"exec"
+				],
+				"/usr/sbin/xpon-diag pcap -": [
 					"exec"
 				],
 				"/sys/class/net/pon0/device/tx_hold": [

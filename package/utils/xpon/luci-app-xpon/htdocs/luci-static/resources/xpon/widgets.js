@@ -203,17 +203,20 @@ return baseclass.extend({
 		}));
 	},
 
+	/* Let the browser save @data, a string or a Blob. */
+	download: function(data, name, mime) {
+		var url = URL.createObjectURL(new Blob([ data ], { type: mime }));
+		var link = E('a', { 'href': url, 'download': name });
+
+		document.body.appendChild(link);
+		link.click();
+		link.remove();
+		window.setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+	},
+
 	/* xpon-report masks serial numbers, passwords and LOIDs by default. */
 	report: function(opts) {
-		var downloadFile = function(text, name, mime) {
-			var url = URL.createObjectURL(new Blob([ text ], { type: mime }));
-			var link = E('a', { 'href': url, 'download': name });
-
-			document.body.appendChild(link);
-			link.click();
-			link.remove();
-			window.setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
-		};
+		var downloadFile = this.download;
 		var ts = function() {
 			return new Date().toISOString().replace(/[:.]/g, '-');
 		};

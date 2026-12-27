@@ -253,6 +253,22 @@
 			"path": "epon/config"
 		}
 	},
+	"admin/pon/diag": {
+		"title": "Diagnostics",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "xpon/diag"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-xpon"
+			],
+			"fs": {
+				"/usr/sbin/xpon-diag": "executable"
+			}
+		}
+	},
 	"admin/pon/epon_off": {
 		"title": "EPON",
 		"order": 30,
