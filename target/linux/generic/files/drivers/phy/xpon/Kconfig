@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+menu "Digital xPON PHY subsystem"
+
+config XPON_PHY
+	tristate "Digital xPON PHY core subsystem"
+	help
+	  Vendor-neutral digital xPON PHY (PCS/PMA/SerDes) subsystem used by
+	  net/xpon and the PON MAC drivers for GPON and EPON.
+
+endmenu
