@@ -40,6 +40,9 @@
 #define RTL960X_BRIDGE_VID(num)	(RTL960X_NUM_VLANS - 1 - (num))
 #define RTL960X_BRIDGE_VID_MIN	RTL960X_BRIDGE_VID(RTL960X_NUM_BRIDGE_VIDS)
 
+/* Filtering database of all VLAN-unaware bridges */
+#define RTL960X_FID_BRIDGED	1
+
 struct rtl960x_dsa;
 
 /**
@@ -171,6 +174,7 @@ struct rtl960x_dsa {
 	 */
 	struct mutex l2_lock;
 	struct mutex map_lock;
+	struct mutex vlan_lock;	/* protects the entries of the regular VIDs */
 	struct mutex stp_lock;		/* protects stp_state and loop_* */
 	struct delayed_work loop_work;
 	unsigned long loop_end;		/* when to unblock the ports */
@@ -191,6 +195,8 @@ struct rtl960x_dsa {
 	u16 vlan_member[RTL960X_BRIDGE_VID_MIN];
 	u16 vlan_untag[RTL960X_BRIDGE_VID_MIN];
 	u16 transparent;
+	/* VIDs that learn in the FID of the VLAN-unaware bridges */
+	DECLARE_BITMAP(vlan_shared, RTL960X_BRIDGE_VID_MIN);
 };
 
 #endif /* __RTL960X_DSA_H */

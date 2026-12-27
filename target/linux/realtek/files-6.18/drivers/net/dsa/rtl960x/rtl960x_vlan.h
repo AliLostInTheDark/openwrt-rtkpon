@@ -10,6 +10,7 @@
 #include "rtl960x_dsa.h"
 
 int rtl960x_vlan_setup(struct dsa_switch *ds);
+int rtl960x_vlan_set_shared(struct dsa_switch *ds, u16 vid, bool shared);
 int rtl960x_vlan_port_bridge_join(struct dsa_switch *ds, int port,
 				  struct dsa_bridge bridge,
 				  struct netlink_ext_ack *extack);

@@ -28,6 +28,8 @@
  */
 
 #include <linux/bitfield.h>
+#include <linux/cleanup.h>
+#include <linux/export.h>
 #include <linux/if_bridge.h>
 #include <linux/if_vlan.h>
 #include <linux/regmap.h>
@@ -130,12 +132,18 @@ static int rtl960x_vlan_set_pvid(struct rtl960x_dsa *priv, int port, u16 vid)
 static int rtl960x_vlan_4k_sync(struct rtl960x_dsa *priv, u16 vid)
 {
 	struct rtl960x_vlan4k vlan = { .vid = vid };
-	u16 user = priv->vlan_member[vid] | priv->transparent;
+	u16 user;
 
+	guard(mutex)(&priv->vlan_lock);
+
+	user = priv->vlan_member[vid] | priv->transparent;
 	if (user) {
 		vlan.member = user | dsa_cpu_ports(priv->ds);
 		vlan.untag = priv->vlan_untag[vid];
-		vlan.ivl = true;
+		if (test_bit(vid, priv->vlan_shared))
+			vlan.fid = RTL960X_FID_BRIDGED;
+		else
+			vlan.ivl = true;
 	}
 
 	return rtl960x_vlan_4k_write(priv, &vlan);
@@ -153,6 +161,34 @@ static int rtl960x_vlan_4k_sync_all(struct rtl960x_dsa *priv)
 
 	return 0;
 }
+
+/**
+ * rtl960x_vlan_set_shared() - share the addresses of a VLAN with the bridges
+ * @ds: DSA switch instance
+ * @vid: VLAN ID
+ * @shared: learn in the database of the VLAN-unaware bridges, not in an own one
+ *
+ * The PON changes the tag of a frame on its way through the switch. The
+ * address of a station is then learned in one VLAN and looked up in another.
+ *
+ * Context: Can sleep.
+ * Return: 0 on success, or a negative error code on failure.
+ */
+int rtl960x_vlan_set_shared(struct dsa_switch *ds, u16 vid, bool shared)
+{
+	struct rtl960x_dsa *priv = ds->priv;
+
+	if (!vid || vid >= RTL960X_BRIDGE_VID_MIN)
+		return -EINVAL;
+
+	if (test_bit(vid, priv->vlan_shared) == shared)
+		return 0;
+
+	assign_bit(vid, priv->vlan_shared, shared);
+
+	return rtl960x_vlan_4k_sync(priv, vid);
+}
+EXPORT_SYMBOL_GPL(rtl960x_vlan_set_shared);
 
 static int rtl960x_vlan_set_egress_mode(struct rtl960x_dsa *priv, int port,
 					bool keep)
@@ -355,7 +391,7 @@ static int rtl960x_bridge_vlan_write(struct rtl960x_dsa *priv,
 	ports &= priv->transparent;
 	if (ports) {
 		vlan.member = ports | dsa_cpu_ports(priv->ds);
-		vlan.fid = 1;
+		vlan.fid = RTL960X_FID_BRIDGED;
 	}
 
 	return rtl960x_vlan_4k_write(priv, &vlan);

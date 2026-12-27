@@ -1614,6 +1614,10 @@ static int rtl960x_dsa_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	ret = devm_mutex_init(dev, &priv->vlan_lock);
+	if (ret)
+		return ret;
+
 	ret = devm_mutex_init(dev, &priv->map_lock);
 	if (ret)
 		return ret;
