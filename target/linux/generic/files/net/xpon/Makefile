@@ -10,6 +10,7 @@ xpon-y := \
 	status.o \
 	transport.o \
 	endpoint.o \
+	guard.o \
 	rule.o \
 	uni.o \
 	leds.o

@@ -3,6 +3,8 @@
 menuconfig XPON
 	tristate "xPON subsystem"
 	depends on NETDEVICES
+	depends on NETFILTER
+	select NETFILTER_FAMILY_BRIDGE
 	select XPON_PHY
 	help
 	  Vendor-neutral Passive Optical Network (xPON) subsystem for GPON
