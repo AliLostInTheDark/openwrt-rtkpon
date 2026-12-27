@@ -117,6 +117,17 @@ struct omci_agent_config {
 	u8 reboot_source;
 };
 
+#define OMCI_EXCHANGE_HISTORY	15
+#define OMCI_RETRANSMIT_WINDOW	(10 * HZ)
+
+struct omci_exchange {
+	struct sk_buff *request;
+	struct sk_buff *response;
+	unsigned long time;
+	u32 hash;
+	bool fake;
+};
+
 struct omci_agent {
 	/* Serializes configuration, MIB and transaction state. */
 	struct mutex lock;
@@ -162,6 +173,9 @@ struct omci_agent {
 	struct sk_buff *last_response;
 	u32 last_request_hash;
 	bool last_response_fake;
+	/* The ones before it, for an OLT that repeats an older request */
+	struct omci_exchange exchanges[OMCI_EXCHANGE_HISTORY];
+	unsigned int exchange_next;
 	u8 *table_snapshot;
 	size_t table_snapshot_len;
 	unsigned long table_snapshot_jiffies;

@@ -6621,14 +6621,80 @@ omci_agent_build_response_locked(struct omci_device *odev,
 	return 0;
 }
 
+static void omci_agent_free_exchange(struct omci_exchange *exchange)
+{
+	kfree_skb(exchange->request);
+	kfree_skb(exchange->response);
+	memset(exchange, 0, sizeof(*exchange));
+}
+
 static void omci_agent_reset_duplicate_locked(struct omci_agent *agent)
 {
+	unsigned int i;
+
 	dev_kfree_skb(agent->last_request);
 	dev_kfree_skb(agent->last_response);
 	agent->last_request = NULL;
 	agent->last_response = NULL;
 	agent->last_request_hash = 0;
 	agent->last_response_fake = false;
+	for (i = 0; i < ARRAY_SIZE(agent->exchanges); i++)
+		omci_agent_free_exchange(&agent->exchanges[i]);
+}
+
+/* Put the last exchange with the older ones, in place of the oldest. */
+static void omci_agent_retire_exchange_locked(struct omci_agent *agent)
+{
+	struct omci_exchange *old;
+
+	if (!agent->last_request)
+		return;
+	old = &agent->exchanges[agent->exchange_next++ % ARRAY_SIZE(agent->exchanges)];
+	omci_agent_free_exchange(old);
+	old->request = agent->last_request;
+	old->response = agent->last_response;
+	old->hash = agent->last_request_hash;
+	old->fake = agent->last_response_fake;
+	old->time = jiffies;
+	agent->last_request = NULL;
+	agent->last_response = NULL;
+}
+
+static bool omci_agent_same_request(const struct sk_buff *old, const struct sk_buff *new)
+{
+	return old && old->len == new->len && !memcmp(old->data, new->data, new->len);
+}
+
+/*
+ * The OLT can send other requests before it repeats one whose response it
+ * missed. An old request becomes the last one again, so that it is answered
+ * from there. A transaction ID comes back later, so forget the request by then.
+ */
+static bool omci_agent_find_duplicate_locked(struct omci_agent *agent,
+					     const struct sk_buff *skb, u32 hash)
+{
+	unsigned int i;
+
+	if (agent->last_response && agent->last_request_hash == hash &&
+	    omci_agent_same_request(agent->last_request, skb))
+		return true;
+
+	for (i = 0; i < ARRAY_SIZE(agent->exchanges); i++) {
+		struct omci_exchange found = agent->exchanges[i];
+
+		if (found.hash != hash || !omci_agent_same_request(found.request, skb) ||
+		    time_after(jiffies, found.time + OMCI_RETRANSMIT_WINDOW))
+			continue;
+		memset(&agent->exchanges[i], 0, sizeof(found));
+		omci_agent_retire_exchange_locked(agent);
+		agent->last_request = found.request;
+		agent->last_response = found.response;
+		agent->last_request_hash = found.hash;
+		agent->last_response_fake = found.fake;
+		return true;
+	}
+
+	return false;
 }
 
 /*
@@ -6655,7 +6721,11 @@ omci_agent_cache_exchange_locked(struct omci_agent *agent,
 	}
 	skb_put_data(cached_response, response, response_len);
 
-	omci_agent_reset_duplicate_locked(agent);
+	/* A MIB reset starts a new session. */
+	if ((request->data[2] & 0x1f) == OMCI_MSG_TYPE_MIB_RESET)
+		omci_agent_reset_duplicate_locked(agent);
+	else
+		omci_agent_retire_exchange_locked(agent);
 	agent->last_request = cached_request;
 	agent->last_response = cached_response;
 	agent->last_request_hash = jhash(request->data, request->len, 0);
@@ -6706,10 +6776,7 @@ void omci_agent_receive(struct omci_device *odev, const struct sk_buff *skb)
 		goto out;
 	}
 
-	if (agent->last_request && agent->last_response &&
-	    agent->last_request_hash == request_hash &&
-	    agent->last_request->len == skb->len &&
-	    !memcmp(agent->last_request->data, skb->data, skb->len)) {
+	if (omci_agent_find_duplicate_locked(agent, skb, request_hash)) {
 		response_len = agent->last_response->len;
 		memcpy(response, agent->last_response->data, response_len);
 		fake = agent->last_response_fake;

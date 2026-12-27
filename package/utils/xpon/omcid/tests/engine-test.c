@@ -610,7 +610,7 @@ int main(void)
 		u8 sync[3] = { 0x80, 0x00, 7 };
 		u8 ext[12] = { 0x12, 0x34, 0x49, 0x0b, 0x01, 0x00, 0, 0, 0, 2, 0xf0, 0 };
 		u8 permissive = 0, value;
-		unsigned int n;
+		unsigned int n, duplicates;
 
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_AGENT_PERMISSIVE, &permissive, 1));
 		request(&odev, 200, 9, OMCI_CLASS_ONU_DATA, 0, get, 2);
@@ -647,6 +647,19 @@ int main(void)
 		n = get_unaligned_be16(response + 8);
 		CHECK(response_len == 10 + n && n == 7 + 27 && !get_unaligned_be32(response + 13));
 		CHECK(get_unaligned_be16(response + 11) == 0xf000);
+
+		/* A late repeat of an old request is answered, not executed again */
+		request(&odev, 210, 4, OMCI_CLASS_GAL_ETHERNET_PROFILE, 0x77, sync + 1, 2);
+		CHECK(!response[8]);
+		memcpy(first, response, sizeof(first));
+		for (n = 0; n < 5; n++)
+			request(&odev, 211 + n, 9, OMCI_CLASS_ONU_DATA, 0, sync, 2);
+		before = odev.agent.mib_sync;
+		duplicates = atomic64_read(&odev.agent.duplicates);
+		request(&odev, 210, 4, OMCI_CLASS_GAL_ETHERNET_PROFILE, 0x77, sync + 1, 2);
+		CHECK(!memcmp(first, response, sizeof(first)) && odev.agent.mib_sync == before);
+		request(&odev, 211, 9, OMCI_CLASS_ONU_DATA, 0, sync, 2);
+		CHECK(atomic64_read(&odev.agent.duplicates) == duplicates + 2);
 	}
 	omci_agent_cleanup(&odev);
 	CHECK(!odev.agent.mib.count && !odev.agent.services.count);
