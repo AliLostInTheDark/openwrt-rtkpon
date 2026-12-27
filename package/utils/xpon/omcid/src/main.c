@@ -12,6 +12,8 @@
 #include <unistd.h>
 #include "link.h"
 
+#define VEIP_PATH	"/etc/omci/veip"
+
 static volatile sig_atomic_t stopping, trace_toggle;
 static void stop_signal(int signal) { (void)signal; stopping = 1; }
 static void trace_signal(int signal) { (void)signal; trace_toggle = 1; }
@@ -317,6 +319,26 @@ static int recover_session(struct omcid *ctx)
 }
 
 /*
+ * Remember the entity ID that the OLT uses for the VEIP. It has to be in the
+ * MIB before the OLT asks for it, which only a value from the last time can
+ * achieve.
+ */
+static void save_veip(struct omcid *ctx)
+{
+	u16 entity = ctx->engine.agent.veip_learned;
+	int ret;
+
+	if (!entity || entity == ctx->veip_saved)
+		return;
+	/* Also after an error, so as not to write to a failing flash again. */
+	ctx->veip_saved = entity;
+	ret = omcid_veip_save(VEIP_PATH, entity);
+	if (ret)
+		fprintf(stderr, "omcid: cannot save the ME ID of the VEIP: %s\n",
+			strerror(-ret));
+}
+
+/*
  * Serve the kernel, the control socket and the timers of the agent until there
  * is an error or a signal. An ended session (-ESTALE) is the one error that is
  * handled here. With any other, the state of the hardware is unknown and the
@@ -347,6 +369,7 @@ static int loop(struct omcid *ctx, int listener)
 		omci_native_timers(&ctx->engine);
 		if (ctx->error)
 			continue;
+		save_veip(ctx);
 		for (i = 0; i < ARRAY_SIZE(timers); i++) {
 			if (!timers[i]->pending)
 				continue;
@@ -591,6 +614,9 @@ int main(int argc, char **argv)
 		if (ret)
 			goto out;
 	}
+	ctx.veip_saved = omcid_veip_load(VEIP_PATH);
+	if (fresh && ctx.veip_saved)
+		omci_agent_restore_veip(&ctx.engine, ctx.veip_saved);
 	ctx.engine.ops = &omcid_backend_ops;
 	stage = "begin";
 	ret = omcid_link_begin(&ctx);

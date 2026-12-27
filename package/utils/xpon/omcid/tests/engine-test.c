@@ -282,7 +282,7 @@ int main(void)
 			create, 6);
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0301, &object));
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object) == -ENOENT);
-		CHECK(odev.agent.veip_learned == 3);
+		CHECK(odev.agent.veip_learned == 0x0301);
 
 		/* So does a class 171 rule on a VEIP (association type 10) */
 		memset(create, 0, sizeof(create));
@@ -291,7 +291,7 @@ int main(void)
 		request(&odev, 15, 4, OMCI_CLASS_EXTENDED_VLAN, 0x0601, create, 3);
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object));
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0301, &object) == -ENOENT);
-		CHECK(odev.agent.veip_learned == 6);
+		CHECK(odev.agent.veip_learned == 0x0601);
 
 		/* A Set on a VEIP the MIB lacks moves it, whatever its low byte */
 		memset(create, 0, sizeof(create));
@@ -300,7 +300,7 @@ int main(void)
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0702, &object));
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_UNI_G, 0x0702, &object));
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0601, &object) == -ENOENT);
-		CHECK(odev.agent.veip_learned == 7 && odev.agent.veip_port_learned == 2);
+		CHECK(odev.agent.veip_learned == 0x0702);
 
 		/* A MIB reset keeps it */
 		request(&odev, 17, 15, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
@@ -310,7 +310,59 @@ int main(void)
 		create[0] = 10;
 		put_unaligned_be16(0x0601, create + 1);
 		request(&odev, 18, 4, OMCI_CLASS_EXTENDED_VLAN, 0x0601, create, 3);
-		CHECK(odev.agent.veip_learned == 6 && odev.agent.veip_port_learned == 1);
+		CHECK(odev.agent.veip_learned == 0x0601);
+
+		/* A Set can also give a bridge port or a mapper its VEIP */
+		request(&odev, 28, 4, OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA, 0x0301,
+			NULL, 0);
+		CHECK(response[8] == 0 && odev.agent.veip_learned == 0x0601);
+		memset(create, 0, sizeof(create));
+		create[0] = 0x30;
+		create[2] = 11;
+		put_unaligned_be16(0x0401, create + 3);
+		request(&odev, 19, 8, OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA, 0x0301,
+			create, 5);
+		CHECK(response[8] == 0 && odev.agent.veip_learned == 0x0401);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0401, &object));
+		request(&odev, 20, 4, OMCI_CLASS_8021P_MAPPER, 0x0009, NULL, 0);
+		CHECK(response[8] == 0 && odev.agent.veip_learned == 0x0401);
+		memset(create, 0, sizeof(create));
+		create[0] = 0x80;
+		create[1] = 0x08;
+		put_unaligned_be16(0x0501, create + 2);
+		create[4] = 7;
+		request(&odev, 21, 8, OMCI_CLASS_8021P_MAPPER, 0x0009, create, 5);
+		CHECK(response[8] == 0 && odev.agent.veip_learned == 0x0501);
+		request(&odev, 22, 6, OMCI_CLASS_8021P_MAPPER, 0x0009, NULL, 0);
+
+		/* Slot 0 has no equipment */
+		memset(create, 0, sizeof(create));
+		create[0] = 0x80;
+		request(&odev, 23, 8, OMCI_CLASS_VEIP, 0x0001, create, 3);
+		CHECK(odev.agent.veip_learned == 0x0001);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0001, &object));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_UNI_G, 0x0001, &object));
+		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_CARDHOLDER, 0x0100, &object) == -ENOENT);
+		request(&odev, 24, 15, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0001, &object));
+
+		/* The VEIP and Ethernet UNI 1 can have the same ME ID */
+		request(&odev, 25, 8, OMCI_CLASS_VEIP, 0x0101, create, 3);
+		CHECK(odev.agent.veip_learned == 0x0101);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_VEIP, 0x0101, &object));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_PPTP_ETHERNET_UNI, 0x0101, &object));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CARDHOLDER, 0x0101, &object) &&
+		      object.data[0] != 48);
+		request(&odev, 26, 15, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
+		put_unaligned_be16(0x0601, create);
+		memmove(create + 1, create, 2);
+		create[0] = 10;
+		request(&odev, 27, 4, OMCI_CLASS_EXTENDED_VLAN, 0x0601, create, 3);
+		CHECK(odev.agent.veip_learned == 0x0601);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_UNI_G, 0x0101, &object));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CARDHOLDER, 0x0101, &object));
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_PRIORITY_QUEUE, 0, &object) &&
+		      get_unaligned_be16(object.data + 9) == 0x0101);
 		odev.agent.veip_learned = 0;
 
 		/* Back to generic profile */
@@ -411,7 +463,7 @@ int main(void)
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_UNI_G, 0x0601, &object) == -ENOENT);
 		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_TR069_MANAGEMENT_SERVER,
 					 0x0601, &object) == -ENOENT);
-		CHECK(odev.agent.veip_learned == 0x0a && odev.agent.veip_port_learned == 1);
+		CHECK(odev.agent.veip_learned == 0x0a01);
 
 		/* Subsequent MIB reset preserves the learned slot without duplicating 0x0601 */
 		request(&odev, 96, 15, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
@@ -424,7 +476,6 @@ int main(void)
 					 0x0601, &object) == -ENOENT);
 
 		odev.agent.veip_learned = 0;
-		odev.agent.veip_port_learned = 0;
 		permissive = 0;
 		CHECK(!omci_agent_config_set(&odev, OMCI_CONFIG_AGENT_PERMISSIVE,
 					     &permissive, 1));

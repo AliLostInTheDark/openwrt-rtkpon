@@ -65,6 +65,7 @@ omci_agent_report_operational(struct omci_device *odev, bool operational)
 #define OMCI_BRIDGE_TP_MULTICAST_GEM_IWTP	6
 #define OMCI_BRIDGE_TP_VEIP		11
 #define OMCI_EXT_VLAN_ASSOC_VEIP	10
+#define OMCI_MAPPER_TP_VEIP		7
 
 static void omci_agent_reset_table_snapshot_locked(struct omci_agent *agent);
 static void omci_agent_alarm_work(struct work_struct *work);
@@ -169,8 +170,8 @@ enum {
 
 #define OMCI_ANI_G_ENTITY_ID		0x8001
 #define OMCI_ETHERNET_SLOT		0x01
-#define OMCI_NOKIA_VEIP_SLOT		0x06
-#define OMCI_VEIP_SLOT			0x0a
+#define OMCI_NOKIA_VEIP_ENTITY_ID	0x0601
+#define OMCI_VEIP_ENTITY_ID		0x0a01
 #define OMCI_GPON_SLOT			0x80
 #define OMCI_ETHERNET_UNIT_TYPE		47
 #define OMCI_VEIP_UNIT_TYPE		48
@@ -911,8 +912,7 @@ omci_agent_seed_huawei_locked(struct omci_device *odev, u8 profile)
 			data, sizeof(data));
 }
 
-static u8 omci_agent_veip_slot(const struct omci_agent *agent);
-
+/* The vendor MEs that the Nokia/ALCL profile adds to the MIB */
 static int
 omci_agent_seed_nokia_locked(struct omci_device *odev, u8 profile)
 {
@@ -971,8 +971,7 @@ omci_agent_seed_profile_locked(struct omci_device *odev, u8 profile)
 	}
 }
 
-static u8 omci_agent_veip_slot_for_profile(const struct omci_agent *agent, u8 profile);
-static u8 omci_agent_veip_port(const struct omci_agent *agent);
+static u16 omci_agent_veip_for_profile(const struct omci_agent *agent, u8 profile);
 static int omci_agent_move_veip_default(struct omci_device *odev, u16 entity);
 
 static int
@@ -1000,14 +999,13 @@ omci_agent_profile_reconcile_locked(struct omci_device *odev,
 		return ret;
 	agent->profile_effective = new_profile;
 	/*
-	 * The profile's own MEs name its VEIP slot; without an OLT MIB Reset
+	 * The profile's own MEs name its VEIP; without an OLT MIB Reset
 	 * nothing else would move the ONU-created VEIP there.
 	 */
-	if (omci_agent_veip_slot_for_profile(agent, old_profile) !=
-	    omci_agent_veip_slot_for_profile(agent, new_profile)) {
+	if (omci_agent_veip_for_profile(agent, old_profile) !=
+	    omci_agent_veip_for_profile(agent, new_profile)) {
 		ret = omci_agent_move_veip_default(odev,
-				OMCI_UNI_ENTITY_ID(omci_agent_veip_slot_for_profile(agent, new_profile),
-						   omci_agent_veip_port(agent)));
+				omci_agent_veip_for_profile(agent, new_profile));
 		/* -EBUSY: the OLT already provisioned the current VEIP; it stays. */
 		if (ret && ret != -EBUSY) {
 			agent->profile_effective = old_profile;
@@ -1395,34 +1393,37 @@ omci_agent_add_equipment_default(struct omci_agent *agent,
 }
 
 /*
- * The slot is the OLT's provisioning choice, not the ONU vendor's: Nokia/ALCL
- * OLTs mostly plan the slot 6 VEIP of their own HGUs, some (Airtel India)
- * plan slot 3, and generic OLTs take the uploaded slot 10. A configured slot
- * wins, then the one the OLT was seen to provision.
+ * G.988 9.5.5 lets the ONU choose the ME ID of its VEIP, but an OLT may be
+ * provisioned for a fixed one: Nokia OLTs mostly for that of slot 6. An ID the
+ * user configured takes precedence, then the one the OLT was seen to use.
  */
-static u8 omci_agent_veip_slot_for_profile(const struct omci_agent *agent, u8 profile)
+static u16 omci_agent_veip_for_profile(const struct omci_agent *agent, u8 profile)
 {
 	if (agent->config.veip_slot)
-		return agent->config.veip_slot;
+		return OMCI_UNI_ENTITY_ID(agent->config.veip_slot, 1);
 	if (agent->veip_learned)
 		return agent->veip_learned;
 	if (profile == OMCI_OLT_PROFILE_NOKIA_ALCL)
-		return OMCI_NOKIA_VEIP_SLOT;
+		return OMCI_NOKIA_VEIP_ENTITY_ID;
 
-	return OMCI_VEIP_SLOT;
+	return OMCI_VEIP_ENTITY_ID;
 }
 
-static u8 omci_agent_veip_slot(const struct omci_agent *agent)
+static u16 omci_agent_veip(const struct omci_agent *agent)
 {
-	return omci_agent_veip_slot_for_profile(agent, agent->profile_effective);
+	return omci_agent_veip_for_profile(agent, agent->profile_effective);
 }
 
-/* The VEIP's low ID byte: 1 unless the OLT provisioned another. */
-static u8 omci_agent_veip_port(const struct omci_agent *agent)
+/* Slot 0 has no equipment, and slot 1 holds that of the Ethernet UNIs. */
+static bool omci_veip_has_equipment(u16 entity)
 {
-	if (agent->config.veip_slot || !agent->veip_learned)
-		return 1;
-	return agent->veip_port_learned;
+	return entity >> 8 > OMCI_ETHERNET_SLOT;
+}
+
+/* A VEIP in slot 1 can have the ME ID of an Ethernet UNI. */
+static bool omci_agent_veip_shares_uni(struct omci_agent *agent, u16 entity)
+{
+	return omci_mib_lookup(agent, OMCI_CLASS_PPTP_ETHERNET_UNI, entity);
 }
 
 static void omci_mib_drop_default(struct omci_agent *agent, u16 class_id,
@@ -1455,9 +1456,12 @@ static int omci_agent_add_tr069_default(struct omci_agent *agent, u16 veip,
 static void omci_agent_drop_veip_default(struct omci_agent *agent, u16 entity)
 {
 	omci_mib_drop_default(agent, OMCI_CLASS_VEIP, entity);
-	omci_mib_drop_default(agent, OMCI_CLASS_UNI_G, entity);
+	if (!omci_agent_veip_shares_uni(agent, entity))
+		omci_mib_drop_default(agent, OMCI_CLASS_UNI_G, entity);
 	omci_mib_drop_default(agent, OMCI_CLASS_TR069_MANAGEMENT_SERVER,
 			      entity);
+	if (!omci_veip_has_equipment(entity))
+		return;
 	omci_mib_drop_default(agent, OMCI_CLASS_CARDHOLDER,
 			      OMCI_EQUIPMENT_ENTITY_ID(entity >> 8));
 	omci_mib_drop_default(agent, OMCI_CLASS_CIRCUIT_PACK,
@@ -1489,11 +1493,11 @@ static int omci_agent_move_veip_default(struct omci_device *odev, u16 entity)
 {
 	struct omci_agent *agent = &odev->agent;
 	u16 old = omci_agent_mib_veip(agent);
-	u8 slot = entity >> 8;
 	struct omci_ani_topology topology;
 	u8 data[OMCI_MAX_ATTR_DATA] = {};
 	struct omci_mib_object *object;
 	unsigned long index;
+	unsigned int queue;
 	int ret;
 
 	if (old == entity)
@@ -1507,18 +1511,22 @@ static int omci_agent_move_veip_default(struct omci_device *odev, u16 entity)
 	if (old) {
 		omci_agent_drop_veip_default(agent, old);
 		omci_mib_drop_default(agent, OMCI_CLASS_EXTENDED_VLAN, old);
-		/* Its downstream queues follow it. */
+		/* Its downstream queues, behind those of the UNIs, follow it. */
+		queue = agent->config.uni_count * topology.downstream_queues_per_uni;
 		xa_for_each(&agent->mib, index, object)
 			if (object->class_id == OMCI_CLASS_PRIORITY_QUEUE &&
 			    !(object->entity_id & BIT(15)) &&
+			    object->entity_id >= queue &&
 			    get_unaligned_be16(object->data + 9) == old)
 				put_unaligned_be16(entity, object->data + 9);
 	}
-	ret = omci_agent_add_equipment_default(agent, &topology, slot,
-					       OMCI_VEIP_UNIT_TYPE, 1, false,
-					       data);
-	if (ret)
-		return ret;
+	if (omci_veip_has_equipment(entity)) {
+		ret = omci_agent_add_equipment_default(agent, &topology, entity >> 8,
+						       OMCI_VEIP_UNIT_TYPE, 1,
+						       false, data);
+		if (ret)
+			return ret;
+	}
 	memset(data, 0, sizeof(data)); /* Administrative state unlocked. */
 	ret = omci_mib_add_default(agent, OMCI_CLASS_VEIP, entity, data,
 				   sizeof(data));
@@ -1533,44 +1541,51 @@ static int omci_agent_move_veip_default(struct omci_device *odev, u16 entity)
 }
 
 /*
- * A Create for a VEIP, a bridge port (TP type 11) or a class 171 rule
- * (association type 10) referencing a VEIP the MIB lacks names the slot the
- * OLT was provisioned for. Move the VEIP there before the Create is handled
- * and keep the slot, so later MIB uploads already report it. Create carries
- * only the set-by-create attributes: class 329 carries the ME ID directly,
- * class 47 has the TP type and pointer at 3 and 4, class 171 the association
- * type and pointer at 0 and 1.
+ * The OLT refers to a VEIP that the MIB lacks: move the VEIP there, and keep
+ * its ME ID so that later MIB uploads already report it.
  */
-static void omci_agent_learn_veip(struct omci_device *odev, u16 pointer)
+static void omci_agent_learn_veip(struct omci_device *odev, u16 entity)
 {
 	struct omci_agent *agent = &odev->agent;
-	u8 slot = pointer >> 8;
 
-	if (agent->config.veip_slot || !(pointer & 0xff) || !slot ||
-	    slot == OMCI_ETHERNET_SLOT || slot >= OMCI_GPON_SLOT ||
-	    omci_mib_lookup(agent, OMCI_CLASS_VEIP, pointer))
+	if (agent->config.veip_slot || !(entity & 0xff) ||
+	    entity >> 8 >= OMCI_GPON_SLOT ||
+	    omci_mib_lookup(agent, OMCI_CLASS_VEIP, entity))
 		return;
-	if (!omci_agent_move_veip_default(odev, pointer)) {
-		agent->veip_learned = slot;
-		agent->veip_port_learned = pointer & 0xff;
+	if (!omci_agent_move_veip_default(odev, entity))
+		agent->veip_learned = entity;
+}
+
+/* Learn the VEIP from an ME of the OLT that points to one. */
+static void omci_agent_learn_veip_pointer(struct omci_device *odev,
+					  const struct omci_mib_object *object)
+{
+	const u8 *data = object->data;
+
+	if (object->origin != OMCI_MIB_ORIGIN_OLT)
+		return;
+
+	switch (object->class_id) {
+	case OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA:
+		if (data[3] == OMCI_BRIDGE_TP_VEIP)
+			omci_agent_learn_veip(odev, get_unaligned_be16(data + 4));
+		break;
+	case OMCI_CLASS_8021P_MAPPER:
+		if (data[44] == OMCI_MAPPER_TP_VEIP)
+			omci_agent_learn_veip(odev, get_unaligned_be16(data));
+		break;
+	case OMCI_CLASS_EXTENDED_VLAN:
+		if (data[0] == OMCI_EXT_VLAN_ASSOC_VEIP)
+			omci_agent_learn_veip(odev, get_unaligned_be16(data + 24));
+		break;
 	}
 }
 
-static void omci_agent_learn_veip_slot(struct omci_device *odev, u16 class_id,
-				       const u8 *content, size_t len)
+void omci_agent_restore_veip(struct omci_device *odev, u16 entity)
 {
-	u16 pointer;
-
-	if (class_id == OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA && len >= 6 &&
-	    content[3] == OMCI_BRIDGE_TP_VEIP)
-		pointer = get_unaligned_be16(content + 4);
-	else if (class_id == OMCI_CLASS_EXTENDED_VLAN && len >= 3 &&
-		 content[0] == OMCI_EXT_VLAN_ASSOC_VEIP)
-		pointer = get_unaligned_be16(content + 1);
-	else
-		return;
-
-	omci_agent_learn_veip(odev, pointer);
+	mutex_lock(&odev->agent.lock);
+	omci_agent_learn_veip(odev, entity);
+	mutex_unlock(&odev->agent.lock);
 }
 
 /*
@@ -1720,7 +1735,6 @@ static int omci_agent_populate_defaults(struct omci_device *odev)
 	unsigned int i, queue;
 	u16 queue_id;
 	u16 veip;
-	u8 veip_slot;
 	int ret;
 
 	ret = omci_agent_get_ani_topology(odev, &topology);
@@ -1757,16 +1771,17 @@ static int omci_agent_populate_defaults(struct omci_device *odev)
 					       agent->config.uni_count, false, data);
 	if (ret)
 		return ret;
-	veip_slot = omci_agent_veip_slot(agent);
-	veip = OMCI_UNI_ENTITY_ID(veip_slot, omci_agent_veip_port(agent));
+	veip = omci_agent_veip(agent);
 	i = omci_agent_mib_veip(agent);
 	if (i && i != veip)
 		omci_agent_drop_veip_default(agent, i);
-	ret = omci_agent_add_equipment_default(agent, &topology, veip_slot,
-					       OMCI_VEIP_UNIT_TYPE, 1, false,
-					       data);
-	if (ret)
-		return ret;
+	if (omci_veip_has_equipment(veip)) {
+		ret = omci_agent_add_equipment_default(agent, &topology, veip >> 8,
+						       OMCI_VEIP_UNIT_TYPE, 1,
+						       false, data);
+		if (ret)
+			return ret;
+	}
 
 	ret = omci_mib_add_default(agent, OMCI_CLASS_ONU_G, 0, data,
 				   sizeof(data));
@@ -3272,6 +3287,10 @@ static int omci_agent_hw_update(struct omci_device *odev,
 			enable = object->data[4] == 0;
 		else
 			enable = object->data[0] == 0;
+		/* The state of the VEIP is not that of the Ethernet UNI. */
+		if (object->class_id == OMCI_CLASS_VEIP &&
+		    omci_agent_veip_shares_uni(&odev->agent, object->entity_id))
+			return 0;
 		entity_id = omci_agent_backend_uni(&odev->agent, object->entity_id);
 		ret = ops->set_uni(odev, entity_id, enable);
 		ignore_unsupported_uni = odev->agent.profile_quirks &
@@ -3602,6 +3621,7 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 				     const struct omci_vlan_tagging_filter *ani_filter)
 {
 	struct omci_agent *agent = &odev->agent;
+	struct omci_mib_object *lan_port;
 	struct omci_mib_object *iwtp;
 	struct omci_mib_object *gem;
 	struct omci_mib_object *tcont;
@@ -3627,7 +3647,12 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 		return -ENOENT;
 	if (gem->data[4] == OMCI_GEM_PORT_DIRECTION_ANI_TO_UNI)
 		return 0;
-	service.uni_entity_id = omci_agent_backend_uni(agent, uni_entity);
+	/* The backend takes the ME ID of an Ethernet UNI for that port only. */
+	lan_port = omci_mib_lookup(agent, OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA,
+				   lan_port_entity);
+	if (!lan_port || lan_port->data[3] != OMCI_BRIDGE_TP_VEIP ||
+	    !omci_agent_veip_shares_uni(agent, uni_entity))
+		service.uni_entity_id = omci_agent_backend_uni(agent, uni_entity);
 	service.gem_ctp_entity_id = gem_ctp_entity;
 	service.gem_port_id = get_unaligned_be16(gem->data);
 	service.tcont_entity_id = get_unaligned_be16(gem->data + 2);
@@ -4501,7 +4526,6 @@ static u8 omci_agent_create_locked(struct omci_device *odev,
 	if (!omci_me_action_allowed(agent, class_id, OMCI_MSG_TYPE_CREATE))
 		return OMCI_RESULT_NOT_SUPPORTED;
 	/* The OLT's own instance replaces an ONU-created one of the same ID. */
-	omci_agent_learn_veip_slot(odev, class_id, content, content_len);
 	object = omci_mib_lookup(agent, class_id, entity_id);
 	if (object && object->origin == OMCI_MIB_ORIGIN_DEFAULT) {
 		xa_erase(&agent->mib, omci_mib_key(class_id, entity_id));
@@ -4539,6 +4563,7 @@ static u8 omci_agent_create_locked(struct omci_device *odev,
 		result = OMCI_RESULT_PARAMETER_ERROR;
 		goto out;
 	}
+	omci_agent_learn_veip_pointer(odev, object);
 	hardware_applied = true;
 	ret = omci_agent_hw_update(odev, object, OMCI_MSG_TYPE_CREATE,
 				   content);
@@ -4747,6 +4772,7 @@ static u8 omci_agent_set_locked(struct omci_device *odev, u16 class_id,
 	/* Keep ONU-created instances across a subsequent MIB reset. */
 	if (!existed)
 		object->origin = OMCI_MIB_ORIGIN_OLT;
+	omci_agent_learn_veip_pointer(odev, object);
 	if (class_id == OMCI_CLASS_OLT_G) {
 		ret = omci_agent_profile_refresh_locked(odev, &object->olt_g,
 							profile_changed);
@@ -7143,8 +7169,7 @@ __omci_agent_config_set_source(struct omci_device *odev, u16 key,
 		agent->config.veip_slot_source = source;
 		if (changed && omci_agent_mib_veip(agent))
 			ret = omci_agent_move_veip_default(odev,
-					OMCI_UNI_ENTITY_ID(omci_agent_veip_slot(agent),
-							   omci_agent_veip_port(agent)));
+							   omci_agent_veip(agent));
 		break;
 	case OMCI_CONFIG_TRAFFIC_MGMT_OPTION:
 	case OMCI_CONFIG_ONU_TYPE:

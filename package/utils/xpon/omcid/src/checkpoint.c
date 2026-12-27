@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* RAM-only, mode-0600 checkpoints; never write provisioning state to NOR. */
+/*
+ * RAM-only, mode-0600 checkpoints; never write provisioning state to NOR. Only
+ * the ME ID of the learned VEIP, which rarely changes, goes to the flash.
+ */
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "daemon.h"
 
 #define CHECKPOINT_MAGIC 0x4f4d4331
-#define CHECKPOINT_VERSION 9
+#define CHECKPOINT_VERSION 10
 #define CHECKPOINT_MAX (2U * 1024 * 1024)
 #define CHECKPOINT_MAX_TABLE (256U * 1024)
 
@@ -17,7 +20,8 @@ struct checkpoint_header {
 	u32 upload_index, profile_quirks, flags;
 	u16 mib_sync;
 	u16 uni_entity;
-	u8 profile_effective, loid_status, voice_calls, pm_interval, alarm_sequence, veip_learned, veip_port_learned;
+	u16 veip_learned;
+	u8 profile_effective, loid_status, voice_calls, pm_interval, alarm_sequence;
 	u8 alarm_snapshot_count;
 	struct omci_alarm_entry alarm_snapshot[OMCI_ALARM_SNAPSHOT_LEN];
 	u64 ber_base;
@@ -120,7 +124,6 @@ int omcid_checkpoint_save(struct omcid *ctx)
 	h->profile_effective = a->profile_effective;
 	h->profile_quirks = a->profile_quirks;
 	h->veip_learned = a->veip_learned;
-	h->veip_port_learned = a->veip_port_learned;
 	h->loid_status = a->loid_status;
 	h->voice_calls = a->voice_calls;
 	h->pm_interval = a->pm_interval;
@@ -219,6 +222,47 @@ long omcid_checkpoint_poll(struct omcid *ctx, unsigned long now)
 	if (ret)
 		ctx->error = ret;
 	return -1;
+}
+
+/* Returns the saved ME ID, or 0 without a valid one. */
+u16 omcid_veip_load(const char *path)
+{
+	unsigned int entity = 0;
+	FILE *file = fopen(path, "re");
+
+	if (!file)
+		return 0;
+	if (fscanf(file, "%x", &entity) != 1 || entity > U16_MAX)
+		entity = 0;
+	fclose(file);
+	return entity;
+}
+
+/*
+ * This one is in flash. A power cut during the write must leave the old value,
+ * so it is written in the same way as the checkpoint.
+ */
+int omcid_veip_save(const char *path, u16 entity)
+{
+	char temporary[256], text[16];
+	int fd, len, ret;
+
+	if (snprintf(temporary, sizeof(temporary), "%s.new", path) >= (int)sizeof(temporary))
+		return -ENAMETOOLONG;
+	fd = open(temporary, O_CREAT | O_TRUNC | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return -errno;
+	len = snprintf(text, sizeof(text), "0x%04x\n", entity);
+	ret = full_io(fd, text, len, true);
+	if (!ret && fsync(fd))
+		ret = -errno;
+	if (close(fd) && !ret)
+		ret = -errno;
+	if (!ret && rename(temporary, path))
+		ret = -errno;
+	if (ret)
+		unlink(temporary);
+	return ret;
 }
 
 /*
@@ -395,7 +439,6 @@ int omcid_checkpoint_load(struct omcid *ctx)
 	a->profile_effective = h->profile_effective;
 	a->profile_quirks = h->profile_quirks;
 	a->veip_learned = h->veip_learned;
-	a->veip_port_learned = h->veip_port_learned;
 	a->loid_status = h->loid_status;
 	a->voice_calls = h->voice_calls;
 	a->alarm_sequence = h->alarm_sequence;

@@ -198,6 +198,25 @@ int main(void)
 	rx_custom(&q, 8, 2, 11, 13, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
 	CHECK(!handle_record(&ctx, &q.header));
 
+	{
+		/* The ME ID of the VEIP survives a restart, a damaged one does not */
+		char path[] = "/tmp/omcid-veip-XXXXXX";
+		int fd = mkstemp(path);
+
+		CHECK(fd >= 0 && !omcid_veip_load(path));
+		CHECK(!omcid_veip_save(path, 0x0301) && omcid_veip_load(path) == 0x0301);
+		CHECK(!omcid_veip_save(path, 0x0001) && omcid_veip_load(path) == 0x0001);
+		CHECK(!close(fd));
+		fd = open(path, O_WRONLY | O_TRUNC);
+		CHECK(write(fd, "0x12345\n", 8) == 8 && !close(fd));
+		CHECK(!omcid_veip_load(path));
+		CHECK(!unlink(path) && !omcid_veip_load(path));
+		CHECK(omcid_veip_save("/nonexistent/veip", 0x0601) == -ENOENT);
+
+		omci_agent_restore_veip(&ctx.engine, 0x0701);
+		CHECK(ctx.engine.agent.veip_learned == 0x0701);
+	}
+
 	omci_agent_cleanup(&ctx.engine);
 	printf("%u daemon event/duplicate/outage/grant/sequence checks passed\n", checks);
 	return 0;

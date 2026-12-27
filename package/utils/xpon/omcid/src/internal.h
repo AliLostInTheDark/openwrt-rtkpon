@@ -155,9 +155,8 @@ struct omci_agent {
 	u8 loid_status;
 	u8 profile_effective;
 	u32 profile_quirks;
-	/* VEIP slot the OLT provisioned, kept across MIB resets. */
-	u8 veip_learned;
-	u8 veip_port_learned;
+	/* ME ID of the VEIP the OLT refers to, or 0. Kept across MIB resets. */
+	u16 veip_learned;
 
 	struct sk_buff *last_request;
 	struct sk_buff *last_response;
@@ -241,6 +240,7 @@ int omci_backend_execute(struct omci_device *odev, u16 op, const void *data,
 void omci_agent_restage(struct omci_device *odev);
 void omci_for_each_device(void (*fn)(struct omci_device *odev));
 void omci_agent_receive(struct omci_device *odev, const struct sk_buff *skb);
+void omci_agent_restore_veip(struct omci_device *odev, u16 entity);
 void omci_agent_channel_changed(struct omci_device *odev, bool valid);
 int omci_agent_put_status(struct sk_buff *msg, struct omci_device *odev);
 ssize_t omci_agent_show_alarms(struct omci_device *odev, char *buf);

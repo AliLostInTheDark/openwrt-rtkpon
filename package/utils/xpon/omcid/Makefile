@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=omcid
-PKG_RELEASE:=34
+PKG_RELEASE:=35
 PKG_LICENSE:=GPL-2.0-only LGPL-2.1-or-later
 PKG_BUILD_DEPENDS:=libomci-protocol
 PKG_FLAGS:=nonshared
@@ -47,11 +47,13 @@ endef
 
 define Package/omcid/conffiles
 /etc/omci/olt-profiles.conf
+/etc/omci/veip
 endef
 
 define Package/omcid/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/omcid $(1)/usr/sbin/
+	$(INSTALL_DIR) $(1)/etc/omci
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/omcid $(1)/etc/init.d/
 endef

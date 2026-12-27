@@ -37,6 +37,8 @@ struct omcid {
 	u16 uni_entity;
 	int error;
 	const char *checkpoint;
+	/* The learned VEIP as the flash holds it. */
+	u16 veip_saved;
 	/* A deferred checkpoint: when it is due, and when it first was. */
 	unsigned long save_due, save_first;
 	FILE *trace;
@@ -50,6 +52,8 @@ int omcid_checkpoint_save(struct omcid *ctx);
 void omcid_checkpoint_defer(struct omcid *ctx);
 long omcid_checkpoint_poll(struct omcid *ctx, unsigned long now);
 int omcid_checkpoint_load(struct omcid *ctx);
+u16 omcid_veip_load(const char *path);
+int omcid_veip_save(const char *path, u16 entity);
 int omcid_retry_identity(struct omcid *ctx);
 void omcid_trace_toggle(struct omcid *ctx);
 void omcid_olt_watch_link(struct omcid_olt_watch *w, bool up, unsigned long now);
