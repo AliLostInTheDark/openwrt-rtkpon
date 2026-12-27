@@ -324,6 +324,9 @@ static const struct otto_table_map otto_table_maps[OTTO_TBL_COUNT] = {
 
 	TBL_MAP(RTL9601D_TBL_L2_UC, OTTO_REG_9601D_0, 0, 3, 1088, 0),
 	TBL_MAP(RTL9601D_TBL_VLAN, OTTO_REG_9601D_0, 1, 1, 4096, 0),
+	TBL_MAP(RTL9601D_TBL_CF_MASK, OTTO_REG_9601D_0, 4, 2, 256, 0),
+	TBL_MAP(RTL9601D_TBL_CF_RULE, OTTO_REG_9601D_0, 4, 2, 256, 256),
+	TBL_MAP(RTL9601D_TBL_CF_ACTION, OTTO_REG_9601D_0, 5, 3, 256, 0),
 };
 
 /* Whether the tables can be reached yet. A consumer that probes before this
