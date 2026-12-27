@@ -31,6 +31,18 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	unsigned int i, slot = 0;
 	u16 alloc_id, port;
 
+	if (q->generic.cmd == XPON_CMD_HW_STATUS_GET) {
+		struct omcid_request r;
+
+		omcid_request_init(&r, 1, XPON_CMD_HW_STATUS_GET);
+		put_u8(&r, XPON_ATTR_FEC_DS, 1);
+		put_u8(&r, XPON_ATTR_FEC_US, 0);
+		memcpy(out->data, &r.header, r.header.nlmsg_len);
+		return 0;
+	}
+	if (q->generic.cmd == XPON_CMD_TELEMETRY_GET)
+		return -ENODEV;
+
 	assert(!reply && !omcid_parse(&q->header, tb, XPON_ATTR_MAX));
 	alloc_id = tb[XPON_ATTR_ALLOC_ID] ? get_u16(tb[XPON_ATTR_ALLOC_ID]) : NO_ALLOC;
 	writes++;
@@ -135,6 +147,7 @@ static bool keeps(u32 changed)
 
 int main(void)
 {
+	struct omci_backend_telemetry telemetry;
 	struct omci_backend_gem_stats stats = {};
 	static struct omcid ctx;
 	struct omci_backend_service service = { .cookie = 1, .gem_port = 100,
@@ -197,6 +210,11 @@ int main(void)
 	stats.gem_port = 4000;
 	CHECK(omcid_link_backend(&ctx, OMCI_BACKEND_GEM_STATS, &stats, sizeof(stats),
 				 &stats, sizeof(stats)) == -ENOENT);
+
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_TELEMETRY, NULL, 0, &telemetry,
+				  sizeof(telemetry)));
+	CHECK(telemetry.downstream_fec == OMCI_FEC_STATUS_UP);
+	CHECK(telemetry.upstream_fec == OMCI_FEC_STATUS_DOWN);
 
 	/* A new session starts without T-CONTs. */
 	assigned_count = 0;

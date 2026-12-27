@@ -864,6 +864,11 @@ static int delete_service(struct omcid *ctx, const struct omci_backend_cookie *c
 	return ret == -ENOENT ? 0 : ret;
 }
 
+static u32 fec_status(const struct nlattr *a)
+{
+	return get_u8(a) ? OMCI_FEC_STATUS_UP : OMCI_FEC_STATUS_DOWN;
+}
+
 /*
  * The counters come from the MAC and the optical values from the laser driver,
  * which may be missing. @valid tells which values can be used.
@@ -891,8 +896,8 @@ static int get_telemetry(struct omcid *ctx, struct omci_backend_telemetry *t)
 	*t = (struct omci_backend_telemetry) {
 		.valid = OMCI_TELEMETRY_F_FEC_DOWNSTREAM | OMCI_TELEMETRY_F_FEC_UPSTREAM |
 			 OMCI_TELEMETRY_F_BIP_ERRORS | OMCI_TELEMETRY_F_FEC_COUNTERS,
-		.downstream_fec = get_u8(tb[XPON_ATTR_FEC_DS]),
-		.upstream_fec = get_u8(tb[XPON_ATTR_FEC_US]),
+		.downstream_fec = fec_status(tb[XPON_ATTR_FEC_DS]),
+		.upstream_fec = fec_status(tb[XPON_ATTR_FEC_US]),
 		.bip_errors = get_u64(tb[XPON_ATTR_BIP_ERRORS]),
 		.fec = { get_u32(tb[XPON_ATTR_FEC_CORR_BYTES]),
 			 get_u32(tb[XPON_ATTR_FEC_CORR_CW]),
