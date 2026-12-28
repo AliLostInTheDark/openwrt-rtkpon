@@ -45,10 +45,11 @@ function parseStatus(raw) {
 	return out;
 }
 
+/* Each part shows its own error, so that one failure leaves the rest of the page. */
 function load() {
 	return Promise.all([
-		run([ 'rejects', '--json' ]).then(JSON.parse),
-		run([ 'status' ]).then(parseStatus)
+		run([ 'rejects', '--json' ]).then(JSON.parse).catch(function(e) { return e; }),
+		run([ 'status' ]).then(parseStatus).catch(function(e) { return e; })
 	]);
 }
 
@@ -137,12 +138,17 @@ return view.extend({
 
 		var update = function(next) {
 			var status = next[1];
+			var refused = next[0] instanceof Error ? [] : next[0];
 			var state, cls = '';
 
 			loaded = status.state == 'loaded';
-			cbi_update_table(table, next[0].map(rejectRow), E('em', {}, [ _('Nothing was refused.') ]));
+			cbi_update_table(table, refused.map(rejectRow), E('em', {}, [
+				refused == next[0] ? _('Nothing was refused.') : _('Cannot read the list: %s').format(next[0].message)
+			]));
 
-			if (status.available != '1')
+			if (status instanceof Error)
+				state = _('Unknown');
+			else if (status.available != '1')
 				state = _('Not installed');
 			else if (loaded) {
 				state = _('Recording');
@@ -156,6 +162,7 @@ return view.extend({
 					loaded ? _('PLOAM %d received, %d sent; OMCI %d received, %d sent; %1024.0mB of %1024.0mB used').format(
 						status.ploam_rx || 0, status.ploam_tx || 0, status.omci_rx || 0,
 						status.omci_tx || 0, status.trace_bytes || 0, status.trace_cap || 0) :
+					status instanceof Error ? _('Cannot read the state: %s').format(status.message) :
 					status.available == '1' ? '' : _('Install the package kmod-xpon-diag to record the messages.')
 				]),
 				status.available != '1' ? '' : E('div', { 'class': 'xpon-actions' }, [
