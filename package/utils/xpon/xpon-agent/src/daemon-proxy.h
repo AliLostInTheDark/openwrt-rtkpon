@@ -43,7 +43,10 @@ static int omci_daemon_request(const struct nlmsghdr *request, void *buffer,
 		ret = count < 0 ? -errno : -EIO;
 		goto out;
 	}
-	count = recv(fd, buffer, capacity, MSG_TRUNC);
+	/* A child of rpcd that ends here must not hide the result of the request. */
+	do {
+		count = recv(fd, buffer, capacity, MSG_TRUNC);
+	} while (count < 0 && errno == EINTR);
 	if (count < 0) {
 		ret = -errno;
 		goto out;

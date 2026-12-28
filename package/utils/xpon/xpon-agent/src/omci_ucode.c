@@ -234,6 +234,8 @@ static int recv_for_seq(struct omci_nl *ctx, uint32_t seq,
 		struct nlmsghdr *nlh;
 		int remaining;
 
+		if (len < 0 && errno == EINTR)
+			continue;
 		if (len < 0)
 			return -errno;
 		if (!len)
