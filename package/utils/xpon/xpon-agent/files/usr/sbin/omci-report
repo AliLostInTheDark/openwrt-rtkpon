@@ -108,6 +108,9 @@ function load_ploam() {
 		}
 		if (f[0] != 'olt1' || length(f) < 8)
 			continue;
+		/* In a ploamcap, this is a slot of the ring that was never filled */
+		if (!diag && !match(f[7], /[1-9a-f]/))
+			continue;
 
 		let down = f[3] == 'd', m = g.ploam(down, f[7]);
 

@@ -6,7 +6,7 @@
  *   ucode -L '../files/usr/share/ucode/*.uc' mask-test.uc
  */
 
-import { mask_trace } from 'xpon.diag';
+import { mask_trace, explain } from 'xpon.diag';
 
 const zeros = '00000000000000000000000000000000';
 let failed = 0;
@@ -45,4 +45,25 @@ if (mask_trace(ploam) != ploam) {
 	warn('FAIL other lines\n');
 	failed++;
 }
+
+function check_reject(name, r, what, message) {
+	let out = explain(r);
+
+	if (out.what != what || out.message != message) {
+		warn(`FAIL ${name}: ${out.what} ${out.message}\n`);
+		failed++;
+	}
+}
+
+let refused = { by: 'onu', layer: 'ploam', detail: 5, error: -1, error_text: 'x', reason: 'y' };
+
+check_reject('PLOAM type 0', { ...refused, id: 0, message: '000000000000000000000000' },
+	     'unknown 0x00, PLOAM state O5', '000000000000000000000000');
+check_reject('PLOAM serial number', { ...refused, id: 3, message: 'ff0300544553540000000100' },
+	     'Assign_ONU-ID, PLOAM state O5', 'ff03<REDACTED>');
+check_reject('PLOAM timeout', { ...refused, id: 0 }, 'PLOAM state O5', null);
+check_reject('refused Set of a password',
+	     { ...refused, layer: 'omci', detail: 8, error: 3, id: (148 << 16) | 1, message: set_auth },
+	     explain({ ...refused, layer: 'omci', detail: 8, error: 3, id: (148 << 16) | 1 }).what,
+	     '7001480a00940001<REDACTED>');
 exit(failed ? 1 : 0);

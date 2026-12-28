@@ -1361,6 +1361,8 @@ static int xpon_nl_reject_dump(struct sk_buff *skb, struct netlink_callback *cb)
 		    nla_put_u32(skb, XPON_ATTR_REJECT_MASK, r.mask) ||
 		    nla_put_string(skb, XPON_ATTR_REJECT_REASON, r.reason) ||
 		    nla_put_u32(skb, XPON_ATTR_REJECT_COUNT, r.count) ||
+		    (r.msg_len && nla_put(skb, XPON_ATTR_REJECT_MESSAGE,
+					  r.msg_len, r.msg)) ||
 		    nla_put_u64_64bit(skb, XPON_ATTR_REJECT_FIRST, r.first_ns,
 				      XPON_ATTR_PAD) ||
 		    nla_put_u64_64bit(skb, XPON_ATTR_REJECT_LAST, r.last_ns,

@@ -171,6 +171,9 @@ struct xpon_gem_info {
 	u32 ds_burst;
 };
 
+/* A whole baseline OMCI message, or the start of an extended one */
+#define XPON_REJECT_MSG_LEN	48
+
 /**
  * struct xpon_reject - something that the OLT or the ONU has refused
  * @by: the side that has refused, enum xpon_reject_by_uapi
@@ -179,6 +182,8 @@ struct xpon_gem_info {
  * @detail: PLOAM state or OMCI message type
  * @err: negative error code or OMCI result code
  * @mask: OMCI attributes, unsupported << 16 | failed
+ * @msg_len: length of @msg, 0 if no message was refused
+ * @msg: start of the refused message, without the CRC of PLOAM
  */
 struct xpon_reject {
 	u8 by;
@@ -191,6 +196,8 @@ struct xpon_reject {
 	u64 first_ns;
 	u64 last_ns;
 	char reason[40];
+	u8 msg_len;
+	u8 msg[XPON_REJECT_MSG_LEN];
 };
 
 /**

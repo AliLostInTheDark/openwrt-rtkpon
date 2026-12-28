@@ -159,7 +159,7 @@ enum xpon_reject_by_uapi {
 
 /* Each layer gives XPON_ATTR_REJECT_ID its meaning. */
 enum xpon_reject_layer_uapi {
-	XPON_UAPI_REJECT_PLOAM = 0,	/* message type, 0 for a timeout */
+	XPON_UAPI_REJECT_PLOAM = 0,	/* message type, or 0 without a message */
 	XPON_UAPI_REJECT_OMCI,		/* class << 16 | instance */
 	XPON_UAPI_REJECT_TCONT,		/* Alloc-ID */
 	XPON_UAPI_REJECT_GEM,		/* GEM Port-ID */
@@ -467,6 +467,7 @@ enum xpon_attr {
 
 	XPON_ATTR_UNI_PCP,		/* u8: 0..7 or XPON_RULE_PCP_KEEP */
 	XPON_ATTR_FEC_SECONDS,		/* u32 */
+	XPON_ATTR_REJECT_MESSAGE,	/* binary: refused PLOAM or OMCI message */
 
 	__XPON_ATTR_MAX,
 };

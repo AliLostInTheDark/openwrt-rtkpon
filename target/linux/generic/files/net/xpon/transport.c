@@ -124,13 +124,17 @@ void xpon_ctrl_rx(struct xpon_ctrl_channel *ch, struct sk_buff *skb,
 	ret = xpon_genl_deliver_ctrl(ch, skb, port_id, flags);
 	if (ret) {
 		atomic64_inc(&ch->rx_dropped);
-		if (ch->is_omci)
-			xpon_report_reject(ch->xpon, &(struct xpon_reject) {
+		if (ch->is_omci) {
+			struct xpon_reject r = {
 				.by = XPON_UAPI_REJECT_BY_ONU,
 				.layer = XPON_UAPI_REJECT_OMCI,
 				.err = ret,
 				.reason = "no daemon takes the message",
-			});
+			};
+
+			xpon_reject_set_msg(&r, skb->data, skb_headlen(skb));
+			xpon_report_reject(ch->xpon, &r);
+		}
 	}
 	dev_kfree_skb_any(skb);
 }

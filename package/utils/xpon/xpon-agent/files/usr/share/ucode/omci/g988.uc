@@ -1923,8 +1923,7 @@ function port_id(d, at) {
 export function ploam(down, hexdata) {
 	let b = bytes(hexdata);
 
-	/* An all-zero record is a ring slot that was never filled. */
-	if (length(b) < 12 || !length(filter(b, (x) => x)))
+	if (length(b) < 12)
 		return null;
 
 	let onu = b[0], id = b[1], d = slice(b, 2, 12), info = '';

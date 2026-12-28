@@ -4,8 +4,9 @@
  *
  * When a service does not come up, the message that was refused is usually
  * long gone from the log. Keep one entry for each kind of refusal, with a
- * count and the time of the first and the last one. The record is always on
- * and survives a new registration, so that nothing has to be reproduced.
+ * count, the time of the first and the last one, and the last message. The
+ * record is always on and survives a new registration, so that nothing has to
+ * be reproduced.
  */
 
 #include <linux/timekeeping.h>
@@ -38,6 +39,13 @@ static bool xpon_reject_same(const struct xpon_reject *a,
 	       !strcmp(a->reason, b->reason);
 }
 
+/* Keep the refused message, or its start if it is an extended OMCI message. */
+void xpon_reject_set_msg(struct xpon_reject *r, const void *msg, size_t len)
+{
+	r->msg_len = min_t(size_t, len, sizeof(r->msg));
+	memcpy(r->msg, msg, r->msg_len);
+}
+
 /**
  * xpon_report_reject() - record a refusal
  * @xpon: the PON device
@@ -67,6 +75,8 @@ void xpon_report_reject(struct xpon_device *xpon, const struct xpon_reject *in)
 found:
 	slot->count++;
 	slot->mask |= in->mask;
+	slot->msg_len = in->msg_len;
+	memcpy(slot->msg, in->msg, sizeof(slot->msg));
 	slot->last_ns = now;
 	spin_unlock_irqrestore(&xpon->reject_lock, flags);
 
@@ -74,6 +84,19 @@ found:
 	xpon_queue_event(xpon, XPON_EVENT_REJECT);
 }
 EXPORT_SYMBOL_GPL(xpon_report_reject);
+
+/* Find the request for the answer @pdu, by the transaction identifier. */
+static void xpon_reject_set_request(struct xpon_device *xpon,
+				    struct xpon_reject *r, const u8 *pdu)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&xpon->reject_lock, flags);
+	if (xpon->omci_request_len && !memcmp(xpon->omci_request, pdu, 2))
+		xpon_reject_set_msg(r, xpon->omci_request,
+				    xpon->omci_request_len);
+	spin_unlock_irqrestore(&xpon->reject_lock, flags);
+}
 
 /* The ONU has answered a request of the OLT with a result other than success. */
 void xpon_reject_check_omci_tx(struct xpon_device *xpon, const u8 *pdu,
@@ -112,6 +135,7 @@ void xpon_reject_check_omci_tx(struct xpon_device *xpon, const u8 *pdu,
 		if (pos + 4 <= len)
 			r.mask = get_unaligned_be32(&pdu[pos]);
 	}
+	xpon_reject_set_request(xpon, &r, pdu);
 	xpon_report_reject(xpon, &r);
 }
 
@@ -122,7 +146,7 @@ void xpon_reject_check_omci_tx(struct xpon_device *xpon, const u8 *pdu,
 void xpon_reject_check_omci_rx(struct xpon_device *xpon, const u8 *pdu,
 			       size_t len)
 {
-	const struct xpon_reject r = {
+	struct xpon_reject r = {
 		.by = XPON_UAPI_REJECT_BY_OLT,
 		.layer = XPON_UAPI_REJECT_OMCI,
 		.id = 2 << 16,
@@ -130,12 +154,20 @@ void xpon_reject_check_omci_rx(struct xpon_device *xpon, const u8 *pdu,
 		.reason = "MIB reset repeated",
 	};
 	struct xpon_omcc omcc;
+	unsigned long flags;
+
+	spin_lock_irqsave(&xpon->reject_lock, flags);
+	xpon->omci_request_len = min_t(size_t, len, sizeof(xpon->omci_request));
+	memcpy(xpon->omci_request, pdu, xpon->omci_request_len);
+	spin_unlock_irqrestore(&xpon->reject_lock, flags);
 
 	if (len < 8 || (pdu[2] & OMCI_MT_MASK) != OMCI_MT_MIB_RESET)
 		return;
 	xpon_omcc_get(xpon, &omcc);
-	if (xchg(&xpon->mib_reset_session, omcc.generation) == omcc.generation)
+	if (xchg(&xpon->mib_reset_session, omcc.generation) == omcc.generation) {
+		xpon_reject_set_msg(&r, pdu, len);
 		xpon_report_reject(xpon, &r);
+	}
 }
 
 bool xpon_reject_get(struct xpon_device *xpon, unsigned int idx,

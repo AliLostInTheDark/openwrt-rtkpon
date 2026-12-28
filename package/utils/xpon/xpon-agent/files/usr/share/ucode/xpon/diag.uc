@@ -7,14 +7,6 @@
 
 import * as g from 'omci.g988';
 
-const errors = {
-	'1': 'not permitted', '2': 'no such entry', '5': 'I/O error',
-	'11': 'try again', '12': 'out of memory', '16': 'busy',
-	'17': 'exists already', '22': 'invalid argument', '28': 'no space left',
-	'34': 'out of range', '71': 'wrong state', '95': 'not supported',
-	'107': 'not connected', '110': 'timed out', '126': 'no key'
-};
-
 const ploam_hints = {
 	'OLT assigns no ONU-ID':
 		'The OLT does not know this serial number, or does not receive the ONU. Check the serial number and the vendor ID, then the optical TX power.',
@@ -66,18 +58,53 @@ const layer_hints = {
 	uni: 'The LAN port does not take one of the settings of the OLT.'
 };
 
-function error_text(err) {
-	return err < 0 ? (errors[`${-err}`] ?? `error ${-err}`) : '';
+/* G.988 actions whose request or response has no attribute values in it. */
+const plain_requests = {
+	'6': true, '9': true, '11': true, '12': true, '13': true, '14': true, '15': true,
+	'24': true, '25': true, '26': true, '28': true
+};
+const plain_responses = {
+	'4': true, '6': true, '8': true, '11': true, '12': true, '13': true, '15': true,
+	'16': true, '24': true, '25': true, '29': true
+};
+
+function mask_pdu(hexdata, response) {
+	let p = g.omci_pdu(hexdata);
+
+	if (!p)
+		return '<REDACTED>';
+
+	/* A MIB upload answer has the header of ONU data, then the one of the instance. */
+	let class_id = response && p.action == 14 && p.at + 2 <= p.end ?
+		       (p.b[p.at] << 8) | p.b[p.at + 1] : p.class_id;
+
+	if (exists(response ? plain_responses : plain_requests, `${p.action}`) ||
+	    g.shareable(class_id))
+		return hexdata;
+	return substr(hexdata, 0, 2 * p.at) + '<REDACTED>';
+}
+
+/* PLOAM messages with a serial number: Assign_ONU-ID and Disable_SN. */
+const ploam_secrets = { '03': true, '06': true, '81': true };
+
+/* The refused message as hex, without what may name the subscriber. */
+function mask_message(r) {
+	if (!r.message)
+		return null;
+	if (r.layer == 'omci')
+		return mask_pdu(r.message, false);
+	return ploam_secrets[substr(r.message, 2, 2)] ?
+	       substr(r.message, 0, 4) + '<REDACTED>' : r.message;
 }
 
 /* Add the readable text to an entry of xpon.rejects(). */
 export function explain(r) {
-	let out = { ...r }, id = r.id;
+	let out = { ...r, message: mask_message(r) }, id = r.id;
 
 	switch (r.layer) {
 	case 'ploam':
-		out.what = sprintf('%sPLOAM state O%d', id ? g.ploam_name(true, id) + ', ' : '', r.detail);
-		out.result = error_text(r.error);
+		out.what = sprintf('%sPLOAM state O%d', id || r.message ? g.ploam_name(true, id) + ', ' : '', r.detail);
+		out.result = r.error_text ?? '';
 		out.hint = ploam_hints[r.reason];
 		break;
 	case 'omci': {
@@ -85,7 +112,7 @@ export function explain(r) {
 
 		if (!class_id) {
 			out.what = 'message';
-			out.result = error_text(r.error);
+			out.result = r.error_text ?? '';
 			out.hint = 'omcid does not run or is not bound to the channel. See "logread -e omcid".';
 			break;
 		}
@@ -113,7 +140,7 @@ export function explain(r) {
 	default:
 		out.what = sprintf('%s 0x%x', r.layer, id);
 	}
-	out.result ??= error_text(r.error);
+	out.result ??= r.error_text ?? '';
 	out.hint ??= layer_hints[r.layer] ?? '';
 	out.why = r.layer == 'omci' && r.error > 0 ? out.result :
 		  r.reason + (out.result ? ` (${out.result})` : '');
@@ -128,7 +155,7 @@ function explain_all(list) {
 export function rejects_json(list, now) {
 	return sprintf('%J\n', map(explain_all(list), (r) => ({
 		by: r.by, layer: r.layer, what: r.what, why: r.why, hint: r.hint,
-		unsupported: r.unsupported, failed: r.failed, count: r.count,
+		message: r.message, unsupported: r.unsupported, failed: r.failed, count: r.count,
 		last_ago: now - r.last_ns / 1000000000, first: r.first_ns / 1000000000
 	})));
 }
@@ -142,6 +169,8 @@ export function rejects_text(list, now) {
 		out += `${uc(r.by)}: ${r.what}: ${r.why}\n`;
 		out += sprintf('    %d time(s), last %d s ago, first at %d s after boot\n',
 			       r.count, ago, r.first_ns / 1000000000);
+		if (r.message)
+			out += `    message: ${r.message}\n`;
 		if (r.unsupported)
 			out += `    attributes not supported: ${r.unsupported}\n`;
 		if (r.failed)
@@ -150,32 +179,6 @@ export function rejects_text(list, now) {
 			out += `    hint: ${r.hint}\n`;
 	}
 	return out || 'Nothing was refused.\n';
-}
-
-/* G.988 actions whose request or response has no attribute values in it. */
-const plain_requests = {
-	'6': true, '9': true, '11': true, '12': true, '13': true, '14': true, '15': true,
-	'24': true, '25': true, '26': true, '28': true
-};
-const plain_responses = {
-	'4': true, '6': true, '8': true, '11': true, '12': true, '13': true, '15': true,
-	'16': true, '24': true, '25': true, '29': true
-};
-
-function mask_pdu(hexdata, response) {
-	let p = g.omci_pdu(hexdata);
-
-	if (!p)
-		return '<REDACTED>';
-
-	/* A MIB upload answer has the header of ONU data, then the one of the instance. */
-	let class_id = response && p.action == 14 && p.at + 2 <= p.end ?
-		       (p.b[p.at] << 8) | p.b[p.at + 1] : p.class_id;
-
-	if (exists(response ? plain_responses : plain_requests, `${p.action}`) ||
-	    g.shareable(class_id))
-		return hexdata;
-	return substr(hexdata, 0, 2 * p.at) + '<REDACTED>';
 }
 
 /*

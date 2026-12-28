@@ -196,6 +196,21 @@ static void obj_add_str(uc_value_t *o, const char *name, struct nlattr *a)
 	ucv_object_add(o, name, ucv_string_new_length(p, (size_t)len));
 }
 
+static void obj_add_hex(uc_value_t *o, const char *name, struct nlattr *a)
+{
+	const uint8_t *data;
+	char hex[2 * 48 + 1] = "";
+	size_t i, len;
+
+	if (!a)
+		return;
+	data = nla_data_ptr(a);
+	len = nla_payload_len(a);
+	for (i = 0; i < len && i < sizeof(hex) / 2; i++)
+		snprintf(&hex[2 * i], 3, "%02x", data[i]);
+	ucv_object_add(o, name, ucv_string_new(hex));
+}
+
 static void obj_add_mac(uc_value_t *o, const char *name, struct nlattr *a)
 {
 	char buf[24];
@@ -886,7 +901,13 @@ static int reject_reply_cb(struct nlmsghdr *nlh, void *arg)
 	obj_add_u32(o, "id", a[XPON_ATTR_REJECT_ID]);
 	obj_add_u8(o, "detail", a[XPON_ATTR_REJECT_DETAIL]);
 	obj_add_s32(o, "error", a[XPON_ATTR_REJECT_ERROR]);
+	/* The numbers depend on the architecture */
+	if (a[XPON_ATTR_REJECT_ERROR] &&
+	    attr_s32(a[XPON_ATTR_REJECT_ERROR]) < 0)
+		ucv_object_add(o, "error_text", ucv_string_new(
+			strerror(-attr_s32(a[XPON_ATTR_REJECT_ERROR]))));
 	obj_add_u32(o, "mask", a[XPON_ATTR_REJECT_MASK]);
+	obj_add_hex(o, "message", a[XPON_ATTR_REJECT_MESSAGE]);
 	obj_add_str(o, "reason", a[XPON_ATTR_REJECT_REASON]);
 	obj_add_u32(o, "count", a[XPON_ATTR_REJECT_COUNT]);
 	obj_add_u64(o, "first_ns", a[XPON_ATTR_REJECT_FIRST]);

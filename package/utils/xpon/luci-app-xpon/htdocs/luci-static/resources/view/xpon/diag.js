@@ -64,6 +64,8 @@ function notifyError(e) {
 function rejectRow(r) {
 	var why = [ E('div', {}, [ r.why ]) ];
 
+	if (r.message)
+		why.push(E('div', {}, [ _('Message: %s').format(r.message) ]));
 	if (r.unsupported)
 		why.push(E('div', {}, [ _('Attributes not supported: %s').format(r.unsupported) ]));
 	if (r.failed)

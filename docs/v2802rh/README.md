@@ -600,7 +600,7 @@ still in RAM and can be written again.
 | Command | Output |
 | --- | --- |
 | `xpon-diag state` | State of the activation, OMCI channel, T-CONTs, GEM ports and VLAN rules |
-| `xpon-diag rejects` | Refused requests |
+| `xpon-diag rejects` | Refused requests, with the refused message |
 | `omcictl status` | State of the OMCI agent |
 | `omcictl mib show 171` | Instances of an OMCI entity, here the VLAN rules |
 | `xpon-report` | One file with all diagnostic data, for a bug report |

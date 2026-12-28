@@ -70,18 +70,25 @@ static enum xpon_registration_state ploam_registration(enum gpon_state state)
 	}
 }
 
-/* Record a message that the OLT or the ONU has refused, see reject.c. */
-static void ploam_reject(struct xpon_device *xpon, u8 by, u8 msg_id, int err,
+/*
+ * Record a message that the OLT or the ONU has refused, see reject.c. A timeout
+ * has no message.
+ */
+static void ploam_reject(struct xpon_device *xpon, u8 by,
+			 const struct gpon_ploam_msg *msg, int err,
 			 const char *reason)
 {
 	struct xpon_reject r = {
 		.by = by,
 		.layer = XPON_UAPI_REJECT_PLOAM,
-		.id = msg_id,
 		.detail = xpon->ploam.state,
 		.err = err,
 	};
 
+	if (msg) {
+		r.id = msg->msg_id;
+		xpon_reject_set_msg(&r, msg, sizeof(*msg));
+	}
 	strscpy(r.reason, reason);
 	xpon_report_reject(xpon, &r);
 }
@@ -254,7 +261,7 @@ static void ploam_check_grants(struct xpon_device *xpon)
 			      p->grant_seen + msecs_to_jiffies(timeout))) {
 		if (p->ungranted < PLOAM_GRANT_MAX_SHIFT)
 			p->ungranted++;
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, 0, -ETIMEDOUT,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, NULL, -ETIMEDOUT,
 			     "OLT grants no upstream time");
 		dev_warn(xpon->parent,
 			 "pon%u: no grant in O5 for %u s, ranging again\n",
@@ -286,7 +293,7 @@ static void ploam_timer(struct work_struct *work)
 	case GPON_O3_SERIAL_NUMBER:
 	case GPON_O4_RANGING:
 		p->to1_failures++;
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, 0, -ETIMEDOUT,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, NULL, -ETIMEDOUT,
 			     p->state == GPON_O3_SERIAL_NUMBER ?
 			     "OLT assigns no ONU-ID" :
 			     "OLT does not finish the ranging");
@@ -298,7 +305,7 @@ static void ploam_timer(struct work_struct *work)
 		ploam_check_grants(xpon);
 		break;
 	case GPON_O6_POPUP:
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, 0, -ETIMEDOUT,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, NULL, -ETIMEDOUT,
 			     "no Popup after the loss of signal");
 		ploam_deactivate(xpon, GPON_O1_INITIAL);
 		/* The signal can have come back in O6 */
@@ -390,7 +397,7 @@ static void ploam_upstream_overhead(struct xpon_device *xpon,
 		return;
 
 	if (xpon->ops->ploam_ops->set_overhead(xpon, &overhead)) {
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id, -EIO,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg, -EIO,
 			     "MAC refuses the burst overhead");
 		return;
 	}
@@ -501,7 +508,7 @@ static void ploam_deactivate_onu_id(struct xpon_device *xpon,
 {
 	struct xpon_ploam_state *p = &xpon->ploam;
 
-	ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, msg->msg_id, 0,
+	ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, msg, 0,
 		     "OLT deactivates the ONU");
 	dev_info(xpon->parent, "pon%u: OLT deactivates the ONU in O%u\n",
 		 xpon->id, p->state);
@@ -539,7 +546,7 @@ static void ploam_disable_serial(struct xpon_device *xpon,
 		return;
 	}
 
-	ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, msg->msg_id, 0,
+	ploam_reject(xpon, XPON_UAPI_REJECT_BY_OLT, msg, 0,
 		     "OLT disables the serial number");
 	dev_warn(xpon->parent, "pon%u: OLT disables the ONU\n", xpon->id);
 	ploam_deactivate(xpon, GPON_O7_EMERGENCY_STOP);
@@ -623,7 +630,7 @@ static void ploam_configure_port_id(struct xpon_device *xpon,
 	if (xpon->ops->set_omcc)
 		ret = xpon->ops->set_omcc(xpon, port_id, activate);
 	if (ret) {
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id, ret,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg, ret,
 			     "MAC refuses the OMCC");
 		return;
 	}
@@ -668,7 +675,7 @@ static void ploam_assign_alloc_id(struct xpon_device *xpon,
 		}
 	}
 	if (ret)
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id, ret,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg, ret,
 			     "T-CONT not set up");
 	ploam_ack(xpon, msg);
 }
@@ -705,7 +712,7 @@ static void ploam_encrypted_port_id(struct xpon_device *xpon,
 		ret = xpon->ops->set_port_crypto(xpon, &port);
 	xpon_report_port_crypto(xpon, &port);
 	if (ret)
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id, ret,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg, ret,
 			     "MAC refuses the encryption");
 	ploam_ack(xpon, msg);
 }
@@ -760,7 +767,7 @@ static void ploam_key_switching_time(struct xpon_device *xpon,
 	u32 superframe = get_unaligned_be32(msg->content) & GENMASK(29, 0);
 
 	if (!p->key_sent) {
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg,
 			     -ENOKEY, "no key to switch to");
 		ploam_ack(xpon, msg);
 		return;
@@ -950,13 +957,13 @@ void xpon_ploam_rx(struct xpon_device *xpon, const struct gpon_ploam_msg *msg)
 	if (p->state == GPON_O7_EMERGENCY_STOP &&
 	    !(h && h->states & BIT(GPON_O7_EMERGENCY_STOP))) {
 		p->rx_rejected++;
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id, -EPERM,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg, -EPERM,
 			     ploam_hold_reason(p->hold));
 		return;
 	}
 	if (!h) {
 		p->rx_drops++;
-		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id,
+		ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg,
 			     -EOPNOTSUPP, "unknown message type");
 		return;
 	}
@@ -967,7 +974,7 @@ void xpon_ploam_rx(struct xpon_device *xpon, const struct gpon_ploam_msg *msg)
 
 	if (!(h->states & BIT(p->state))) {
 		if (h->dest == PLOAM_TO_ONU)
-			ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg->msg_id,
+			ploam_reject(xpon, XPON_UAPI_REJECT_BY_ONU, msg,
 				     -EPROTO, "not valid in this state");
 		return;
 	}

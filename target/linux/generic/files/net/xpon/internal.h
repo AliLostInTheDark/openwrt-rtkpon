@@ -257,6 +257,8 @@ struct xpon_device {
 	spinlock_t reject_lock;
 	struct xpon_reject rejects[XPON_MAX_REJECTS];
 	u32 mib_reset_session;
+	u8 omci_request[XPON_REJECT_MSG_LEN];	/* the last one */
+	u8 omci_request_len;
 };
 
 extern struct class xpon_class;
@@ -290,6 +292,7 @@ bool xpon_mode_is_ieee(struct xpon_device *xpon);
 const char *xpon_registration_name(enum xpon_registration_state s);
 
 /* reject.c */
+void xpon_reject_set_msg(struct xpon_reject *r, const void *msg, size_t len);
 void xpon_reject_check_omci_rx(struct xpon_device *xpon, const u8 *pdu,
 			       size_t len);
 void xpon_reject_check_omci_tx(struct xpon_device *xpon, const u8 *pdu,
