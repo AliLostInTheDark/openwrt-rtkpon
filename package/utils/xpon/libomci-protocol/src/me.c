@@ -797,6 +797,7 @@ static const struct omci_attr_desc omci_huawei_352_attrs[] = {
 	OMCI_ATTR(12, 6, 1, OMCI_RW_SC),
 	OMCI_ATTR(11, 7, 4, OMCI_RW_SC),
 	OMCI_ATTR(10, 11, 4, OMCI_RW_SC),
+	OMCI_ATTR(9, 15, 1, OMCI_RW_SC),
 };
 
 static const struct omci_attr_desc omci_huawei_353_attrs[] = {
@@ -830,6 +831,26 @@ static const struct omci_attr_desc omci_huawei_373_attrs[] = {
 	OMCI_ATTR(2, 301, 25, OMCI_RW),
 	OMCI_ATTR(1, 326, 25, OMCI_RW),
 	OMCI_ATTR(0, 351, 25, OMCI_RW),
+};
+
+/* Huawei class 375, Ethernet bundle. The names of the parameters are not known. */
+static const struct omci_attr_desc omci_huawei_375_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 4, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 6, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 8, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 10, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 12, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 14, 2, OMCI_RW_SC),
+	OMCI_ATTR(7, 16, 2, OMCI_RW_SC),
+	OMCI_ATTR(6, 18, 2, OMCI_RW_SC),
+	OMCI_ATTR(5, 20, 2, OMCI_RW_SC),
+	OMCI_ATTR(4, 22, 2, OMCI_RW_SC),
+	OMCI_ATTR(3, 24, 2, OMCI_RW_SC),
+	OMCI_ATTR(2, 26, 2, OMCI_RW_SC),
+	OMCI_ATTR(1, 28, 2, OMCI_RW_SC),
+	OMCI_ATTR(0, 30, 2, OMCI_RW_SC),
 };
 
 static const struct omci_attr_desc omci_huawei_65398_attrs[] = {
@@ -2290,6 +2311,72 @@ static const struct omci_attr_desc omci_onu4_g_attrs[] = {
 	OMCI_ATTR(12, 6, 2, OMCI_R),	/* Upstream RAB size */
 };
 
+/* G.988 class 46, MAC bridge configuration data */
+static const struct omci_attr_desc omci_mac_bridge_config_attrs[] = {
+	OMCI_ATTR(15, 0, 6, OMCI_R),	/* Bridge MAC address */
+	OMCI_ATTR(14, 6, 2, OMCI_R),	/* Bridge priority */
+	OMCI_ATTR(13, 8, 8, OMCI_R),	/* Designated root */
+	OMCI_ATTR(12, 16, 4, OMCI_R),	/* Root path cost */
+	OMCI_ATTR(11, 20, 1, OMCI_R),	/* Bridge port count */
+	OMCI_ATTR(10, 21, 2, OMCI_R),	/* Root port num */
+	OMCI_ATTR(9, 23, 2, OMCI_R),	/* Hello time */
+	OMCI_ATTR(8, 25, 2, OMCI_R),	/* Forward delay */
+};
+
+/* G.988 class 83, Physical path termination point LCT UNI */
+static const struct omci_attr_desc omci_lct_uni_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* Administrative state */
+};
+
+/* G.988 class 160, Equipment extension package */
+static const struct omci_attr_desc omci_equipment_extension_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),	/* Environmental sense */
+	OMCI_ATTR(14, 2, 2, OMCI_RW),	/* Contact closure output */
+};
+
+/* G.988 class 297, Port-mapping package */
+static const struct omci_attr_desc omci_port_mapping_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Max ports */
+	OMCI_ATTR(14, 1, 16, OMCI_R),	/* Port list 1 */
+	OMCI_ATTR(13, 17, 16, OMCI_R),	/* Port list 2 */
+	OMCI_ATTR(12, 33, 16, OMCI_R),	/* Port list 3 */
+	OMCI_ATTR(11, 49, 16, OMCI_R),	/* Port list 4 */
+	OMCI_ATTR(10, 65, 16, OMCI_R),	/* Port list 5 */
+	OMCI_ATTR(9, 81, 16, OMCI_R),	/* Port list 6 */
+	OMCI_ATTR(8, 97, 16, OMCI_R),	/* Port list 7 */
+	OMCI_ATTR(7, 113, 16, OMCI_R),	/* Port list 8 */
+};
+
+/* G.988 class 303, Dot1ag MEP status */
+static const struct omci_attr_desc omci_dot1ag_mep_status_attrs[] = {
+	OMCI_ATTR(15, 0, 6, OMCI_R),	/* MEP MAC address */
+	OMCI_ATTR(14, 6, 1, OMCI_R),	/* Fault notification generator state */
+	OMCI_ATTR(13, 7, 1, OMCI_R),	/* Highest priority defect observed */
+	OMCI_ATTR(12, 8, 1, OMCI_R),	/* Current defects */
+	OMCI_ATTR(9, 9, 4, OMCI_R),	/* Out of sequence CCMs */
+	OMCI_ATTR(8, 13, 4, OMCI_R),	/* CCMs transmitted */
+	OMCI_ATTR(7, 17, 4, OMCI_R),	/* Unexpected LTRs */
+	OMCI_ATTR(6, 21, 4, OMCI_R),	/* LBRs transmitted */
+	OMCI_ATTR(5, 25, 4, OMCI_R),	/* Next loopback transaction ID */
+	OMCI_ATTR(4, 29, 4, OMCI_R),	/* Next link trace transaction ID */
+};
+
+/* G.988 class 349, Power over Ethernet (PoE) control */
+static const struct omci_attr_desc omci_poe_control_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_R),	/* PoE capabilities */
+	OMCI_ATTR(14, 2, 1, OMCI_RW),	/* Power pair pinout control */
+	OMCI_ATTR(13, 3, 1, OMCI_R),	/* Operational state */
+	OMCI_ATTR(12, 4, 1, OMCI_R),	/* Power detection status */
+	OMCI_ATTR(11, 5, 1, OMCI_R),	/* Power classification status */
+	OMCI_ATTR(10, 6, 1, OMCI_RW),	/* Power priority */
+	OMCI_ATTR(9, 7, 2, OMCI_R),	/* Invalid signature counter */
+	OMCI_ATTR(8, 9, 2, OMCI_R),	/* Power denied counter */
+	OMCI_ATTR(7, 11, 2, OMCI_R),	/* Overload counter */
+	OMCI_ATTR(6, 13, 2, OMCI_R),	/* Short counter */
+	OMCI_ATTR(5, 15, 2, OMCI_R),	/* MPS absent counter */
+	OMCI_ATTR(4, 17, 1, OMCI_RW),	/* PSE class control */
+};
+
 /* G.988 class 425, Ethernet frame extended PM 64-bit */
 static const struct omci_attr_desc omci_ethernet_frame_ext_pm_64_attrs[] = {
 	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
@@ -3453,6 +3540,43 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 8,
 		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_PARSED,
 		      omci_onu4_g_attrs),
+	STANDARD_DESC(OMCI_CLASS_MAC_BRIDGE_CONFIG_DATA,
+		      "MAC bridge configuration data",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 27,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_mac_bridge_config_attrs),
+	STANDARD_DESC(OMCI_CLASS_LCT_UNI,
+		      "Physical path termination point LCT UNI",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_BIT(15), OMCI_BIT(15), 1,
+		      OMCI_CLASS_CATEGORY_UNI, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_lct_uni_attrs),
+	STANDARD_DESC(OMCI_CLASS_EQUIPMENT_EXTENSION,
+		      "Equipment extension package",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 4,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_equipment_extension_attrs),
+	STANDARD_DESC(OMCI_CLASS_PORT_MAPPING,
+		      "Port-mapping package",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 7), OMCI_GENMASK(15, 7), 129,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_port_mapping_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_MEP_STATUS,
+		      "Dot1ag MEP status",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 12) | OMCI_GENMASK(9, 4),
+		      OMCI_GENMASK(15, 12) | OMCI_GENMASK(9, 4), 33,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_mep_status_attrs),
+	STANDARD_DESC(OMCI_CLASS_POE_CONTROL,
+		      "Power over Ethernet (PoE) control",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 18,
+		      OMCI_CLASS_CATEGORY_UNI, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_poe_control_attrs),
 	STANDARD_DESC(OMCI_CLASS_LOGICAL_NX64_CTP,
 		      "Logical N x 64 kbit/s sub-port connection termination point (CTP)",
 		      OLT_CREATED_ACTIONS, 0,
@@ -3552,7 +3676,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_VLAN_MAPPING,
 		    "Huawei VLAN mapping configuration", OMCI_OLT_PROFILE_HUAWEI,
 		    OLT_CREATED_ACTIONS, OMCI_ME_F_NO_MIB_UPLOAD | OMCI_ME_F_DATAPATH,
-		    OMCI_GENMASK(15, 10), 0, 15, OMCI_CLASS_CATEGORY_VENDOR,
+		    OMCI_GENMASK(15, 9), 0, 16, OMCI_CLASS_CATEGORY_VENDOR,
 		    OMCI_CLASS_SUPPORT_SHADOW, omci_huawei_352_attrs),
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_SW_IMAGE_EXT,
 		    "Huawei VoIP image", OMCI_OLT_PROFILE_HUAWEI,
@@ -3572,6 +3696,12 @@ static const struct omci_me_desc omci_me_descs[] = {
 		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 376,
 		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 		    omci_huawei_373_attrs),
+	VENDOR_DESC(OMCI_CLASS_HUAWEI_ETH_BUNDLE,
+		    "Huawei Ethernet bundle", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0,
+		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 32,
+		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
+		    omci_huawei_375_attrs),
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_EXT_ONT_G2,
 		    "Huawei extended ONT-G2", OMCI_OLT_PROFILE_HUAWEI,
 		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,

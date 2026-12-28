@@ -520,6 +520,39 @@ export const classes = {
 		[ 'downstream_rab_size', 2 ],
 		[ 'sustained_upstream_mac_client_rate', 2 ], [ 'upstream_rab_size', 2 ]
 	] ],
+	'83': [ 'Physical path termination point LCT UNI', [ [ 'administrative_state', 1, '', admin ] ] ],
+	'160': [ 'Equipment extension package', [
+		[ 'environmental_sense', 2, '', 'hex' ],
+		[ 'contact_closure_output', 2, '', 'hex' ]
+	] ],
+	'297': [ 'Port-mapping package', [
+		[ 'max_ports', 1 ],
+		...map([ 1, 2, 3, 4, 5, 6, 7, 8 ], (n) => [ `port_list_${n}`, 16, '', 'hex' ])
+	] ],
+	'303': [ 'Dot1ag MEP status', [
+		[ 'mep_mac_address', 6, '', 'mac' ],
+		[ 'fault_notification_generator_state', 1 ],
+		[ 'highest_priority_defect_observed', 1 ],
+		[ 'current_defects', 1, '', 'hex' ],
+		[ 'last_received_errored_ccm_table', 1, 't', 'hex' ],
+		[ 'last_received_xcon_ccm_table', 1, 't', 'hex' ],
+		[ 'out_of_sequence_ccms', 4 ], [ 'ccms_transmitted', 4 ],
+		[ 'unexpected_ltrs', 4 ], [ 'lbrs_transmitted', 4 ],
+		[ 'next_loopback_transaction_id', 4 ],
+		[ 'next_link_trace_transaction_id', 4 ]
+	] ],
+	'349': [ 'Power over Ethernet (PoE) control', [
+		[ 'poe_capabilities', 2, '', 'hex' ], [ 'power_pair_pinout_control', 1 ],
+		[ 'operational_state', 1, '', oper ], [ 'power_detection_status', 1 ],
+		[ 'power_classification_status', 1 ], [ 'power_priority', 1 ],
+		[ 'invalid_signature_counter', 2 ], [ 'power_denied_counter', 2 ],
+		[ 'overload_counter', 2 ], [ 'short_counter', 2 ],
+		[ 'mps_absent_counter', 2 ], [ 'pse_class_control', 1 ]
+	] ],
+	'304': [ 'Dot1ag MEP CCM database', [
+		...map([ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 ],
+		       (n) => [ `rmep_${n}_table`, 17, 't', 'hex' ])
+	] ],
 
 	/* Huawei */
 	'53': [ 'Physical path termination point POTS UNI', [
@@ -822,7 +855,7 @@ export const classes = {
 	/* Huawei */
 	'350': [ 'Huawei ONU management', numbered([ 4, 2, 2, 2, 2, 2, 1, 4, 3, 1, 1, 1, 1, 4, 6, 2 ]) ],
 	'351': [ 'Huawei extended configuration 351', numbered([ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ]) ],
-	'352': [ 'Huawei VLAN mapping', numbered([ 2, 2, 2, 1, 4, 4 ]) ],
+	'352': [ 'Huawei VLAN mapping', numbered([ 2, 2, 2, 1, 4, 4, 1 ]) ],
 	'353': [ 'Huawei VoIP image', [
 		[ 'version', 14, '', 'str' ], [ 'committed', 1 ],
 		[ 'active', 1 ], [ 'valid', 1 ], [ 'crc32', 4, '', 'hex' ]
@@ -848,6 +881,7 @@ export const classes = {
 		[ 'part_14', 25, '', 'str' ],
 		[ 'part_15', 25, '', 'str' ]
 	] ],
+	'375': [ 'Huawei Ethernet bundle', numbered([ 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2 ]) ],
 	'65398': [ 'Huawei extended ONT-G2', [
 		...numbered([ 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1 ]),
 		[ 'vendor_info', 25, '', 'str' ], [ 'attr_15', 1 ], [ 'attr_16', 1 ]
