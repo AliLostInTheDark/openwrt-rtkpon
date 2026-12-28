@@ -4068,6 +4068,7 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 	struct omci_agent *agent = &odev->agent;
 	struct omci_vlan_forward forward = { OMCI_VLAN_FILTER_ANY, true };
 	struct omci_service_vlan vlan = {};
+	bool untagged_only = false;
 	struct omci_mib_object *object;
 	unsigned long index;
 	bool pcp_valid = mapper;
@@ -4093,6 +4094,23 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 			vlan.ani_filter = &object->vlan_filter;
 		else
 			forward = (struct omci_vlan_forward) { OMCI_VLAN_FILTER_ANY, true };
+	}
+
+	/*
+	 * A UNI-side filter that passes only untagged frames also stops the ones
+	 * that a VLAN table tags. Huawei OLTs set it beside a rule that adds VLAN 1
+	 * and expect untagged frames on the GEM port. A VLAN list on the ANI side
+	 * needs the tag, so the table stays in use there.
+	 */
+	object = omci_mib_lookup(agent, OMCI_CLASS_VLAN_TAGGING_FILTER_DATA,
+				 lan_port->entity_id);
+	if (!multicast && object && omci_mib_object_active(agent, object) &&
+	    object->vlan_filter.valid && forward.untagged &&
+	    forward.field <= OMCI_VLAN_FILTER_ANY &&
+	    omci_agent_vlan_forward(object->vlan_filter.forward_operation).field ==
+	    OMCI_VLAN_FILTER_NONE) {
+		untagged_only = true;
+		forward.field = OMCI_VLAN_FILTER_NONE;
 	}
 
 	xa_for_each(&agent->mib, index, object) {
@@ -4143,7 +4161,8 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 				installed = true;
 			}
 		} else {
-			if (olt_treatment && !omci_mib_object_olt_provisioned(object))
+			if (untagged_only ||
+			    (olt_treatment && !omci_mib_object_olt_provisioned(object)))
 				continue;
 			/* Class 78 can add a tag that stays on downstream. */
 			entry.upstream_only =
@@ -4180,7 +4199,7 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 	 * one need a service of their own if the others do not take them too.
 	 */
 	if (forward.untagged && pcp == untagged_pcp &&
-	    (pcp || (vlan.ani_filter && forward.field != OMCI_VLAN_FILTER_ANY))) {
+	    (pcp || forward.field != OMCI_VLAN_FILTER_ANY)) {
 		vlan.uni_mode = OMCI_UNI_VLAN_NEVER_TAGGED;
 		ret = omci_agent_stage_service_rule_locked(
 			odev, services, lan_port->entity_id, uni_entity, gem_iwtp_entity,
