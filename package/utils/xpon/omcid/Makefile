@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=omcid
-PKG_RELEASE:=57
+PKG_RELEASE:=58
 PKG_LICENSE:=GPL-2.0-only LGPL-2.1-or-later
 PKG_BUILD_DEPENDS:=libomci-protocol
 PKG_FLAGS:=nonshared

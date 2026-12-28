@@ -5,9 +5,11 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/timex.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include "link.h"
@@ -444,6 +446,30 @@ static void reboot_request(struct omci_device *odev)
 }
 
 /*
+ * Set the clock from the OLT, for an ONU that cannot reach an NTP server. NTP
+ * is more exact, so a clock that it keeps stays as it is. An OLT with a wrong
+ * clock must not move this one far back or years ahead.
+ */
+static void set_time_request(struct omci_device *odev, time_t time)
+{
+	struct timespec now, new = { .tv_sec = time };
+	struct timex timex = {};
+	s64 offset;
+
+	if (adjtimex(&timex) >= 0 && !(timex.status & STA_UNSYNC))
+		return;
+	if (clock_gettime(CLOCK_REALTIME, &now))
+		return;
+	offset = (s64)time - now.tv_sec;
+	if (llabs(offset) < 2 || offset < -86400 || offset > 5LL * 365 * 86400)
+		return;
+	if (clock_settime(CLOCK_REALTIME, &new))
+		fprintf(stderr, "omcid: cannot set the clock: %s\n", strerror(errno));
+	else
+		fprintf(stderr, "omcid: clock set from the OLT, %+lld s\n", (long long)offset);
+}
+
+/*
  * Only one daemon may use a checkpoint. The lock goes with the process, so it
  * needs no cleaning up after a crash.
  */
@@ -615,6 +641,7 @@ int main(int argc, char **argv)
 	ctx.parent.uni_count = config.value[OMCI_CONFIG_UNI_COUNT][0];
 	ctx.parent.pots_count = config.value[OMCI_CONFIG_POTS_COUNT][0];
 	ctx.parent.reboot = reboot_request;
+	ctx.parent.set_time = set_time_request;
 	ctx.engine.parent = &ctx.parent;
 	ctx.engine.priv = &ctx;
 	ctx.engine.ops = &bootstrap_ops;

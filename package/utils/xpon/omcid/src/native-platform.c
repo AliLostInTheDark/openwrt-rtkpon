@@ -360,6 +360,32 @@ void omci_native_reboot(struct omci_device *odev)
 }
 
 /*
+ * The time of day in a Synchronize Time request: year, month, day, hour, minute
+ * and second. G.988 does not name a time zone, so it is taken as local time.
+ */
+void omci_native_set_time(struct omci_device *odev, const u8 *content)
+{
+	struct tm tm = {
+		.tm_year = get_unaligned_be16(content) - 1900,
+		.tm_mon = content[2] - 1,
+		.tm_mday = content[3],
+		.tm_hour = content[4],
+		.tm_min = content[5],
+		.tm_sec = content[6],
+		.tm_isdst = -1,
+	};
+	time_t time;
+
+	if (!odev->parent->set_time || content[2] < 1 || content[2] > 12 || !content[3])
+		return;
+	time = mktime(&tm);
+	/* mktime() turns a day that does not exist into one of the next month. */
+	if (time == -1 || tm.tm_mday != content[3])
+		return;
+	odev->parent->set_time(odev, time);
+}
+
+/*
  * The multicast groups this router receives from the PON, as G.988 9.3.31
  * active group list rows: the kernel's multicast routing cache entries whose
  * input interface is pon0, one of its VLANs or a PPP link (igmpproxy runs

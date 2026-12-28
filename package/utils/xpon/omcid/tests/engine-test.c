@@ -38,6 +38,9 @@ static int topology(struct omci_device *odev, struct omci_ani_topology *t)
 static void notify(struct omci_device *odev, u8 event) { notifications++; }
 static void reboot_request(struct omci_device *odev) { reboots++; }
 
+static time_t clock_set;
+static void set_time(struct omci_device *odev, time_t time) { clock_set = time; }
+
 static struct omci_gem_stats gem_total;
 
 static int gem_stats(struct omci_device *odev, u16 port, struct omci_gem_stats *s)
@@ -103,7 +106,8 @@ int main(void)
 	struct omci_identity identity = { .valid = OMCI_IDENTITY_F_SERIAL_NUMBER |
 		OMCI_IDENTITY_F_VENDOR_ID, .serial_number = "TEST0001", .vendor_id = "TEST" };
 	struct device parent = { .identity = &identity, .onu_type = OMCI_ONU_TYPE_SFU,
-		.uni_count = 1, .notify = notify, .reboot = reboot_request };
+		.uni_count = 1, .notify = notify, .reboot = reboot_request,
+		.set_time = set_time };
 	struct omci_device_ops ops = { .xmit = tx, .set_tcont = tcont,
 		.get_ani_topology = topology, .get_gem_stats = gem_stats };
 	struct omci_device odev = { .parent = &parent, .ops = &ops,
@@ -730,6 +734,21 @@ int main(void)
 		CHECK(!memcmp(first, response, sizeof(first)) && odev.agent.mib_sync == before);
 		request(&odev, 211, 9, OMCI_CLASS_ONU_DATA, 0, sync, 2);
 		CHECK(atomic64_read(&odev.agent.duplicates) == duplicates + 2);
+	}
+	{
+		/* Synchronize Time: 2027-02-28 12:34:56, then a day that does not exist */
+		u8 when[7] = { 0x07, 0xeb, 2, 28, 12, 34, 56 };
+
+		setenv("TZ", "UTC0", 1);
+		request(&odev, 220, 24, OMCI_CLASS_ONU_G, 0, when, sizeof(when));
+		CHECK(!response[8] && clock_set == 1803818096);
+		clock_set = 0;
+		when[3] = 29;
+		request(&odev, 221, 24, OMCI_CLASS_ONU_G, 0, when, sizeof(when));
+		CHECK(!response[8] && !clock_set);
+		memset(when, 0, sizeof(when));
+		request(&odev, 222, 24, OMCI_CLASS_ONU_G, 0, when, sizeof(when));
+		CHECK(!response[8] && !clock_set);
 	}
 	omci_agent_cleanup(&odev);
 	CHECK(!odev.agent.mib.count && !odev.agent.services.count);

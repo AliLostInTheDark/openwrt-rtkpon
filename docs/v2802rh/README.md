@@ -497,6 +497,10 @@ the ONU reports to the OLT. They do not change the function of the hardware.
 
 ### Time synchronization
 
+The ONU sets its clock when the OLT sends the time of day (OMCI Synchronize Time). The time
+is read as local time, so set the time zone under **System -> System**. If the clock is
+synchronized with an NTP server, the time from the OLT is ignored.
+
 The ONU has no default route. Use an NTP server in the subnet of the ONU, for example the
 router, and allow UDP port 123 from the ONU to it. The server is set under
 **System -> System -> Time Synchronization**.

@@ -36,6 +36,7 @@ struct device {
 	u8 onu_type, uni_count, pots_count;
 	void (*notify)(struct omci_device *, u8 event);
 	void (*reboot)(struct omci_device *);
+	void (*set_time)(struct omci_device *, time_t time);
 };
 struct sk_buff { u8 *data; size_t len, capacity; u8 cb[48]; };
 struct sk_buff_head { void *unused; };

@@ -2355,8 +2355,8 @@ static void omci_agent_pm_work(struct work_struct *work)
  * G.988 A.2.33/A.3.33: Synchronize Time starts interval 0. With a time of
  * day the running interval ends at the next quarter-hour; without one (or
  * with an invalid one), it restarts. The history so far is cleared, not
- * closed, since the OLT starts counting from here. There is no real-time
- * clock to set, so the reply reports the tick only.
+ * closed, since the OLT starts counting from here. The time of day also goes
+ * to the system clock.
  */
 static void omci_agent_sync_time_locked(struct omci_device *odev,
 					const u8 *content, size_t len)
@@ -2366,8 +2366,10 @@ static void omci_agent_sync_time_locked(struct omci_device *odev,
 	unsigned long interval = OMCI_PM_INTERVAL;
 	unsigned long index;
 
-	if (len >= 7 && content[4] < 24 && content[5] < 60 && content[6] < 60)
+	if (len >= 7 && content[4] < 24 && content[5] < 60 && content[6] < 60) {
 		interval = (900 - (content[5] % 15 * 60 + content[6])) * HZ;
+		omci_native_set_time(odev, content);
+	}
 
 	agent->pm_interval = 0;
 	xa_for_each(&agent->mib, index, object)
