@@ -1,5 +1,7 @@
 'use strict';
 'require baseclass';
+'require dom';
+'require omci.help as help';
 
 var words = {
 	id: 'ID', mac: 'MAC', tp: 'TP', td: 'TD', gem: 'GEM', iwtp: 'IWTP', omcc: 'OMCC',
@@ -98,41 +100,97 @@ function hexDump(data) {
 	return lines.length ? lines.join('\n') : _('All zero');
 }
 
+/*
+ * What objects point to: usedBy lists the objects that name a class and entity.
+ */
+function indexObjects(objects) {
+	var index = { byKey: {}, usedBy: {} };
+
+	objects.forEach(function(o) { index.byKey[o.class_id + ':' + o.entity_id] = o; });
+	objects.forEach(function(o) {
+		Object.keys(o.fields || {}).forEach(function(name) {
+			var to = pointee(index, o, name), key = to && to.class_id + ':' + to.entity_id;
+
+			if (!to || to === o)
+				return;
+			index.usedBy[key] = index.usedBy[key] || [];
+			if (index.usedBy[key].indexOf(o) < 0)
+				index.usedBy[key].push(o);
+		});
+	});
+	return index;
+}
+
+/* The object that attribute @name of @o points to, if the MIB holds it. */
+function pointee(index, o, name) {
+	var to = help.target(o, name), entity = to ? Number(o.fields[name]) : NaN;
+
+	return Number.isInteger(entity) ? index.byKey[to + ':' + entity] : null;
+}
+
+function link(o) {
+	return E('a', { 'class': 'omci-mib-link', 'href': '#%d/%d'.format(o.class_id, o.entity_id) },
+		[ '%s 0x%04X'.format(o.name, o.entity_id) ]);
+}
+
 /* MIB text can come from the OLT: cells take it in an array, so E() adds it as
  * a text node and not as HTML. */
-function rows(fields) {
-	var out = [];
+function rows(o) {
+	var out = [], fields = o.fields || {};
 
-	Object.keys(fields || {}).forEach(function(key) {
+	Object.keys(fields).forEach(function(key) {
 		if (key == 'rules' || key == 'notes')
 			return;
 		if (Array.isArray(fields[key]))
 			fields[key].forEach(function(line, i) {
-				out.push([ _('%s %d').format(label(key).replace(/s$/, ''), i + 1), line ]);
+				out.push({ name: key, label: _('%s %d').format(label(key).replace(/s$/, ''), i + 1), value: line });
 			});
 		else
-			out.push([ label(key), value(fields[key]), (fields.notes || {})[key] ]);
+			out.push({ name: key, label: label(key), value: value(fields[key]), note: (fields.notes || {})[key] });
 	});
 	return out;
 }
 
-function fieldTable(fields) {
-	return E('table', { 'class': 'table' }, rows(fields).map(function(row) {
-		return E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left', 'width': '50%' }, [ row[0] ]),
-			E('td', { 'class': 'td left' }, [
-				row[1],
-				row[2] ? E('div', { 'class': 'omci-mib-note' }, [ row[2] ]) : null
+function fieldTable(o, index) {
+	return E('dl', { 'class': 'omci-mib-fields' }, rows(o).map(function(row) {
+		var to = pointee(index, o, row.name), text = help.forField(o.class_id, row.name);
+
+		return E('div', {}, [
+			E('dt', {}, [ row.label, text ? E('small', {}, text) : '' ]),
+			E('dd', {}, [
+				to ? link(to) : row.value,
+				to || !row.note ? '' : E('small', {}, [ row.note ])
 			])
 		]);
 	}));
+}
+
+/* The attributes that tell the objects of a class apart. */
+var gistFields = {
+	7: [ 'version', 'active' ], 11: [ 'sensed_type', 'admin_state' ], 47: [ 'tp_type', 'tp' ],
+	84: [ 'filters' ], 130: [ 'pbit0_iwtp' ], 171: [ 'association_type', 'associated_me' ],
+	262: [ 'alloc_id' ], 266: [ 'gem_port', 'interworking' ], 268: [ 'port_id', 'tcont', 'direction' ],
+	277: [ 'related_port' ], 278: [ 'tcont', 'policy' ], 329: [ 'interdomain_name', 'admin_state' ]
+};
+
+function gist(o) {
+	var fields = o.fields || {}, names = gistFields[o.class_id];
+
+	if (!names)
+		names = Object.keys(fields).filter(function(name) { return name != 'notes' && name != 'rules'; }).slice(0, 2);
+	return names.filter(function(name) { return fields[name] != null && fields[name] !== ''; }).map(function(name) {
+		var note = (fields.notes || {})[name];
+
+		return Array.isArray(fields[name]) ? fields[name].join('; ') :
+			note && note != 'none' ? note : '%s %s'.format(label(name), fields[name]);
+	}).join(' · ');
 }
 
 function rulesTable(rules) {
 	var heads = [ _('Rule'), _('Filter outer'), _('Filter inner'), _('EtherType'), _('Action'),
 		_('Add outer'), _('Add inner') ];
 
-	return E('div', { 'class': 'omci-table-scroll' }, E('table', { 'class': 'table omci-mib-table omci-mib-rules' }, [
+	return E('div', { 'class': 'xpon-scroll' }, E('table', { 'class': 'table omci-mib-table omci-mib-rules' }, [
 		E('tr', { 'class': 'tr table-titles' }, heads.map(function(head) {
 			return E('th', { 'class': 'th' }, head);
 		}))
@@ -146,30 +204,42 @@ function rulesTable(rules) {
 	}))));
 }
 
-function object(o) {
+/* @actions are the buttons of the editor, if any. */
+function object(o, index, open, actions) {
 	var rules = ((o.extended_vlan || {}).rules || []).filter(function(r) { return r.summary; });
-
-	return E('div', { 'class': 'xpon-panel omci-mib-object' + (rules.length ? ' omci-mib-wide' : '') }, [
-		E('div', { 'class': 'omci-mib-object-head' }, [
+	var users = index.usedBy[o.class_id + ':' + o.entity_id] || [], body = E('div');
+	var node = E('details', { 'class': 'xpon-panel omci-mib-object', 'open': open ? '' : null,
+				  'data-entity': o.entity_id }, [
+		E('summary', {}, [
 			E('strong', {}, _('Entity %s').format(entityText(o.entity_id))),
-			E('span', { 'class': 'omci-mib-origin', 'title': originHelp(o) }, originText(o))
+			E('span', { 'class': 'omci-mib-gist' }, [ gist(o) ]),
+			E('span', { 'class': 'xpon-pill omci-origin-' + originKey(o), 'title': originHelp(o) }, originText(o))
 		]),
-		o.fields ? fieldTable(o.fields) : E('p', {}, _('No field names are known for this class; its data is shown below.')),
-		rules.length ? E('h5', {}, _('VLAN rules')) : '',
-		rules.length ? rulesTable(rules) : '',
-		E('details', { 'class': 'omci-mib-raw', 'open': o.fields ? null : true }, [
-			E('summary', {}, _('Raw data, attribute mask %s').format('0x%04X'.format(o.attr_mask || 0))),
-			E('pre', {}, [ hexDump(o.data) ])
-		])
+		body
 	]);
-}
 
-function summary(o) {
-	var parts = rows(o.fields).map(function(row) {
-		return '%s: %s'.format(row[0], row[1]);
-	});
+	function populate() {
+		if (body.firstChild)
+			return;
+		dom.append(body, [
+			actions ? E('div', { 'class': 'omci-mib-actions' }, actions(o)) : '',
+			E('p', { 'class': 'omci-mib-note' }, originHelp(o)),
+			o.fields ? fieldTable(o, index) :
+				E('p', {}, _('The meaning of the data of this class is not known. The bytes are below.')),
+			rules.length ? E('h5', {}, _('VLAN rules, the first match applies')) : '',
+			rules.length ? rulesTable(rules) : '',
+			users.length ? E('p', { 'class': 'omci-mib-users' }, [ E('strong', {}, _('Used by')) ].concat(users.map(link))) : '',
+			E('details', { 'class': 'omci-mib-raw', 'open': o.fields ? null : '' }, [
+				E('summary', {}, _('Raw data, attribute mask %s').format('0x%04X'.format(o.attr_mask || 0))),
+				E('pre', {}, [ hexDump(o.data) ])
+			])
+		]);
+	}
 
-	return parts.length ? parts.join(', ') : _('No field names known');
+	node.addEventListener('toggle', populate);
+	if (open)
+		populate();
+	return node;
 }
 
 var sectionOrder = [
@@ -178,21 +248,21 @@ var sectionOrder = [
 ];
 
 var sectionLabels = {
-	equipment: _('Standard — Equipment'),
-	ani: _('Standard — ANI & GPON'),
-	uni: _('Standard — UNI & Layer 2 / VLAN'),
-	multicast: _('Standard — Multicast'),
-	voice: _('Standard — Voice & VoIP'),
-	performance: _('Standard — Performance (PM)'),
-	management: _('Standard — Management'),
-	standard_other: _('Standard — Other'),
-	vendor_nokia: _('Vendor — Nokia / ALCL'),
-	vendor_huawei: _('Vendor — Huawei'),
-	vendor_zte: _('Vendor — ZTE'),
-	vendor_fiberhome: _('Vendor — FiberHome'),
-	vendor_ctc: _('Vendor — CTC'),
-	vendor_genexis: _('Vendor — Genexis'),
-	vendor_other: _('Vendor — Other')
+	equipment: _('Equipment'),
+	ani: _('GPON line'),
+	uni: _('LAN ports, bridges and VLANs'),
+	multicast: _('Multicast (IPTV)'),
+	voice: _('Voice'),
+	performance: _('Performance counters'),
+	management: _('Management'),
+	standard_other: _('Other standard classes'),
+	vendor_nokia: _('Vendor: Nokia / ALCL'),
+	vendor_huawei: _('Vendor: Huawei'),
+	vendor_zte: _('Vendor: ZTE'),
+	vendor_fiberhome: _('Vendor: FiberHome'),
+	vendor_ctc: _('Vendor: CTC'),
+	vendor_genexis: _('Vendor: Genexis'),
+	vendor_other: _('Vendor: other')
 };
 
 function classifySection(o) {
@@ -255,13 +325,11 @@ function classifySection(o) {
 }
 
 return baseclass.extend({
-	entityText: entityText,
+	label: label,
 	origins: origins,
 	originKey: originKey,
-	originText: originText,
-	originHelp: originHelp,
+	index: indexObjects,
 	object: object,
-	summary: summary,
 	sectionOrder: sectionOrder,
 	sectionLabels: sectionLabels,
 	classifySection: classifySection

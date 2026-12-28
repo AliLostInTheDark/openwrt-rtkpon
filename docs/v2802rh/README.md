@@ -606,7 +606,7 @@ still in RAM and can be written again.
 | `xpon-report` | One file with all diagnostic data, for a bug report |
 
 LuCI shows the state and the refused requests under **PON -> Diagnostics**, and the OMCI
-entities under **PON -> GPON -> MIB**.
+entities under **PON -> GPON -> MIB**, with an explanation of each entity and attribute.
 
 `xpon-report` masks serial numbers and passwords. Check the file before you publish it.
 
