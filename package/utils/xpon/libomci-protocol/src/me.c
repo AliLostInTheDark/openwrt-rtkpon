@@ -339,6 +339,7 @@ static const struct omci_class_name omci_classes[] = {
 	{ 450, "TWDM channel tuning performance monitoring history data part 2" },
 	{ 451, "TWDM channel tuning performance monitoring history data part 3" },
 	{ 452, "TWDM channel OMCI performance monitoring history data" },
+	{ 456, "ONU manufacturing data" },
 };
 
 #define OMCI_ATTR(_bit, _offset, _len, _access) \
@@ -378,6 +379,17 @@ static const struct omci_attr_desc omci_software_image_attrs[] = {
 	OMCI_ATTR(14, 14, 1, OMCI_R),
 	OMCI_ATTR(13, 15, 1, OMCI_R),
 	OMCI_ATTR(12, 16, 1, OMCI_R),
+};
+
+/*
+ * G.988 9.1.16. All attributes are optional. The manufacturer name, the second
+ * part of the serial number and the manufacturing date are not known here.
+ */
+static const struct omci_attr_desc omci_onu_manufacturing_data_attrs[] = {
+	OMCI_ATTR(14, 0, 25, OMCI_R),		/* Serial number part 1 */
+	OMCI_ATTR(12, 25, 25, OMCI_R),		/* Model name */
+	OMCI_ATTR(10, 50, 25, OMCI_R),		/* Hardware revision */
+	OMCI_ATTR(9, 75, 25, OMCI_R),		/* Firmware revision */
 };
 
 static const struct omci_attr_desc omci_cardholder_attrs[] = {
@@ -2440,6 +2452,9 @@ static const struct omci_attr_desc omci_vsol_30901_attrs[] = {
 			       OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_FIBERHOME) | \
 			       OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_ZTE))
 
+#define OMCI_ONU_MANUFACTURING_DATA_ATTR_MASK \
+	(OMCI_BIT(14) | OMCI_BIT(12) | OMCI_BIT(10) | OMCI_BIT(9))
+
 static const struct omci_me_desc omci_me_descs[] = {
 	STANDARD_DESC(OMCI_CLASS_ONU_DATA, "ONU data", STANDARD_ACTIONS,
 		      OMCI_ME_F_ONU_CREATED, OMCI_BIT(15), OMCI_BIT(15), 1,
@@ -2776,6 +2791,12 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 129,
 		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
 		      omci_ethernet_frame_ext_pm_64_attrs),
+	STANDARD_DESC(OMCI_CLASS_ONU_MANUFACTURING_DATA, "ONU manufacturing data",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_ONU_MANUFACTURING_DATA_ATTR_MASK,
+		      OMCI_ONU_MANUFACTURING_DATA_ATTR_MASK, 100,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_NATIVE,
+		      omci_onu_manufacturing_data_attrs),
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_FLOW_MAPPING,
 		    "Huawei ONU management", OMCI_OLT_PROFILE_HUAWEI,
 		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
@@ -3399,7 +3420,6 @@ static __u8 omci_class_category(__u16 class_id, const char *name)
 	    (class_id >= 350 && class_id <= 399) || class_id >= 65280)
 		return OMCI_CLASS_CATEGORY_VENDOR;
 	if ((class_id >= 172 && class_id <= 239) ||
-	    (class_id >= 453 && class_id <= 65279) ||
 	    omci_class_name_contains(name, "Reserved") ||
 	    omci_class_name_contains(name, "Intentionally left blank"))
 		return OMCI_CLASS_CATEGORY_RESERVED;
@@ -3453,7 +3473,7 @@ static __u8 omci_class_category(__u16 class_id, const char *name)
 	if (class_id <= 7 || class_id == 133 || class_id == 159 ||
 	    class_id == 160 || class_id == 256 || class_id == 257 ||
 	    class_id == 297 || class_id == 331 || class_id == 336 ||
-	    class_id == 441)
+	    class_id == 441 || class_id == OMCI_CLASS_ONU_MANUFACTURING_DATA)
 		return OMCI_CLASS_CATEGORY_EQUIPMENT;
 	if (class_id == 137 || class_id == 157 || class_id == 158 ||
 	    class_id == 287 || class_id == 288 || class_id == 289 ||

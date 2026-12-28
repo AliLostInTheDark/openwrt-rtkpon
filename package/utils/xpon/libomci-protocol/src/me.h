@@ -66,6 +66,7 @@ struct omci_mib_object;
 #define OMCI_CLASS_MANAGED_ENTITY	288
 #define OMCI_CLASS_ATTRIBUTE		289
 #define OMCI_CLASS_VEIP		329
+#define OMCI_CLASS_ONU_MANUFACTURING_DATA	456
 
 /* G.988 classes with an attribute layout and no ONU-side behaviour yet */
 #define OMCI_CLASS_ETHERNET_PM	24

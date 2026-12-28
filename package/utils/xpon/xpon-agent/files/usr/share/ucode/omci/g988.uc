@@ -342,6 +342,14 @@ export const classes = {
 		[ 'interval_end_time', 1 ], [ 'control_block', 16, 'c', 'hex' ],
 		...map(eth_frame_counters, (a) => [ a[0], 8 ])
 	] ],
+	'456': [ 'ONU manufacturing data', [
+		[ 'manufacturer_name', 25, '', 'str' ],
+		[ 'serial_number_1', 25, '', 'str' ],
+		[ 'serial_number_2', 25, '', 'str' ], [ 'model_name', 25, '', 'str' ],
+		[ 'manufacturing_date', 25, '', 'str' ],
+		[ 'hardware_revision', 25, '', 'str' ],
+		[ 'firmware_revision', 25, '', 'str' ]
+	] ],
 
 	/* Huawei */
 	'53': [ 'Physical path termination point POTS UNI', [

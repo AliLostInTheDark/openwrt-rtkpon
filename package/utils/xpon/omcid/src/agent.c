@@ -1143,6 +1143,22 @@ static void omci_agent_refresh_identity_locked(struct omci_agent *agent)
 		put_unaligned_be16(1, object->data + 40);
 	}
 
+	object = omci_mib_lookup(agent, OMCI_CLASS_ONU_MANUFACTURING_DATA, 0);
+	if (object) {
+		const u8 *sn = agent->config.serial_number;
+
+		memset(object->data, 0, sizeof(object->data));
+		/* As printed on a label: the vendor ID, then eight digits */
+		snprintf((char *)object->data, 25, "%.4s%02X%02X%02X%02X",
+			 (const char *)sn, sn[4], sn[5], sn[6], sn[7]);
+		memcpy(object->data + 25, agent->config.equipment_id,
+		       sizeof(agent->config.equipment_id));
+		memcpy(object->data + 50, agent->config.version,
+		       sizeof(agent->config.version));
+		memcpy(object->data + 75, agent->config.software_version[0],
+		       OMCI_SOFTWARE_VERSION_LEN);
+	}
+
 	object = omci_mib_lookup(agent, OMCI_CLASS_HUAWEI_SW_IMAGE_EXT, 0);
 	if (object)
 		memcpy(object->data, agent->config.software_version[0],
@@ -1791,6 +1807,10 @@ static int omci_agent_populate_defaults(struct omci_device *odev)
 		return ret;
 	ret = omci_mib_add_default(agent, OMCI_CLASS_ONU2_G, 0, data,
 				   sizeof(data));
+	if (ret)
+		return ret;
+	ret = omci_mib_add_default(agent, OMCI_CLASS_ONU_MANUFACTURING_DATA, 0,
+				   data, sizeof(data));
 	if (ret)
 		return ret;
 	memset(data, 0, sizeof(data));

@@ -276,6 +276,21 @@ int main(void)
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_CIRCUIT_PACK, 0x0101, &object) &&
 		      !memcmp(object.data + 31, "ABC                 ", 20));
 
+		/* G.988 9.1.16: what the ONU does not know is reported as such */
+		put_unaligned_be16(BIT(14), create);
+		request(&odev, 40, 9, OMCI_CLASS_ONU_MANUFACTURING_DATA, 0, create, 2);
+		CHECK(response[8] == 0 && get_unaligned_be16(response + 9) == BIT(14));
+		CHECK(!memcmp(response + 11, "TEST30303031\0", 13));
+		put_unaligned_be16(BIT(12), create);
+		request(&odev, 41, 9, OMCI_CLASS_ONU_MANUFACTURING_DATA, 0, create, 2);
+		CHECK(response[8] == 0 && !memcmp(response + 11, "ABC\0", 4));
+		put_unaligned_be16(BIT(15), create);
+		request(&odev, 42, 9, OMCI_CLASS_ONU_MANUFACTURING_DATA, 0, create, 2);
+		CHECK(response[8] == 9 && !get_unaligned_be16(response + 9));
+		CHECK(get_unaligned_be16(response + 36) == BIT(15));
+		request(&odev, 43, 9, OMCI_CLASS_ONU_MANUFACTURING_DATA, 1, create, 2);
+		CHECK(response[8] == 5);
+
 		/* The OLT can set the expected type of an Ethernet UNI */
 		memset(create, 0, sizeof(create));
 		create[0] = 0x80;
