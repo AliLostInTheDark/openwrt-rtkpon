@@ -3018,6 +3018,37 @@ static const struct omci_attr_desc omci_vsol_30901_attrs[] = {
 	OMCI_ATTR(12, 8, 6, OMCI_RW),
 };
 
+static const struct omci_attr_desc omci_huawei_247_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 12, OMCI_R),
+	OMCI_ATTR(12, 14, 1, OMCI_R),
+	OMCI_ATTR(11, 15, 1, OMCI_R),
+	OMCI_ATTR(10, 16, 1, OMCI_R),
+	OMCI_ATTR(9, 17, 1, OMCI_R),
+	OMCI_ATTR(8, 18, 1, OMCI_R),
+	OMCI_ATTR(7, 19, 1, OMCI_R),
+	OMCI_ATTR(6, 20, 1, OMCI_R),
+	OMCI_ATTR(5, 21, 1, OMCI_R),
+	OMCI_ATTR(4, 22, 1, OMCI_R),
+	OMCI_ATTR(3, 23, 1, OMCI_R),
+	OMCI_ATTR(2, 24, 1, OMCI_R),
+	OMCI_ATTR(1, 25, 1, OMCI_R),
+	OMCI_ATTR(0, 26, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_253_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_367_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW),
+	OMCI_ATTR(13, 3, 2, OMCI_RW),
+	OMCI_ATTR(12, 5, 2, OMCI_RW),
+};
+
 static const struct omci_attr_desc omci_huawei_377_attrs[] = {
 	OMCI_ATTR(15, 0, 1, OMCI_R),
 	OMCI_ATTR(14, 1, 25, OMCI_R),
@@ -3035,6 +3066,1246 @@ static const struct omci_attr_desc omci_huawei_377_attrs[] = {
 	OMCI_ATTR(2, 301, 25, OMCI_R),
 	OMCI_ATTR(1, 326, 25, OMCI_R),
 	OMCI_ATTR(0, 351, 25, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65294_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 4, OMCI_RW),
+	OMCI_ATTR(13, 6, 4, OMCI_RW),
+	OMCI_ATTR(12, 10, 4, OMCI_RW),
+	OMCI_ATTR(11, 14, 1, OMCI_RW),
+	OMCI_ATTR(10, 15, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65302_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 1, OMCI_R),
+	OMCI_ATTR(11, 4, 1, OMCI_R),
+	OMCI_ATTR(10, 5, 1, OMCI_R),
+	OMCI_ATTR(9, 6, 1, OMCI_R),
+	OMCI_ATTR(8, 7, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65305_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 2, OMCI_RW),
+	OMCI_ATTR(10, 6, 2, OMCI_RW),
+	OMCI_ATTR(9, 8, 4, OMCI_RW),
+	OMCI_ATTR(8, 12, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65321_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 7, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 9, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 11, 4, OMCI_RW_SC),
+	OMCI_ATTR(8, 15, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65325_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 1, OMCI_R),
+	OMCI_ATTR(11, 4, 1, OMCI_R),
+	OMCI_ATTR(10, 5, 1, OMCI_R),
+	OMCI_ATTR(9, 6, 1, OMCI_R),
+	OMCI_ATTR(8, 7, 1, OMCI_R),
+	OMCI_ATTR(7, 8, 2, OMCI_RW),
+	OMCI_ATTR(6, 10, 1, OMCI_R),
+	OMCI_ATTR(5, 11, 1, OMCI_R),
+	OMCI_ATTR(4, 12, 1, OMCI_R),
+	OMCI_ATTR(3, 13, 1, OMCI_R),
+	OMCI_ATTR(2, 14, 1, OMCI_R),
+	OMCI_ATTR(1, 15, 1, OMCI_R),
+	OMCI_ATTR(0, 16, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65367_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 4, OMCI_RW),
+	OMCI_ATTR(13, 5, 5, OMCI_R),
+	OMCI_ATTR(12, 10, 4, OMCI_RW),
+	OMCI_ATTR(11, 14, 2, OMCI_RW),
+	OMCI_ATTR(10, 16, 2, OMCI_R),
+	OMCI_ATTR(9, 18, 2, OMCI_R),
+	OMCI_ATTR(8, 20, 2, OMCI_R),
+	OMCI_ATTR(7, 22, 2, OMCI_R),
+	OMCI_ATTR(6, 24, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65368_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 4, 2, OMCI_RW),
+	OMCI_ATTR(10, 6, 1, OMCI_RW),
+	OMCI_ATTR(9, 7, 4, OMCI_RW_SC),
+	OMCI_ATTR(8, 11, 2, OMCI_RW_SC),
+	OMCI_ATTR(7, 13, 4, OMCI_RW_SC),
+	OMCI_ATTR(6, 17, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65381_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 1, OMCI_RW),
+	OMCI_ATTR(12, 4, 24, OMCI_R),
+	OMCI_ATTR(11, 28, 24, OMCI_R),
+	OMCI_ATTR(10, 52, 24, OMCI_R),
+	OMCI_ATTR(9, 76, 24, OMCI_R),
+	OMCI_ATTR(8, 100, 24, OMCI_R),
+	OMCI_ATTR(7, 124, 24, OMCI_R),
+	OMCI_ATTR(6, 148, 24, OMCI_R),
+	OMCI_ATTR(5, 172, 24, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65382_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW),
+	OMCI_ATTR(14, 4, 1, OMCI_RW),
+	OMCI_ATTR(13, 5, 4, OMCI_R),
+	OMCI_ATTR(12, 9, 4, OMCI_R),
+	OMCI_ATTR(11, 13, 4, OMCI_R),
+	OMCI_ATTR(10, 17, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65384_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 4, OMCI_RW),
+	OMCI_ATTR(10, 9, 2, OMCI_RW),
+	OMCI_ATTR(9, 11, 4, OMCI_RW),
+	OMCI_ATTR(8, 15, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65385_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW),
+	OMCI_ATTR(12, 5, 2, OMCI_RW),
+	OMCI_ATTR(11, 7, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65392_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 6, 4, OMCI_RW_SC),
+	OMCI_ATTR(9, 10, 4, OMCI_RW_SC),
+	OMCI_ATTR(8, 14, 4, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65394_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 15, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65397_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 8, 4, OMCI_RW_SC),
+	OMCI_ATTR(7, 12, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65399_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 1, OMCI_RW),
+	OMCI_ATTR(10, 5, 1, OMCI_RW),
+	OMCI_ATTR(9, 6, 2, OMCI_RW),
+	OMCI_ATTR(8, 8, 1, OMCI_RW),
+	OMCI_ATTR(7, 9, 1, OMCI_RW),
+	OMCI_ATTR(6, 10, 2, OMCI_RW),
+	OMCI_ATTR(5, 12, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65400_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65408_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_W),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 1, OMCI_R),
+	OMCI_ATTR(11, 4, 2, OMCI_R),
+	OMCI_ATTR(10, 6, 4, OMCI_RW),
+	OMCI_ATTR(9, 10, 16, OMCI_R),
+	OMCI_ATTR(8, 26, 1, OMCI_RW),
+	OMCI_ATTR(7, 27, 24, OMCI_R),
+	OMCI_ATTR(6, 51, 16, OMCI_RW),
+	OMCI_ATTR(5, 67, 1, OMCI_RW),
+	OMCI_ATTR(4, 68, 25, OMCI_RW),
+	OMCI_ATTR(3, 93, 1, OMCI_RW),
+	OMCI_ATTR(2, 94, 1, OMCI_R),
+	OMCI_ATTR(1, 95, 4, OMCI_R),
+	OMCI_ATTR(0, 99, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65409_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(11, 3, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65410_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65411_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(13, 1, 1, OMCI_RW),
+	OMCI_ATTR(12, 2, 1, OMCI_RW),
+	OMCI_ATTR(11, 3, 2, OMCI_RW),
+	OMCI_ATTR(10, 5, 2, OMCI_RW),
+	OMCI_ATTR(9, 7, 1, OMCI_RW),
+	OMCI_ATTR(8, 8, 1, OMCI_RW),
+	OMCI_ATTR(7, 9, 2, OMCI_RW),
+	OMCI_ATTR(6, 11, 1, OMCI_R),
+	OMCI_ATTR(5, 12, 2, OMCI_RW),
+	OMCI_ATTR(4, 14, 1, OMCI_RW),
+	OMCI_ATTR(3, 15, 2, OMCI_R),
+	OMCI_ATTR(2, 17, 1, OMCI_RW),
+	OMCI_ATTR(1, 18, 2, OMCI_RW),
+	OMCI_ATTR(0, 20, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65418_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 16, OMCI_RW_SC),
+	OMCI_ATTR(10, 22, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 23, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 24, 4, OMCI_RW_SC),
+	OMCI_ATTR(7, 28, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65419_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65420_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65421_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65422_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65424_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 4, OMCI_R),
+	OMCI_ATTR(13, 5, 4, OMCI_R),
+	OMCI_ATTR(12, 9, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65435_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65436_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_R_SC),
+	OMCI_ATTR(14, 2, 4, OMCI_R_SC),
+	OMCI_ATTR(13, 6, 6, OMCI_RW_SC),
+	OMCI_ATTR(12, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 13, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 14, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 15, 1, OMCI_RW),
+	OMCI_ATTR(8, 16, 1, OMCI_RW),
+	OMCI_ATTR(7, 17, 6, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65437_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65438_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65439_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65440_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_R),
+	OMCI_ATTR(14, 16, 4, OMCI_R),
+	OMCI_ATTR(13, 20, 16, OMCI_R),
+	OMCI_ATTR(12, 36, 16, OMCI_R),
+	OMCI_ATTR(11, 52, 6, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65446_attrs[] = {
+	OMCI_ATTR(15, 0, 21, OMCI_RW_SC),
+	OMCI_ATTR(14, 21, 4, OMCI_R_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65449_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65455_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 2, OMCI_RW),
+	OMCI_ATTR(13, 4, 2, OMCI_RW),
+	OMCI_ATTR(12, 6, 2, OMCI_RW),
+	OMCI_ATTR(11, 8, 2, OMCI_RW),
+	OMCI_ATTR(10, 10, 2, OMCI_RW),
+	OMCI_ATTR(9, 12, 2, OMCI_RW),
+	OMCI_ATTR(8, 14, 2, OMCI_RW),
+	OMCI_ATTR(7, 16, 2, OMCI_R),
+	OMCI_ATTR(6, 18, 2, OMCI_R),
+	OMCI_ATTR(5, 20, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_huawei_65456_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_huawei_65499_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW),
+	OMCI_ATTR(14, 4, 4, OMCI_RW),
+	OMCI_ATTR(13, 8, 2, OMCI_RW),
+	OMCI_ATTR(12, 10, 2, OMCI_RW),
+	OMCI_ATTR(11, 12, 2, OMCI_RW),
+	OMCI_ATTR(10, 14, 8, OMCI_RW),
+	OMCI_ATTR(9, 22, 4, OMCI_RW),
+	OMCI_ATTR(8, 26, 8, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_240_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 2, OMCI_RW),
+	OMCI_ATTR(13, 4, 2, OMCI_RW),
+	OMCI_ATTR(12, 6, 2, OMCI_RW),
+	OMCI_ATTR(11, 8, 2, OMCI_RW),
+	OMCI_ATTR(10, 10, 2, OMCI_RW),
+	OMCI_ATTR(9, 12, 2, OMCI_RW),
+	OMCI_ATTR(8, 14, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_241_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 4, OMCI_R),
+	OMCI_ATTR(3, 43, 4, OMCI_R),
+	OMCI_ATTR(2, 47, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_244_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_R_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R_SC),
+	OMCI_ATTR(12, 7, 2, OMCI_R_SC),
+	OMCI_ATTR(11, 9, 4, OMCI_R_SC),
+	OMCI_ATTR(10, 13, 2, OMCI_R_SC),
+	OMCI_ATTR(9, 15, 4, OMCI_R_SC),
+	OMCI_ATTR(8, 19, 2, OMCI_R_SC),
+	OMCI_ATTR(7, 21, 4, OMCI_R_SC),
+	OMCI_ATTR(6, 25, 5, OMCI_R_SC),
+	OMCI_ATTR(5, 30, 5, OMCI_R_SC),
+	OMCI_ATTR(4, 35, 5, OMCI_R_SC),
+	OMCI_ATTR(3, 40, 5, OMCI_R_SC),
+	OMCI_ATTR(2, 45, 5, OMCI_R_SC),
+	OMCI_ATTR(1, 50, 5, OMCI_R_SC),
+};
+
+static const struct omci_attr_desc omci_zte_245_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 1, OMCI_RW),
+	OMCI_ATTR(10, 7, 4, OMCI_RW),
+	OMCI_ATTR(9, 11, 1, OMCI_RW),
+	OMCI_ATTR(8, 12, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_249_attrs[] = {
+	OMCI_ATTR(15, 0, 24, OMCI_RW),
+	OMCI_ATTR(14, 24, 1, OMCI_RW),
+	OMCI_ATTR(13, 25, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_251_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_252_attrs[] = {
+	OMCI_ATTR(15, 0, 6, OMCI_RW),
+	OMCI_ATTR(14, 6, 1, OMCI_RW),
+	OMCI_ATTR(13, 7, 2, OMCI_R),
+	OMCI_ATTR(12, 9, 2, OMCI_R),
+	OMCI_ATTR(11, 11, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_253_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW),
+	OMCI_ATTR(14, 4, 1, OMCI_RW),
+	OMCI_ATTR(13, 5, 2, OMCI_RW),
+	OMCI_ATTR(12, 7, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_254_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_R),
+	OMCI_ATTR(13, 3, 2, OMCI_RW),
+	OMCI_ATTR(12, 5, 2, OMCI_RW),
+	OMCI_ATTR(11, 7, 1, OMCI_RW),
+	OMCI_ATTR(9, 8, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 10, 24, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_350_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 2, OMCI_R),
+	OMCI_ATTR(10, 6, 4, OMCI_RW),
+	OMCI_ATTR(9, 10, 1, OMCI_R),
+	OMCI_ATTR(8, 11, 4, OMCI_RW),
+	OMCI_ATTR(7, 15, 4, OMCI_RW),
+	OMCI_ATTR(6, 19, 1, OMCI_RW),
+	OMCI_ATTR(5, 20, 1, OMCI_RW),
+	OMCI_ATTR(4, 21, 1, OMCI_RW),
+	OMCI_ATTR(3, 22, 1, OMCI_RW),
+	OMCI_ATTR(2, 23, 4, OMCI_RW),
+	OMCI_ATTR(1, 27, 8, OMCI_RW),
+	OMCI_ATTR(0, 35, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_351_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 4, OMCI_R),
+	OMCI_ATTR(3, 43, 4, OMCI_R),
+	OMCI_ATTR(2, 47, 4, OMCI_R),
+	OMCI_ATTR(1, 51, 4, OMCI_R),
+	OMCI_ATTR(0, 55, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65283_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65284_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 4, OMCI_RW),
+	OMCI_ATTR(11, 7, 4, OMCI_RW),
+	OMCI_ATTR(10, 11, 4, OMCI_RW),
+	OMCI_ATTR(9, 15, 4, OMCI_RW),
+	OMCI_ATTR(8, 19, 2, OMCI_RW),
+	OMCI_ATTR(7, 21, 2, OMCI_RW),
+	OMCI_ATTR(6, 23, 2, OMCI_RW),
+	OMCI_ATTR(5, 25, 2, OMCI_RW),
+	OMCI_ATTR(4, 27, 1, OMCI_RW_SC),
+	OMCI_ATTR(3, 28, 2, OMCI_RW_SC),
+	OMCI_ATTR(2, 30, 1, OMCI_RW_SC),
+	OMCI_ATTR(1, 31, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65285_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 4, OMCI_RW_SC),
+	OMCI_ATTR(10, 9, 6, OMCI_RW_SC),
+	OMCI_ATTR(9, 15, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 17, 2, OMCI_RW_SC),
+	OMCI_ATTR(7, 19, 2, OMCI_RW_SC),
+	OMCI_ATTR(6, 21, 2, OMCI_RW_SC),
+	OMCI_ATTR(5, 23, 4, OMCI_RW),
+	OMCI_ATTR(4, 27, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65286_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65287_attrs[] = {
+	OMCI_ATTR(15, 0, 15, OMCI_RW),
+	OMCI_ATTR(14, 15, 1, OMCI_RW),
+	OMCI_ATTR(13, 16, 8, OMCI_RW),
+	OMCI_ATTR(12, 24, 1, OMCI_RW),
+	OMCI_ATTR(11, 25, 1, OMCI_RW),
+	OMCI_ATTR(10, 26, 1, OMCI_RW),
+	OMCI_ATTR(9, 27, 8, OMCI_RW),
+	OMCI_ATTR(8, 35, 1, OMCI_RW),
+	OMCI_ATTR(7, 36, 1, OMCI_RW),
+	OMCI_ATTR(6, 37, 1, OMCI_RW),
+	OMCI_ATTR(5, 38, 25, OMCI_RW),
+	OMCI_ATTR(4, 63, 1, OMCI_RW),
+	OMCI_ATTR(3, 64, 25, OMCI_RW),
+	OMCI_ATTR(2, 89, 2, OMCI_RW),
+	OMCI_ATTR(1, 91, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65288_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 20, OMCI_RW_SC),
+	OMCI_ATTR(11, 25, 1, OMCI_R),
+	OMCI_ATTR(10, 26, 1, OMCI_R),
+	OMCI_ATTR(9, 27, 1, OMCI_R),
+	OMCI_ATTR(8, 28, 1, OMCI_R),
+	OMCI_ATTR(7, 29, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65289_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65290_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 5, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65291_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 7, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 9, 4, OMCI_RW),
+	OMCI_ATTR(8, 13, 4, OMCI_RW),
+	OMCI_ATTR(7, 17, 4, OMCI_RW),
+	OMCI_ATTR(6, 21, 2, OMCI_RW),
+	OMCI_ATTR(5, 23, 4, OMCI_RW),
+	OMCI_ATTR(4, 27, 1, OMCI_RW),
+	OMCI_ATTR(3, 28, 4, OMCI_RW),
+	OMCI_ATTR(2, 32, 4, OMCI_RW),
+	OMCI_ATTR(1, 36, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65295_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 4, OMCI_R),
+	OMCI_ATTR(11, 7, 4, OMCI_R),
+	OMCI_ATTR(10, 11, 4, OMCI_R),
+	OMCI_ATTR(9, 15, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65296_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 25, OMCI_RW),
+	OMCI_ATTR(13, 26, 25, OMCI_RW),
+	OMCI_ATTR(12, 51, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 52, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 54, 1, OMCI_R),
+	OMCI_ATTR(9, 55, 1, OMCI_R),
+	OMCI_ATTR(8, 56, 2, OMCI_R),
+	OMCI_ATTR(7, 58, 6, OMCI_R),
+	OMCI_ATTR(6, 64, 16, OMCI_R),
+	OMCI_ATTR(5, 80, 16, OMCI_R),
+	OMCI_ATTR(4, 96, 2, OMCI_R),
+	OMCI_ATTR(3, 98, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65297_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 4, OMCI_RW),
+	OMCI_ATTR(13, 6, 2, OMCI_RW),
+	OMCI_ATTR(12, 8, 2, OMCI_RW),
+	OMCI_ATTR(11, 10, 2, OMCI_RW),
+	OMCI_ATTR(10, 12, 2, OMCI_RW),
+	OMCI_ATTR(9, 14, 2, OMCI_RW),
+	OMCI_ATTR(8, 16, 30, OMCI_R),
+	OMCI_ATTR(7, 46, 4, OMCI_RW),
+	OMCI_ATTR(6, 50, 2, OMCI_R),
+	OMCI_ATTR(5, 52, 5, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65298_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_R),
+	OMCI_ATTR(12, 5, 2, OMCI_R),
+	OMCI_ATTR(11, 7, 4, OMCI_R),
+	OMCI_ATTR(10, 11, 4, OMCI_R),
+	OMCI_ATTR(9, 15, 4, OMCI_R),
+	OMCI_ATTR(8, 19, 4, OMCI_R),
+	OMCI_ATTR(7, 23, 4, OMCI_R),
+	OMCI_ATTR(6, 27, 4, OMCI_R),
+	OMCI_ATTR(5, 31, 4, OMCI_R),
+	OMCI_ATTR(4, 35, 4, OMCI_R),
+	OMCI_ATTR(3, 39, 4, OMCI_R),
+	OMCI_ATTR(2, 43, 4, OMCI_R),
+	OMCI_ATTR(1, 47, 4, OMCI_R),
+	OMCI_ATTR(0, 51, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65299_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 4, OMCI_R),
+	OMCI_ATTR(3, 43, 4, OMCI_R),
+	OMCI_ATTR(2, 47, 4, OMCI_R),
+	OMCI_ATTR(1, 51, 4, OMCI_R),
+	OMCI_ATTR(0, 55, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65300_attrs[] = {
+	OMCI_ATTR(15, 0, 25, OMCI_R),
+	OMCI_ATTR(14, 25, 16, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65301_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_R),
+	OMCI_ATTR(12, 5, 2, OMCI_R),
+	OMCI_ATTR(11, 7, 4, OMCI_R),
+	OMCI_ATTR(10, 11, 4, OMCI_R),
+	OMCI_ATTR(9, 15, 4, OMCI_R),
+	OMCI_ATTR(8, 19, 4, OMCI_R),
+	OMCI_ATTR(7, 23, 4, OMCI_R),
+	OMCI_ATTR(6, 27, 4, OMCI_R),
+	OMCI_ATTR(5, 31, 4, OMCI_R),
+	OMCI_ATTR(4, 35, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65302_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 6, OMCI_RW_SC),
+	OMCI_ATTR(12, 8, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 10, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 11, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 13, 8, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65303_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65306_attrs[] = {
+	OMCI_ATTR(15, 0, 24, OMCI_RW),
+	OMCI_ATTR(14, 24, 24, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65307_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_RW),
+	OMCI_ATTR(12, 3, 1, OMCI_RW),
+	OMCI_ATTR(11, 4, 1, OMCI_RW),
+	OMCI_ATTR(10, 5, 2, OMCI_RW),
+	OMCI_ATTR(9, 7, 1, OMCI_RW),
+	OMCI_ATTR(8, 8, 1, OMCI_RW),
+	OMCI_ATTR(7, 9, 1, OMCI_RW),
+	OMCI_ATTR(6, 10, 1, OMCI_RW),
+	OMCI_ATTR(5, 11, 1, OMCI_RW),
+	OMCI_ATTR(4, 12, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65317_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_W),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 2, OMCI_RW),
+	OMCI_ATTR(12, 4, 16, OMCI_RW),
+	OMCI_ATTR(11, 20, 6, OMCI_RW),
+	OMCI_ATTR(10, 26, 2, OMCI_RW),
+	OMCI_ATTR(9, 28, 2, OMCI_RW),
+	OMCI_ATTR(8, 30, 1, OMCI_RW),
+	OMCI_ATTR(7, 31, 2, OMCI_RW),
+	OMCI_ATTR(6, 33, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65318_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 4, OMCI_R),
+	OMCI_ATTR(11, 7, 4, OMCI_R),
+	OMCI_ATTR(10, 11, 2, OMCI_R),
+	OMCI_ATTR(9, 13, 1, OMCI_R),
+	OMCI_ATTR(8, 14, 2, OMCI_R),
+	OMCI_ATTR(7, 16, 1, OMCI_R),
+	OMCI_ATTR(6, 17, 1, OMCI_R),
+	OMCI_ATTR(5, 18, 2, OMCI_R),
+	OMCI_ATTR(4, 20, 2, OMCI_R),
+	OMCI_ATTR(3, 22, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65319_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_RW),
+	OMCI_ATTR(14, 16, 1, OMCI_R),
+	OMCI_ATTR(13, 17, 25, OMCI_R),
+	OMCI_ATTR(12, 42, 1, OMCI_RW),
+	OMCI_ATTR(11, 43, 25, OMCI_R),
+	OMCI_ATTR(10, 68, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65321_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 7, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 9, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 11, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65322_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 16, OMCI_RW_SC),
+	OMCI_ATTR(10, 22, 6, OMCI_RW_SC),
+	OMCI_ATTR(9, 28, 16, OMCI_RW),
+	OMCI_ATTR(8, 44, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65323_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 4, OMCI_R),
+	OMCI_ATTR(12, 6, 4, OMCI_R),
+	OMCI_ATTR(11, 10, 4, OMCI_R),
+	OMCI_ATTR(10, 14, 4, OMCI_R),
+	OMCI_ATTR(9, 18, 4, OMCI_R),
+	OMCI_ATTR(8, 22, 4, OMCI_R),
+	OMCI_ATTR(7, 26, 4, OMCI_R),
+	OMCI_ATTR(6, 30, 4, OMCI_R),
+	OMCI_ATTR(5, 34, 4, OMCI_R),
+	OMCI_ATTR(4, 38, 4, OMCI_R),
+	OMCI_ATTR(3, 42, 16, OMCI_R),
+	OMCI_ATTR(2, 58, 6, OMCI_R),
+	OMCI_ATTR(1, 64, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65324_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 2, OMCI_R),
+	OMCI_ATTR(10, 13, 2, OMCI_R),
+	OMCI_ATTR(9, 15, 2, OMCI_R),
+	OMCI_ATTR(8, 17, 4, OMCI_R),
+	OMCI_ATTR(7, 21, 4, OMCI_R),
+	OMCI_ATTR(6, 25, 4, OMCI_R),
+	OMCI_ATTR(5, 29, 4, OMCI_R),
+	OMCI_ATTR(4, 33, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65325_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_zte_65326_attrs[] = {
+	OMCI_ATTR(15, 0, 24, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65330_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW),
+	OMCI_ATTR(13, 3, 2, OMCI_RW),
+	OMCI_ATTR(12, 5, 1, OMCI_RW),
+	OMCI_ATTR(11, 6, 2, OMCI_RW),
+	OMCI_ATTR(10, 8, 2, OMCI_RW),
+	OMCI_ATTR(9, 10, 1, OMCI_RW),
+	OMCI_ATTR(8, 11, 2, OMCI_RW),
+	OMCI_ATTR(7, 13, 4, OMCI_RW),
+	OMCI_ATTR(6, 17, 4, OMCI_RW),
+	OMCI_ATTR(5, 21, 4, OMCI_RW),
+	OMCI_ATTR(4, 25, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65335_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 4, OMCI_RW),
+	OMCI_ATTR(13, 5, 4, OMCI_RW),
+	OMCI_ATTR(12, 9, 4, OMCI_RW),
+	OMCI_ATTR(11, 13, 4, OMCI_RW),
+	OMCI_ATTR(10, 17, 4, OMCI_RW),
+	OMCI_ATTR(9, 21, 4, OMCI_RW),
+	OMCI_ATTR(8, 25, 4, OMCI_RW),
+	OMCI_ATTR(7, 29, 4, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65376_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65377_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_zte_65379_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65408_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 8, OMCI_RW),
+	OMCI_ATTR(13, 10, 1, OMCI_R),
+	OMCI_ATTR(12, 11, 1, OMCI_R),
+	OMCI_ATTR(11, 12, 1, OMCI_R),
+	OMCI_ATTR(10, 13, 8, OMCI_RW),
+	OMCI_ATTR(9, 21, 4, OMCI_RW),
+	OMCI_ATTR(8, 25, 1, OMCI_RW),
+	OMCI_ATTR(7, 26, 20, OMCI_RW),
+	OMCI_ATTR(6, 46, 14, OMCI_RW),
+	OMCI_ATTR(5, 60, 1, OMCI_RW),
+	OMCI_ATTR(4, 61, 14, OMCI_RW),
+	OMCI_ATTR(3, 75, 8, OMCI_RW),
+	OMCI_ATTR(2, 83, 4, OMCI_RW),
+	OMCI_ATTR(1, 87, 1, OMCI_RW),
+	OMCI_ATTR(0, 88, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_zte_65499_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW),
+	OMCI_ATTR(14, 4, 4, OMCI_RW),
+	OMCI_ATTR(13, 8, 2, OMCI_RW),
+	OMCI_ATTR(12, 10, 2, OMCI_RW),
+	OMCI_ATTR(11, 12, 2, OMCI_RW),
+	OMCI_ATTR(10, 14, 8, OMCI_RW),
+	OMCI_ATTR(9, 22, 4, OMCI_RW),
+	OMCI_ATTR(8, 26, 8, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65281_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 5, OMCI_R),
+	OMCI_ATTR(10, 16, 5, OMCI_R),
+	OMCI_ATTR(9, 21, 5, OMCI_R),
+	OMCI_ATTR(8, 26, 4, OMCI_R),
+	OMCI_ATTR(7, 30, 5, OMCI_R),
+	OMCI_ATTR(6, 35, 4, OMCI_R),
+	OMCI_ATTR(5, 39, 8, OMCI_R),
+	OMCI_ATTR(4, 47, 8, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65282_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 8, OMCI_R),
+	OMCI_ATTR(3, 47, 8, OMCI_R),
+	OMCI_ATTR(2, 55, 8, OMCI_R),
+	OMCI_ATTR(1, 63, 8, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65283_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW_SC),
+	OMCI_ATTR(14, 4, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 8, 4, OMCI_RW_SC),
+	OMCI_ATTR(12, 12, 4, OMCI_RW_SC),
+	OMCI_ATTR(11, 16, 4, OMCI_RW_SC),
+	OMCI_ATTR(10, 20, 4, OMCI_RW_SC),
+	OMCI_ATTR(9, 24, 4, OMCI_RW_SC),
+	OMCI_ATTR(8, 28, 4, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_nokia_65285_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 4, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 2, OMCI_R),
+	OMCI_ATTR(10, 8, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 9, 6, OMCI_R),
+	OMCI_ATTR(8, 15, 4, OMCI_R),
+	OMCI_ATTR(7, 19, 4, OMCI_R),
+	OMCI_ATTR(6, 23, 2, OMCI_R),
+	OMCI_ATTR(5, 25, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65286_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65287_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_nokia_65288_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 4, OMCI_RW_SC),
+	OMCI_ATTR(12, 6, 4, OMCI_RW_SC),
+	OMCI_ATTR(11, 10, 4, OMCI_RW_SC),
+	OMCI_ATTR(10, 14, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 15, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 17, 16, OMCI_RW),
+	OMCI_ATTR(7, 33, 4, OMCI_RW_SC),
+	OMCI_ATTR(6, 37, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_nokia_65289_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R_SC),
+	OMCI_ATTR(14, 1, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 5, 4, OMCI_RW_SC),
+	OMCI_ATTR(12, 9, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 11, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 13, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 14, 2, OMCI_RW_SC),
+	OMCI_ATTR(7, 16, 1, OMCI_RW_SC),
+	OMCI_ATTR(6, 17, 2, OMCI_RW_SC),
+	OMCI_ATTR(5, 19, 25, OMCI_RW_SC),
+	OMCI_ATTR(4, 44, 18, OMCI_RW_SC),
+	OMCI_ATTR(3, 62, 2, OMCI_RW_SC),
+	OMCI_ATTR(2, 64, 25, OMCI_RW_SC),
+	OMCI_ATTR(1, 89, 20, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_nokia_65290_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 4, OMCI_RW),
+	OMCI_ATTR(12, 6, 4, OMCI_RW),
+	OMCI_ATTR(11, 10, 4, OMCI_RW),
+	OMCI_ATTR(10, 14, 4, OMCI_RW),
+	OMCI_ATTR(9, 18, 4, OMCI_RW),
+	OMCI_ATTR(8, 22, 4, OMCI_RW),
+	OMCI_ATTR(7, 26, 4, OMCI_RW),
+	OMCI_ATTR(6, 30, 4, OMCI_RW),
+	OMCI_ATTR(5, 34, 6, OMCI_RW),
+	OMCI_ATTR(4, 40, 6, OMCI_RW),
+	OMCI_ATTR(3, 46, 6, OMCI_RW),
+	OMCI_ATTR(2, 52, 6, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65291_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 4, OMCI_RW_SC),
+	OMCI_ATTR(13, 5, 4, OMCI_RW_SC),
+	OMCI_ATTR(12, 9, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 11, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 13, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 15, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 16, 4, OMCI_RW_SC),
+	OMCI_ATTR(6, 20, 4, OMCI_RW_SC),
+	OMCI_ATTR(5, 24, 4, OMCI_RW_SC),
+	OMCI_ATTR(4, 28, 1, OMCI_RW_SC),
+	OMCI_ATTR(3, 29, 25, OMCI_RW),
+	OMCI_ATTR(2, 54, 25, OMCI_RW),
+	OMCI_ATTR(1, 79, 1, OMCI_RW_SC),
+	OMCI_ATTR(0, 80, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_nokia_65292_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 25, OMCI_RW),
+	OMCI_ATTR(13, 27, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 28, 2, OMCI_RW),
+	OMCI_ATTR(11, 30, 1, OMCI_RW),
+	OMCI_ATTR(10, 31, 2, OMCI_RW),
+	OMCI_ATTR(9, 33, 25, OMCI_R),
+	OMCI_ATTR(8, 58, 25, OMCI_R),
+	OMCI_ATTR(7, 83, 25, OMCI_R),
+	OMCI_ATTR(6, 108, 9, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65293_attrs[] = {
+	OMCI_ATTR(15, 0, 25, OMCI_RW_SC),
+	OMCI_ATTR(14, 25, 25, OMCI_R),
+	OMCI_ATTR(13, 50, 25, OMCI_R),
+	OMCI_ATTR(12, 75, 4, OMCI_RW_SC),
+	OMCI_ATTR(11, 79, 16, OMCI_RW),
+	OMCI_ATTR(10, 95, 2, OMCI_RW),
+	OMCI_ATTR(9, 97, 4, OMCI_RW),
+	OMCI_ATTR(8, 101, 1, OMCI_RW),
+	OMCI_ATTR(7, 102, 2, OMCI_RW_SC),
+	OMCI_ATTR(6, 104, 4, OMCI_RW),
+	OMCI_ATTR(5, 108, 4, OMCI_R),
+	OMCI_ATTR(4, 112, 4, OMCI_R),
+	OMCI_ATTR(3, 116, 25, OMCI_RW),
+	OMCI_ATTR(2, 141, 25, OMCI_RW),
+	OMCI_ATTR(1, 166, 25, OMCI_R),
+	OMCI_ATTR(0, 191, 25, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65298_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW),
+	OMCI_ATTR(13, 3, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65299_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65300_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 5, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65301_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 4, OMCI_RW),
+	OMCI_ATTR(13, 5, 4, OMCI_RW),
+	OMCI_ATTR(12, 9, 4, OMCI_RW),
+	OMCI_ATTR(11, 13, 4, OMCI_RW),
+	OMCI_ATTR(10, 17, 4, OMCI_RW),
+	OMCI_ATTR(9, 21, 4, OMCI_RW),
+	OMCI_ATTR(8, 25, 4, OMCI_RW),
+	OMCI_ATTR(7, 29, 4, OMCI_RW),
+	OMCI_ATTR(6, 33, 6, OMCI_RW),
+	OMCI_ATTR(5, 39, 6, OMCI_RW),
+	OMCI_ATTR(4, 45, 6, OMCI_RW),
+	OMCI_ATTR(3, 51, 6, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65302_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65303_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65304_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_RW),
+	OMCI_ATTR(13, 2, 4, OMCI_RW),
+	OMCI_ATTR(12, 6, 4, OMCI_RW),
+	OMCI_ATTR(11, 10, 4, OMCI_RW),
+	OMCI_ATTR(10, 14, 1, OMCI_RW),
+	OMCI_ATTR(9, 15, 2, OMCI_RW),
+	OMCI_ATTR(8, 17, 16, OMCI_RW),
+	OMCI_ATTR(7, 33, 4, OMCI_RW),
+	OMCI_ATTR(6, 37, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65307_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 1, OMCI_R),
+	OMCI_ATTR(13, 2, 1, OMCI_R),
+	OMCI_ATTR(12, 3, 6, OMCI_R),
+	OMCI_ATTR(11, 9, 1, OMCI_RW),
+	OMCI_ATTR(10, 10, 1, OMCI_RW),
+	OMCI_ATTR(9, 11, 1, OMCI_RW),
+	OMCI_ATTR(8, 12, 1, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65308_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 4, OMCI_R),
+	OMCI_ATTR(3, 43, 4, OMCI_R),
+	OMCI_ATTR(2, 47, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65309_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65311_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 25, OMCI_RW),
+	OMCI_ATTR(13, 26, 25, OMCI_RW),
+	OMCI_ATTR(12, 51, 2, OMCI_RW),
+	OMCI_ATTR(11, 53, 6, OMCI_RW),
+	OMCI_ATTR(10, 59, 1, OMCI_RW),
+	OMCI_ATTR(9, 60, 1, OMCI_RW),
+	OMCI_ATTR(8, 61, 2, OMCI_RW),
+	OMCI_ATTR(7, 63, 1, OMCI_R),
+	OMCI_ATTR(6, 64, 1, OMCI_R),
+	OMCI_ATTR(5, 65, 2, OMCI_R),
+	OMCI_ATTR(4, 67, 4, OMCI_R),
+	OMCI_ATTR(3, 71, 8, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65312_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),
+	OMCI_ATTR(14, 2, 2, OMCI_RW),
+	OMCI_ATTR(13, 4, 2, OMCI_RW),
+	OMCI_ATTR(12, 6, 2, OMCI_RW),
+	OMCI_ATTR(11, 8, 2, OMCI_RW),
+	OMCI_ATTR(10, 10, 2, OMCI_RW),
+	OMCI_ATTR(9, 12, 2, OMCI_RW),
+	OMCI_ATTR(8, 14, 2, OMCI_RW),
+	OMCI_ATTR(7, 16, 2, OMCI_RW),
+	OMCI_ATTR(6, 18, 2, OMCI_RW),
+	OMCI_ATTR(5, 20, 2, OMCI_RW),
+	OMCI_ATTR(4, 22, 2, OMCI_RW),
+	OMCI_ATTR(3, 24, 1, OMCI_RW),
+	OMCI_ATTR(2, 25, 1, OMCI_RW),
+	OMCI_ATTR(1, 26, 1, OMCI_RW),
+	OMCI_ATTR(0, 27, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65313_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 8, OMCI_R),
+	OMCI_ATTR(10, 19, 8, OMCI_R),
+	OMCI_ATTR(9, 27, 8, OMCI_R),
+	OMCI_ATTR(8, 35, 8, OMCI_R),
+	OMCI_ATTR(7, 43, 8, OMCI_R),
+	OMCI_ATTR(6, 51, 8, OMCI_R),
+	OMCI_ATTR(5, 59, 8, OMCI_R),
+	OMCI_ATTR(4, 67, 8, OMCI_R),
+	OMCI_ATTR(3, 75, 8, OMCI_R),
+	OMCI_ATTR(2, 83, 8, OMCI_R),
+	OMCI_ATTR(1, 91, 8, OMCI_R),
+	OMCI_ATTR(0, 99, 8, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65318_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65326_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 2, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_nokia_65333_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65334_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_nokia_65335_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),
+	OMCI_ATTR(14, 1, 14, OMCI_RW),
+	OMCI_ATTR(13, 15, 14, OMCI_RW),
 };
 
 #define STANDARD_ACTIONS (OMCI_ME_ACTION_GET | OMCI_ME_ACTION_SET)
@@ -3986,7 +5257,9 @@ static const struct omci_me_desc omci_me_descs[] = {
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_250_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_VLAN_TRANS,
-			 "CTC extended VLAN translation", OMCI_PROFILE_STANDARD_MASK,
+			 "CTC extended VLAN translation",
+			 OMCI_PROFILE_STANDARD_MASK &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_NOKIA_ALCL),
 			 OLT_CREATED_ACTIONS | OMCI_ME_ACTION_GET_NEXT, 0,
 			 OMCI_GENMASK(15, 13), OMCI_GENMASK(15, 13), 26,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
@@ -3999,7 +5272,10 @@ static const struct omci_me_desc omci_me_descs[] = {
 			 omci_ctc_65320_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_WAN_SERVICE,
 			 "CTC WAN service binding",
-			 OMCI_PROFILE_STANDARD_MASK & ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_FIBERHOME),
+			 OMCI_PROFILE_STANDARD_MASK &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_FIBERHOME) &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_HUAWEI) &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_ZTE),
 			 OLT_CREATED_ACTIONS, 0,
 			 OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10), 11,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
@@ -4011,13 +5287,17 @@ static const struct omci_me_desc omci_me_descs[] = {
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_65380_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_WAN_PROFILE,
-			 "CTC WAN IP/PPPoE profile", OMCI_PROFILE_STANDARD_MASK,
+			 "CTC WAN IP/PPPoE profile",
+			 OMCI_PROFILE_STANDARD_MASK &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_HUAWEI),
 			 OLT_CREATED_ACTIONS, 0,
 			 OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2), 116,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 			 omci_ctc_65381_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_WIFI_CFG,
-			 "CTC WiFi interface configuration", OMCI_PROFILE_STANDARD_MASK,
+			 "CTC WiFi interface configuration",
+			 OMCI_PROFILE_STANDARD_MASK &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_HUAWEI),
 			 OLT_CREATED_ACTIONS, 0,
 			 OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 38,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
@@ -4048,7 +5328,9 @@ static const struct omci_me_desc omci_me_descs[] = {
 			 omci_ctc_65529_attrs),
 	VENDOR_MASK_DESC(OMCI_CLASS_CTC_EXT_ONU_G,
 			 "CTC extended ONU-G",
-			 OMCI_PROFILE_STANDARD_MASK & ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_HUAWEI),
+			 OMCI_PROFILE_STANDARD_MASK &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_HUAWEI) &
+			 ~OMCI_PROFILE_BIT(OMCI_OLT_PROFILE_ZTE),
 			 OMCI_ME_ACTION_SET, OMCI_ME_F_ONU_CREATED,
 			 OMCI_BIT(15), 0, 1,
 			 OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
@@ -4330,10 +5612,411 @@ static const struct omci_me_desc omci_me_descs[] = {
 		  OMCI_ME_ACTION_SET, 0,
 		  OMCI_GENMASK(15, 12), 14, omci_vsol_30901_attrs),
 
+	LAYOUT_DESC(247, "Huawei ME 247", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 27,
+		    omci_huawei_247_attrs),
+	LAYOUT_DESC(253, "Huawei ME 253", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 3,
+		    omci_huawei_253_attrs),
+	LAYOUT_DESC(367, "Huawei ME 367", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 7,
+		    omci_huawei_367_attrs),
 	LAYOUT_DESC(377, "Huawei product identification", OMCI_OLT_PROFILE_HUAWEI,
 		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
 		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 376,
 		    omci_huawei_377_attrs),
+	LAYOUT_DESC(65294, "Huawei ME 65294", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10), 16,
+		    omci_huawei_65294_attrs),
+	LAYOUT_DESC(65302, "Huawei ME 65302", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 9,
+		    omci_huawei_65302_attrs),
+	LAYOUT_DESC(65305, "Huawei ME 65305", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 16,
+		    omci_huawei_65305_attrs),
+	LAYOUT_DESC(65321, "Huawei ME 65321", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 17, omci_huawei_65321_attrs),
+	LAYOUT_DESC(65325, "Huawei ME 65325", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 17,
+		    omci_huawei_65325_attrs),
+	LAYOUT_DESC(65367, "Huawei ME 65367", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 26,
+		    omci_huawei_65367_attrs),
+	LAYOUT_DESC(65368, "Huawei ME 65368", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 6),
+		    OMCI_GENMASK(15, 6), 19, omci_huawei_65368_attrs),
+	LAYOUT_DESC(65381, "Huawei ME 65381", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 5),
+		    OMCI_GENMASK(15, 5), 196, omci_huawei_65381_attrs),
+	LAYOUT_DESC(65382, "Huawei ME 65382", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10), 18,
+		    omci_huawei_65382_attrs),
+	LAYOUT_DESC(65384, "Huawei ME 65384", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 17, omci_huawei_65384_attrs),
+	LAYOUT_DESC(65385, "Huawei ME 65385", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 11),
+		    OMCI_GENMASK(15, 11), 9, omci_huawei_65385_attrs),
+	LAYOUT_DESC(65392, "Huawei ME 65392", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 18, omci_huawei_65392_attrs),
+	LAYOUT_DESC(65394, "Huawei ME 65394", OMCI_OLT_PROFILE_HUAWEI,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 16,
+		    omci_huawei_65394_attrs),
+	LAYOUT_DESC(65397, "Huawei ME 65397", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 9) | OMCI_BIT(7),
+		    OMCI_GENMASK(15, 9) | OMCI_BIT(7), 14,
+		    omci_huawei_65397_attrs),
+	LAYOUT_DESC(65399, "Huawei ME 65399", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 5),
+		    OMCI_GENMASK(15, 5), 13, omci_huawei_65399_attrs),
+	LAYOUT_DESC(65400, "Huawei ME 65400", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_BIT(15), OMCI_BIT(15), 2,
+		    omci_huawei_65400_attrs),
+	LAYOUT_DESC(65408, "Huawei ME 65408", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 0), OMCI_GENMASK(14, 0), 103,
+		    omci_huawei_65408_attrs),
+	LAYOUT_DESC(65409, "Huawei ME 65409", OMCI_OLT_PROFILE_HUAWEI,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 13) | OMCI_BIT(11),
+		    OMCI_GENMASK(15, 13) | OMCI_BIT(11), 4,
+		    omci_huawei_65409_attrs),
+	LAYOUT_DESC(65410, "Huawei ME 65410", OMCI_OLT_PROFILE_HUAWEI,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_huawei_65410_attrs),
+	LAYOUT_DESC(65411, "Huawei ME 65411", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_BIT(15) | OMCI_GENMASK(13, 0),
+		    OMCI_BIT(15) | OMCI_GENMASK(13, 0), 21,
+		    omci_huawei_65411_attrs),
+	LAYOUT_DESC(65418, "Huawei ME 65418", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 7),
+		    OMCI_GENMASK(15, 7), 29, omci_huawei_65418_attrs),
+	LAYOUT_DESC(65419, "Huawei ME 65419", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_BIT(15), OMCI_BIT(15), 2,
+		    omci_huawei_65419_attrs),
+	LAYOUT_DESC(65420, "Huawei ME 65420", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 13),
+		    OMCI_GENMASK(15, 13), 5, omci_huawei_65420_attrs),
+	LAYOUT_DESC(65421, "Huawei ME 65421", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 14),
+		    OMCI_GENMASK(15, 14), 4, omci_huawei_65421_attrs),
+	LAYOUT_DESC(65422, "Huawei ME 65422", OMCI_OLT_PROFILE_HUAWEI,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_huawei_65422_attrs),
+	LAYOUT_DESC(65424, "Huawei ME 65424", OMCI_OLT_PROFILE_HUAWEI,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 13,
+		    omci_huawei_65424_attrs),
+	LAYOUT_DESC(65435, "Huawei ME 65435", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_huawei_65435_attrs),
+	LAYOUT_DESC(65436, "Huawei ME 65436", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 7),
+		    OMCI_GENMASK(15, 7), 23, omci_huawei_65436_attrs),
+	LAYOUT_DESC(65437, "Huawei ME 65437", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 4,
+		    omci_huawei_65437_attrs),
+	LAYOUT_DESC(65438, "Huawei ME 65438", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_BIT(15), OMCI_BIT(15), 1,
+		    omci_huawei_65438_attrs),
+	LAYOUT_DESC(65439, "Huawei ME 65439", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_BIT(15), OMCI_BIT(15), 1,
+		    omci_huawei_65439_attrs),
+	LAYOUT_DESC(65440, "Huawei ME 65440", OMCI_OLT_PROFILE_HUAWEI,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 58,
+		    omci_huawei_65440_attrs),
+	LAYOUT_DESC(65446, "Huawei ME 65446", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 14),
+		    OMCI_GENMASK(15, 14), 25, omci_huawei_65446_attrs),
+	LAYOUT_DESC(65449, "Huawei ME 65449", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_huawei_65449_attrs),
+	LAYOUT_DESC(65455, "Huawei ME 65455", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 5), OMCI_GENMASK(15, 5), 22,
+		    omci_huawei_65455_attrs),
+	LAYOUT_DESC(65456, "Huawei ME 65456", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 2, omci_huawei_65456_attrs),
+	LAYOUT_DESC(65499, "Huawei ME 65499", OMCI_OLT_PROFILE_HUAWEI,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 34,
+		    omci_huawei_65499_attrs),
+
+	LAYOUT_DESC(240, "ZTE ME 240", OMCI_OLT_PROFILE_ZTE, STANDARD_ACTIONS,
+		    OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 16, omci_zte_240_attrs),
+	LAYOUT_DESC(241, "ZTE ME 241 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 2), OMCI_BIT(14), 51,
+		    omci_zte_241_attrs),
+	LAYOUT_DESC(244, "ZTE ME 244", OMCI_OLT_PROFILE_ZTE, OMCI_ME_ACTION_GET,
+		    OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 1),
+		    OMCI_GENMASK(15, 1), 55, omci_zte_244_attrs),
+	LAYOUT_DESC(245, "ZTE ME 245", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 13, omci_zte_245_attrs),
+	LAYOUT_DESC(249, "ZTE ME 249", OMCI_OLT_PROFILE_ZTE, STANDARD_ACTIONS,
+		    OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 13),
+		    OMCI_GENMASK(15, 13), 26, omci_zte_249_attrs),
+	LAYOUT_DESC(251, "ZTE ME 251", OMCI_OLT_PROFILE_ZTE, STANDARD_ACTIONS,
+		    OMCI_ME_F_ONU_CREATED, OMCI_BIT(15), OMCI_BIT(15), 2,
+		    omci_zte_251_attrs),
+	LAYOUT_DESC(252, "ZTE ME 252", OMCI_OLT_PROFILE_ZTE, STANDARD_ACTIONS,
+		    OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 11),
+		    OMCI_GENMASK(15, 11), 13, omci_zte_252_attrs),
+	LAYOUT_DESC(253, "ZTE ME 253", OMCI_OLT_PROFILE_ZTE, STANDARD_ACTIONS,
+		    OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 12),
+		    OMCI_GENMASK(15, 12), 8, omci_zte_253_attrs),
+	LAYOUT_DESC(254, "ZTE ME 254", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0,
+		    OMCI_GENMASK(15, 11) | OMCI_GENMASK(9, 8),
+		    OMCI_GENMASK(15, 11) | OMCI_GENMASK(9, 8), 34,
+		    omci_zte_254_attrs),
+	LAYOUT_DESC(350, "ZTE ME 350", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 0),
+		    OMCI_GENMASK(15, 0), 36, omci_zte_350_attrs),
+	LAYOUT_DESC(351, "ZTE ME 351 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 0), OMCI_BIT(14), 59,
+		    omci_zte_351_attrs),
+	LAYOUT_DESC(65283, "ZTE ME 65283", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 14),
+		    OMCI_GENMASK(15, 14), 2, omci_zte_65283_attrs),
+	LAYOUT_DESC(65284, "ZTE ME 65284", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 1),
+		    OMCI_GENMASK(15, 1), 33, omci_zte_65284_attrs),
+	LAYOUT_DESC(65285, "ZTE ME 65285", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 4),
+		    OMCI_GENMASK(15, 4), 31, omci_zte_65285_attrs),
+	LAYOUT_DESC(65286, "ZTE ME 65286", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 14),
+		    OMCI_GENMASK(15, 14), 2, omci_zte_65286_attrs),
+	LAYOUT_DESC(65287, "ZTE ME 65287", OMCI_OLT_PROFILE_ZTE,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 1), OMCI_GENMASK(15, 1), 93,
+		    omci_zte_65287_attrs),
+	LAYOUT_DESC(65288, "ZTE ME 65288", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 7),
+		    OMCI_GENMASK(15, 7), 31, omci_zte_65288_attrs),
+	LAYOUT_DESC(65289, "ZTE ME 65289", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 12),
+		    OMCI_GENMASK(15, 12), 5, omci_zte_65289_attrs),
+	LAYOUT_DESC(65290, "ZTE ME 65290", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 13),
+		    OMCI_GENMASK(15, 13), 7, omci_zte_65290_attrs),
+	LAYOUT_DESC(65291, "ZTE ME 65291", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 1),
+		    OMCI_GENMASK(15, 1), 38, omci_zte_65291_attrs),
+	LAYOUT_DESC(65295, "ZTE ME 65295", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 9),
+		    OMCI_GENMASK(15, 9), 19, omci_zte_65295_attrs),
+	LAYOUT_DESC(65296, "ZTE ME 65296", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 3),
+		    OMCI_GENMASK(15, 3), 99, omci_zte_65296_attrs),
+	LAYOUT_DESC(65297, "ZTE ME 65297", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 5),
+		    OMCI_GENMASK(15, 9) | OMCI_GENMASK(7, 5), 57,
+		    omci_zte_65297_attrs),
+	LAYOUT_DESC(65298, "ZTE ME 65298 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 0), OMCI_BIT(14), 55,
+		    omci_zte_65298_attrs),
+	LAYOUT_DESC(65299, "ZTE ME 65299 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 0), OMCI_BIT(14), 59,
+		    omci_zte_65299_attrs),
+	LAYOUT_DESC(65300, "ZTE ME 65300", OMCI_OLT_PROFILE_ZTE,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 41,
+		    omci_zte_65300_attrs),
+	LAYOUT_DESC(65301, "ZTE ME 65301 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 4), OMCI_BIT(14), 39,
+		    omci_zte_65301_attrs),
+	LAYOUT_DESC(65302, "ZTE ME 65302", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 9),
+		    OMCI_GENMASK(15, 9), 21, omci_zte_65302_attrs),
+	LAYOUT_DESC(65303, "ZTE ME 65303 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 10), OMCI_BIT(14), 19,
+		    omci_zte_65303_attrs),
+	LAYOUT_DESC(65306, "ZTE ME 65306", OMCI_OLT_PROFILE_ZTE,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 48,
+		    omci_zte_65306_attrs),
+	LAYOUT_DESC(65307, "ZTE ME 65307", OMCI_OLT_PROFILE_ZTE,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 13,
+		    omci_zte_65307_attrs),
+	LAYOUT_DESC(65317, "ZTE ME 65317", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 6),
+		    OMCI_GENMASK(14, 6), 35, omci_zte_65317_attrs),
+	LAYOUT_DESC(65318, "ZTE ME 65318", OMCI_OLT_PROFILE_ZTE,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 3), OMCI_GENMASK(15, 3), 24,
+		    omci_zte_65318_attrs),
+	LAYOUT_DESC(65319, "ZTE ME 65319", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 10),
+		    OMCI_GENMASK(15, 10), 70, omci_zte_65319_attrs),
+	LAYOUT_DESC(65321, "ZTE ME 65321", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 9),
+		    OMCI_GENMASK(15, 9), 15, omci_zte_65321_attrs),
+	LAYOUT_DESC(65322, "ZTE ME 65322", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 45, omci_zte_65322_attrs),
+	LAYOUT_DESC(65323, "ZTE ME 65323", OMCI_OLT_PROFILE_ZTE,
+		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 1), OMCI_GENMASK(15, 1), 65,
+		    omci_zte_65323_attrs),
+	LAYOUT_DESC(65324, "ZTE ME 65324 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 4), OMCI_BIT(14), 35,
+		    omci_zte_65324_attrs),
+	LAYOUT_DESC(65325, "ZTE ME 65325 PM history data", OMCI_OLT_PROFILE_ZTE,
+		    PM_ACTIONS, 0, OMCI_GENMASK(15, 8), OMCI_BIT(14), 27,
+		    omci_zte_65325_attrs),
+	LAYOUT_DESC(65326, "ZTE ME 65326", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_BIT(15), OMCI_BIT(15), 24,
+		    omci_zte_65326_attrs),
+	LAYOUT_DESC(65330, "ZTE ME 65330", OMCI_OLT_PROFILE_ZTE,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 29,
+		    omci_zte_65330_attrs),
+	LAYOUT_DESC(65335, "ZTE ME 65335", OMCI_OLT_PROFILE_ZTE,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 7), OMCI_GENMASK(15, 7), 33,
+		    omci_zte_65335_attrs),
+	LAYOUT_DESC(65376, "ZTE ME 65376", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 13),
+		    OMCI_GENMASK(15, 13), 3, omci_zte_65376_attrs),
+	LAYOUT_DESC(65377, "ZTE ME 65377", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 14),
+		    OMCI_GENMASK(15, 14), 4, omci_zte_65377_attrs),
+	LAYOUT_DESC(65379, "ZTE ME 65379", OMCI_OLT_PROFILE_ZTE,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_zte_65379_attrs),
+	LAYOUT_DESC(65408, "ZTE ME 65408", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 0),
+		    OMCI_GENMASK(15, 0), 89, omci_zte_65408_attrs),
+	LAYOUT_DESC(65499, "ZTE ME 65499", OMCI_OLT_PROFILE_ZTE,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 34, omci_zte_65499_attrs),
+
+	LAYOUT_DESC(65281, "Nokia ME 65281 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 4), OMCI_BIT(14), 55,
+		    omci_nokia_65281_attrs),
+	LAYOUT_DESC(65282, "Nokia ME 65282 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 1), OMCI_BIT(14), 71,
+		    omci_nokia_65282_attrs),
+	LAYOUT_DESC(65283, "Nokia ME 65283", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 8),
+		    OMCI_GENMASK(15, 8), 32, omci_nokia_65283_attrs),
+	LAYOUT_DESC(65285, "Nokia ME 65285", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 5),
+		    OMCI_GENMASK(15, 5), 26, omci_nokia_65285_attrs),
+	LAYOUT_DESC(65286, "Nokia ME 65286 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 10), OMCI_BIT(14), 19,
+		    omci_nokia_65286_attrs),
+	LAYOUT_DESC(65287, "Nokia ME 65287", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 11),
+		    OMCI_GENMASK(15, 11), 7, omci_nokia_65287_attrs),
+	LAYOUT_DESC(65288, "Nokia ME 65288", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 6),
+		    OMCI_GENMASK(15, 6), 39, omci_nokia_65288_attrs),
+	LAYOUT_DESC(65289, "Nokia ME 65289", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 1),
+		    OMCI_GENMASK(15, 1), 109, omci_nokia_65289_attrs),
+	LAYOUT_DESC(65290, "Nokia ME 65290", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 2),
+		    OMCI_GENMASK(15, 2), 58, omci_nokia_65290_attrs),
+	LAYOUT_DESC(65291, "Nokia ME 65291", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 0),
+		    OMCI_GENMASK(15, 0), 81, omci_nokia_65291_attrs),
+	LAYOUT_DESC(65292, "Nokia ME 65292", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 6),
+		    OMCI_GENMASK(15, 6), 117, omci_nokia_65292_attrs),
+	LAYOUT_DESC(65293, "Nokia ME 65293", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 0),
+		    OMCI_GENMASK(15, 0), 216, omci_nokia_65293_attrs),
+	LAYOUT_DESC(65298, "Nokia ME 65298", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 13), OMCI_GENMASK(15, 13), 5,
+		    omci_nokia_65298_attrs),
+	LAYOUT_DESC(65299, "Nokia ME 65299 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 13), OMCI_BIT(14), 5,
+		    omci_nokia_65299_attrs),
+	LAYOUT_DESC(65300, "Nokia ME 65300 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 12), OMCI_BIT(14), 12,
+		    omci_nokia_65300_attrs),
+	LAYOUT_DESC(65301, "Nokia ME 65301", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 3),
+		    OMCI_GENMASK(15, 3), 57, omci_nokia_65301_attrs),
+	LAYOUT_DESC(65302, "Nokia ME 65302", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_nokia_65302_attrs),
+	LAYOUT_DESC(65303, "Nokia ME 65303", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 2, omci_nokia_65303_attrs),
+	LAYOUT_DESC(65304, "Nokia ME 65304", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 39,
+		    omci_nokia_65304_attrs),
+	LAYOUT_DESC(65307, "Nokia ME 65307", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 13,
+		    omci_nokia_65307_attrs),
+	LAYOUT_DESC(65308, "Nokia ME 65308 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 2), OMCI_BIT(14), 51,
+		    omci_nokia_65308_attrs),
+	LAYOUT_DESC(65309, "Nokia ME 65309 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 6), OMCI_BIT(14), 35,
+		    omci_nokia_65309_attrs),
+	LAYOUT_DESC(65311, "Nokia ME 65311", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 3), OMCI_GENMASK(15, 3), 79,
+		    omci_nokia_65311_attrs),
+	LAYOUT_DESC(65312, "Nokia ME 65312", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 28,
+		    omci_nokia_65312_attrs),
+	LAYOUT_DESC(65313, "Nokia ME 65313 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 0), OMCI_BIT(14), 107,
+		    omci_nokia_65313_attrs),
+	LAYOUT_DESC(65318, "Nokia ME 65318", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED, OMCI_BIT(15),
+		    OMCI_BIT(15), 1, omci_nokia_65318_attrs),
+	LAYOUT_DESC(65326, "Nokia ME 65326", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    OLT_CREATED_ACTIONS, 0, OMCI_GENMASK(15, 14),
+		    OMCI_GENMASK(15, 14), 3, omci_nokia_65326_attrs),
+	LAYOUT_DESC(65333, "Nokia ME 65333 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 12), OMCI_BIT(14), 11,
+		    omci_nokia_65333_attrs),
+	LAYOUT_DESC(65334, "Nokia ME 65334 PM history data",
+		    OMCI_OLT_PROFILE_NOKIA_ALCL, PM_ACTIONS, 0,
+		    OMCI_GENMASK(15, 13), OMCI_BIT(14), 7,
+		    omci_nokia_65334_attrs),
+	LAYOUT_DESC(65335, "Nokia ME 65335", OMCI_OLT_PROFILE_NOKIA_ALCL,
+		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		    OMCI_GENMASK(15, 13), OMCI_GENMASK(15, 13), 29,
+		    omci_nokia_65335_attrs),
 };
 
 static bool omci_class_name_contains(const char *name, const char *needle)

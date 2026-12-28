@@ -237,9 +237,15 @@ static void vendor_layouts(void)
 		const char *name;
 	} classes[] = {
 		{ OMCI_OLT_PROFILE_HUAWEI, 350, 16, 37, "Huawei ONU management" },
+		{ OMCI_OLT_PROFILE_ZTE, 350, 16, 36, "ZTE ME 350" },
 		{ OMCI_OLT_PROFILE_HUAWEI, 377, 16, 376, "Huawei product identification" },
+		{ OMCI_OLT_PROFILE_NOKIA_ALCL, 65282, 15, 71, "Nokia ME 65282 PM history data" },
+		{ OMCI_OLT_PROFILE_ZTE, 65283, 2, 2, "ZTE ME 65283" },
+		{ OMCI_OLT_PROFILE_NOKIA_ALCL, 65283, 8, 32, "Nokia ME 65283" },
 		{ OMCI_OLT_PROFILE_ZTE, 65305, 7, 14, "ZTE IP flow filter" },
 		{ OMCI_OLT_PROFILE_GENEXIS, 65305, 7, 15, "Genexis IP flow filter" },
+		{ OMCI_OLT_PROFILE_HUAWEI, 65321, 8, 17, "Huawei ME 65321" },
+		{ OMCI_OLT_PROFILE_ZTE, 65321, 7, 15, "ZTE ME 65321" },
 		{ OMCI_OLT_PROFILE_GENERIC, 65321, 6, 11, "CTC WAN service binding" },
 	};
 	unsigned char object[OMCI_MAX_ATTR_DATA] = { 0 };
