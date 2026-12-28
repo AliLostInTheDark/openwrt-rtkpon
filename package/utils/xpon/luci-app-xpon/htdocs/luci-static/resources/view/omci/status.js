@@ -1,11 +1,14 @@
 'use strict';
 'require view';
 'require poll';
+'require rpc';
 'require dom';
 'require ui';
 'require omci.rpc as omci';
 'require omci.mib as mib';
 'require xpon.widgets as widgets';
+
+var callDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 
 function text(value, fallback) {
 	return value == null || value === '' ? (fallback || '-') : String(value);
@@ -120,6 +123,15 @@ function vlanText(vlan) {
 		return mode;
 
 	return '%s, %s'.format(mode, detail);
+}
+
+function lanPortsText(vlan, devices) {
+	return ((vlan || {}).lan_ports || []).map(function(name) {
+		var link = (devices[name] || {}).link || {};
+
+		return '%s %s'.format(name.toUpperCase(), !link.carrier ? _('no link') : !(link.speed > 0) ? _('connected') :
+			link.speed < 1000 ? '%d Mbps'.format(link.speed) : '%s Gbps'.format(link.speed / 1000));
+	}).join(', ');
 }
 
 /* A row without a value is hidden until there is one. */
@@ -578,6 +590,7 @@ return view.extend({
 			L.resolveDefault(omci.vlanStatus(), null),
 			widgets.limits(),
 			L.resolveDefault(omci.events(0), []),
+			L.resolveDefault(callDevices(), {}),
 			widgets.style()
 		]);
 	},
@@ -597,7 +610,8 @@ return view.extend({
 			return Promise.all([
 				status.identity && status.olt ? omci.liveStatus(0) : omci.status(0),
 				L.resolveDefault(omci.vlanStatus(), null),
-				L.resolveDefault(omci.events(0), null)
+				L.resolveDefault(omci.events(0), null),
+				L.resolveDefault(callDevices(), {})
 			]).then(function(next) {
 				if (next[0]) {
 					Object.assign(status, next[0]);
@@ -605,6 +619,7 @@ return view.extend({
 				}
 				vlan = next[1];
 				updateRow('lan_vlan', vlanText(vlan));
+				updateRow('lan_ports', lanPortsText(vlan, next[3]));
 				if (next[2]) {
 					cachedEvents = next[2];
 					var evNode = document.getElementById('omci-events-root');
@@ -649,7 +664,8 @@ return view.extend({
 				E('h3', {}, _('Services')),
 				E('div', { 'id': 'omci-provisioned-root' }, E('em', { 'class': 'spinning' }, _('Loading…'))),
 				widgets.rows([
-					row(_('LAN VLAN mode'), vlanText(vlan), 'lan_vlan', _('Who adds the VLAN tag of the provider: your router or this ONU. Set on the LAN VLANs page.'))
+					row(_('LAN VLAN mode'), vlanText(vlan), 'lan_vlan', _('Who adds the VLAN tag of the provider: your router or this ONU. Set on the LAN VLANs page.')),
+					row(_('LAN ports'), lanPortsText(vlan, data[4]), 'lan_ports', _('The speed of each link. A lower speed than expected is often a bad cable.'))
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
