@@ -76,7 +76,7 @@ const layouts = {
 		[ 'expected_port_count', 2, 1 ],
 		[ 'expected_equipment_id', 3, 20, 'str' ],
 		[ 'actual_equipment_id', 23, 20, 'str' ],
-		[ 'protection_profile', 43, 2, 'ptr' ]
+		[ 'protection_profile', 43, 1, 'ptr' ]
 	],
 	'6': [
 		[ 'type', 0, 1, 'enum', port_types ], [ 'ports', 1, 1 ],

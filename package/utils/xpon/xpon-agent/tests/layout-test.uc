@@ -22,6 +22,8 @@ function sizes(class_id, profile) {
 	return join(' ', map(attributes(class_id, profile) ?? [], (a) => a.size));
 }
 
+/* The two tables of layouts have to agree. */
+check('Cardholder pointer', filter(attributes(5, 1), (a) => a.name == 'protection_profile')[0]?.size, 1);
 check('Huawei 350', sizes(350, 5), '1 1 1 1 2 4 1 4 4 2 2 1 2 4 6 1');
 check('ZTE 350', sizes(350, 7), '1 1 1 1 2 4 1 4 4 1 1 1 1 4 8 1');
 check('Huawei 65330', sizes(65330, 5), '1 1 1 1');
