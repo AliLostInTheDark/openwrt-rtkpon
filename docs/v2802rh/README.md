@@ -614,6 +614,8 @@ The trace of all PLOAM and OMCI messages requires the kernel module `kmod-xpon-d
 not part of the default image, and the image has no package manager. To include it, build
 an image with `CONFIG_PACKAGE_kmod-xpon-diag=y`.
 
+The kernel log shows each change of the activation state, for example `GPON O4 -> O5`.
+
 ## Building
 
 The OpenWrt documentation lists the

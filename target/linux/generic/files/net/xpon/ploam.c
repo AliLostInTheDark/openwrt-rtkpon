@@ -11,6 +11,7 @@
 #include <linux/export.h>
 #include <linux/jiffies.h>
 #include <linux/random.h>
+#include <linux/ratelimit.h>
 #include <linux/string.h>
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
@@ -137,6 +138,12 @@ static void ploam_set_timer(struct xpon_ploam_state *p, unsigned int ms)
 }
 
 /*
+ * An ONU that the OLT does not accept tries again every 10 seconds. Leave room
+ * in the log for the other messages.
+ */
+static DEFINE_RATELIMIT_STATE(ploam_state_ratelimit, 10 * 60 * HZ, 30);
+
+/*
  * Enter a state. This is the only place that changes it, so the transmitter,
  * the timer and the MAC always follow.
  *
@@ -189,6 +196,11 @@ static void ploam_set_state(struct xpon_device *xpon, enum gpon_state state)
 	    time_after_eq(jiffies, p->o5_since +
 			  msecs_to_jiffies(PLOAM_QUICK_DEACTIVATE_MS)))
 		p->quick_deactivates = 0;
+
+	/* Log at the end, as a slow console must not delay the change */
+	if (__ratelimit(&ploam_state_ratelimit))
+		dev_info(xpon->parent, "pon%u: GPON O%u -> O%u\n",
+			 xpon->id, old, state);
 
 	xpon_diag_ploam_state(xpon, old, state, p->onu_id, p->eqd);
 	xpon_report_registration(xpon, ploam_registration(state));
