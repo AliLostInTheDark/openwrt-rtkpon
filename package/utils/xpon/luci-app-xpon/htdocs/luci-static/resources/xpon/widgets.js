@@ -171,7 +171,7 @@ return baseclass.extend({
 		]);
 	},
 
-	/* Under the description of a form option: what saving it costs, and the value in use. */
+	/* Under the description of a form option: what saving it costs, and the value in use if the field shows another. */
 	annotate: function(option, kind, now) {
 		option.description = (option.description || '') +
 			'<div class="xpon-meta"><span class="xpon-cost xpon-cost-%s">%s</span>%s</div>'.format(kind, costs[kind][0],

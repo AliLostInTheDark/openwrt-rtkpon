@@ -79,10 +79,19 @@ function hexLabel(value, text) {
 	return '0x%02X — %s'.format(value, text.replace(/\s*\(.*$/, ''));
 }
 
-/* The text under an option. @now is the value in use, which can differ from an empty field. */
+/* The text under an option. @now is the value in use, as UCI holds it. */
 function describe(o, text, now) {
 	o.description = text;
 	o.now = now;
+}
+
+/* The value in use as the field would show it, or null if the field shows it already. */
+function otherValue(option) {
+	var choice = (option.keylist || []).indexOf(String(option.now));
+
+	if (option.now == null || uci.get('omci', 'main', option.option) == option.now)
+		return null;
+	return choice < 0 ? option.now : option.vallist[choice];
 }
 
 /*
@@ -101,13 +110,13 @@ var applyCost = {
 };
 
 var onuTypes = [
-	[ _('Other'), 'other' ],
-	[ _('SFU, for one home, works as a bridge'), 'sfu' ],
-	[ _('HGU, for one home, works as a router'), 'hgu' ],
-	[ _('MDU, for a building with several homes'), 'mdu' ],
-	[ _('SBU, for one business'), 'sbu' ],
-	[ _('MTU, for a building with several businesses'), 'mtu' ],
-	[ _('CBU, for a mobile network site'), 'cbu' ]
+	_('Other'),
+	_('SFU, for one home, works as a bridge'),
+	_('HGU, for one home, works as a router'),
+	_('MDU, for a building with several homes'),
+	_('SBU, for one business'),
+	_('MTU, for a building with several businesses'),
+	_('CBU, for a mobile network site')
 ];
 
 var profiles = [
@@ -125,8 +134,6 @@ return view.extend({
 
 	render: function(data) {
 		var now = data[1] || {}, m, s, o;
-		var type = onuTypes.filter(function(t) { return t[1] == now.onu_type_name; })[0];
-		var profile = profiles.filter(function(p) { return p[0] == now.olt_profile_effective_name; })[0];
 
 		m = new form.Map('omci', _('GPON Settings'),
 			_('How this ONU presents itself to the OLT, the device of your provider at the other end of the fibre. To replace the ONT of your provider, copy its values from the label or its web page. An empty field keeps the value in use now.'));
@@ -206,8 +213,8 @@ return view.extend({
 
 		o = s.taboption('capabilities', form.ListValue, 'onu_type', _('ONU type'));
 		o.value('', _('Keep the current value'));
-		onuTypes.forEach(function(t, value) { o.value(String(value), t[0]); });
-		describe(o, _('The kind of device. With HGU, most OLTs attach the service to the virtual port (VEIP). With SFU, they attach it to the Ethernet ports. The wrong kind can leave the ONU without a service. This does not turn the ONU into a router.'), type && type[0]);
+		onuTypes.forEach(function(name, value) { o.value(String(value), name); });
+		describe(o, _('The kind of device. With HGU, most OLTs attach the service to the virtual port (VEIP). With SFU, they attach it to the Ethernet ports. The wrong kind can leave the ONU without a service. This does not turn the ONU into a router.'), now.onu_type);
 
 		o = s.taboption('capabilities', form.ListValue, 'uni_count', _('Ethernet ports'));
 		numericList(o, _('Keep the current value'), Array.from({ length: 16 }, function(x, i) {
@@ -245,14 +252,12 @@ return view.extend({
 			[ 0xB3, _('G.988 (2012), baseline and extended messages') ],
 			[ 0xB4, _('G.988 Amd.1 (2014), baseline and extended messages') ]
 		].map(function(c) { return [ c[0], hexLabel(c[0], c[1]) ]; }));
-		describe(o, _('The edition of the OMCI standard that the ONU follows. Extended messages carry more data at once. Some OLTs give a service only to the version of the original ONT.'),
-			now.omcc_version == null ? null : '0x%02X'.format(now.omcc_version));
+		describe(o, _('The edition of the OMCI standard that the ONU follows. Extended messages carry more data at once. Some OLTs give a service only to the version of the original ONT.'), now.omcc_version);
 
 		/* ITU-T G.988 9.1.1, ONU-G traffic management option */
 		o = s.taboption('capabilities', form.ListValue, 'traffic_management_option', _('Upstream traffic management'));
 		numericList(o, _('Keep the current value'), trafficOptions.map(function(name, value) { return [ value, name ]; }));
-		describe(o, _('How the ONU says it orders upstream traffic. Priority: a higher queue goes first. Rate: each connection has its own rate limit.'),
-			trafficOptions[now.traffic_management_option]);
+		describe(o, _('How the ONU says it orders upstream traffic. Priority: a higher queue goes first. Rate: each connection has its own rate limit.'), now.traffic_management_option);
 
 		o = s.taboption('capabilities', form.Flag, 'dba_status_reporting', _('Report the queue length'));
 		o.default = o.enabled;
@@ -273,8 +278,7 @@ return view.extend({
 
 		o = s.taboption('agent', form.ListValue, 'olt_profile', _('OLT profile'));
 		profiles.forEach(function(p) { o.value(p[0], p[1]); });
-		describe(o, _('Turns on workarounds for the OLTs of one vendor. Automatic follows the vendor that the OLT reports. Select a vendor only if the detection is wrong.'),
-			profile && profile[1]);
+		describe(o, _('Turns on workarounds for the OLTs of one vendor. Automatic follows the vendor that the OLT reports. Select a vendor only if the detection is wrong.'), now.olt_profile_effective_name);
 		o.default = 'auto';
 		o.rmempty = false;
 		/* olt_profile_force wins over olt_profile: show it, and leave one setting behind. */
@@ -311,7 +315,7 @@ return view.extend({
 					option.rmempty = true;
 				}
 				if (applyCost[option.option])
-					widgets.annotate(option, applyCost[option.option], option.now);
+					widgets.annotate(option, applyCost[option.option], otherValue(option));
 			});
 		});
 
