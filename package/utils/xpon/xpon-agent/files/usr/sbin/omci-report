@@ -47,7 +47,7 @@ function load_diag(path) {
 	let out = { ploam: [], omci: [] }, state = 0;
 
 	for (let line in lines(path) ?? []) {
-		let m = match(line, /^\[ *([0-9]+)\.([0-9]+)\] xpon[0-9]+ (.*)$/);
+		let m = match(line, /^\[ *([0-9]+)\.([0-9]+)\] pon[0-9]+ (.*)$/);
 
 		if (!m)
 			continue;
