@@ -6,17 +6,8 @@
 				"xpon.public": [
 					"status"
 				],
-				"xpon.agent": [
-					"status",
-					"epon_status"
-				],
 				"omci.agent": [
-					"family",
 					"status",
-					"config_list",
-					"config_details",
-					"config_get",
-					"config_inspect",
 					"class_list",
 					"class_get",
 					"mib_list",
@@ -90,17 +81,10 @@
 		},
 		"write": {
 			"ubus": {
-				"xpon.agent": [
-					"set_mode",
-					"epon_tx_release"
-				],
 				"omci.agent": [
-					"agent_set",
-					"config_set",
 					"mib_set",
 					"mib_delete",
 					"mib_reset",
-					"apply",
 					"re_register"
 				],
 				"uci": [

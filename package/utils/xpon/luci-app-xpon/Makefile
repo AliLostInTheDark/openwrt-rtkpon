@@ -3,7 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=16
+PKG_RELEASE:=17
 LUCI_TITLE:=Unified LuCI support for xPON (GPON OMCI + EPON OAM + PON Mode)
 LUCI_PKGARCH:=all
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
