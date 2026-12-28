@@ -218,7 +218,7 @@ function runScan(section_id) {
 
 	dom.content(root, E('em', { 'class': 'spinning' }, _('Scanning...')));
 
-	return L.resolveDefault(omci.mibList(0), []).then(function(objects) {
+	return L.resolveDefault(omci.mibList(0, mib.pathClasses), []).then(function(objects) {
 		var candidates = scanCandidates(objects, extra, all);
 
 		return fs.exec_direct('/usr/sbin/omci-vlanscan',
@@ -564,7 +564,7 @@ return view.extend({
 					E('p', {}, _('The bridge port %h tags traffic that the ONU already tags, so frames leave with two VLAN tags and the service stops working. Use <em>pon0</em> as bridge port and configure its service VLAN on this page instead.').format(bridged.join(', ')))
 				]), node.firstChild);
 
-			L.resolveDefault(omci.mibList(0), []).then(function(objects) {
+			L.resolveDefault(omci.mibList(0, mib.pathClasses), []).then(function(objects) {
 				dom.content(state, [ E('h3', {}, _('In use now')), currentState(status, objects, ports) ]);
 				dom.content(scan, scanResults([], 0, mib.provisionedVlans(objects), objects, false));
 			});

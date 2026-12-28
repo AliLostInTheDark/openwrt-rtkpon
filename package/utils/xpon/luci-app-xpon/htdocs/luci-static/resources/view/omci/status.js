@@ -538,7 +538,7 @@ function loadProvisioned(vlan) {
 
 	if (!node)
 		return Promise.resolve();
-	return L.resolveDefault(omci.mibList(0), []).then(function(objects) {
+	return L.resolveDefault(omci.mibList(0, mib.classes), []).then(function(objects) {
 		cachedObjects = objects || [];
 		dom.content(node, provisioned(objects, vlan));
 		if (detailsNode)

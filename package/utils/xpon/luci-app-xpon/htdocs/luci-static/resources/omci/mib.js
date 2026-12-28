@@ -3,6 +3,12 @@
 
 /* What the OLT provisioned, read from the MIB list of omci.agent. */
 
+/* The classes that provisionedVlans(), dataPaths() and oltPriority() read */
+var pathClasses = [ 47, 84, 130, 171, 262, 266, 268 ];
+
+/* The classes that all functions here read */
+var classes = pathClasses.concat([ 7, 11, 134, 263, 272, 278, 281, 309, 329, 340 ]);
+
 function hexBytes(hex) {
 	var bytes = [];
 
@@ -486,6 +492,8 @@ function softwareImages(objects) {
 }
 
 return baseclass.extend({
+	pathClasses: pathClasses,
+	classes: classes,
 	hexBytes: hexBytes,
 	be16: be16,
 	provisionedVlans: provisionedVlans,

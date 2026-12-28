@@ -18,7 +18,7 @@ return baseclass.extend({
 	liveStatus: declare('status_live', [ 'device' ], { status: {} }),
 	classList: declare('class_list', [ 'device' ], { classes: [] }),
 	classGet: declare('class_get', [ 'device', 'class_id' ], { class: {} }),
-	mibList: declare('mib_list', [ 'device' ], { objects: [] }),
+	mibList: declare('mib_list', [ 'device', 'classes' ], { objects: [] }),
 	mibGet: declare('mib_get', [ 'device', 'class_id', 'entity_id' ], { object: {} }),
 	mibSet: declare('mib_set', [ 'device', 'class_id', 'entity_id', 'attr_mask', 'data' ], {}),
 	mibDelete: declare('mib_delete', [ 'device', 'class_id', 'entity_id' ], {}),
