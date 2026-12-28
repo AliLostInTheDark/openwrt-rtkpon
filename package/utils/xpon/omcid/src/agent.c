@@ -894,24 +894,19 @@ omci_agent_seed_huawei_locked(struct omci_device *odev, u8 profile)
 	data[15] = 1;
 	data[16] = 1;
 	ret = omci_mib_add_default_profile_mask(agent, profile,
-			OMCI_CLASS_HUAWEI_SW_IMAGE_EXT, 0, GENMASK(15, 11),
+			OMCI_CLASS_HUAWEI_SW_IMAGE_EXT, 0, GENMASK(15, 9),
 			data, sizeof(data));
 	if (ret)
 		return ret;
 
 	memset(data, 0, sizeof(data));
 	ret = omci_mib_add_default_profile_mask(agent, profile,
-			OMCI_CLASS_HUAWEI_351, 0, GENMASK(15, 4),
-			data, sizeof(data));
+			OMCI_CLASS_HUAWEI_370, 0x0101,
+			GENMASK(15, 8) | BIT(6), data, sizeof(data));
 	if (ret)
 		return ret;
 	ret = omci_mib_add_default_profile_mask(agent, profile,
-			OMCI_CLASS_HUAWEI_MULTICAST_370, 0x0101,
-			GENMASK(15, 13), data, sizeof(data));
-	if (ret)
-		return ret;
-	ret = omci_mib_add_default_profile_mask(agent, profile,
-			OMCI_CLASS_HUAWEI_MULTICAST_373, 0, GENMASK(15, 0),
+			OMCI_CLASS_HUAWEI_373, 0, GENMASK(15, 3),
 			data, sizeof(data));
 	if (ret)
 		return ret;

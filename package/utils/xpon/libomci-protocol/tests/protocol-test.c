@@ -229,10 +229,70 @@ static void layouts(void)
 	CHECK(omci_me_lookup_profile(OMCI_OLT_PROFILE_GENERIC, 298)->num_attrs == 5);
 }
 
+/* The layout of a vendor ME belongs to the OLT it comes from. */
+static void vendor_layouts(void)
+{
+	static const struct {
+		unsigned int profile, class_id, num_attrs, data_len;
+		const char *name;
+	} classes[] = {
+		{ OMCI_OLT_PROFILE_HUAWEI, 350, 16, 37, "Huawei ONU management" },
+		{ OMCI_OLT_PROFILE_HUAWEI, 377, 16, 376, "Huawei product identification" },
+		{ OMCI_OLT_PROFILE_ZTE, 65305, 7, 14, "ZTE IP flow filter" },
+		{ OMCI_OLT_PROFILE_GENEXIS, 65305, 7, 15, "Genexis IP flow filter" },
+		{ OMCI_OLT_PROFILE_GENERIC, 65321, 6, 11, "CTC WAN service binding" },
+	};
+	unsigned char object[OMCI_MAX_ATTR_DATA] = { 0 };
+	unsigned char data[] = { 1, 2, 3, 0, 0, 0, 4 };
+	unsigned short mask = 0;
+	unsigned int i;
+
+	for (i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
+		const struct omci_me_desc *desc =
+			omci_me_lookup_profile(classes[i].profile, classes[i].class_id);
+
+		CHECK(desc && desc->num_attrs == classes[i].num_attrs &&
+		      desc->data_len == classes[i].data_len);
+		CHECK(!strcmp(omci_me_class_name(classes[i].profile, classes[i].class_id),
+			      classes[i].name));
+	}
+	CHECK(!omci_me_lookup_profile(OMCI_OLT_PROFILE_GENERIC, 350));
+
+	/* A Set of attributes 1, 3, 4 and 6 of the Huawei ONU management */
+	CHECK(!omci_me_decode_set_data(omci_me_lookup_profile(OMCI_OLT_PROFILE_HUAWEI, 350),
+				       object, &mask, 0xb400, data, sizeof(data)));
+	CHECK(object[0] == 1 && !object[1] && object[2] == 2 && object[3] == 3 && object[9] == 4);
+}
+
+/* data_len and the masks have to agree with the attributes. */
+static void descriptions(void)
+{
+	unsigned int profile, class_id, i;
+
+	for (profile = OMCI_OLT_PROFILE_GENERIC; profile <= OMCI_OLT_PROFILE_GENEXIS; profile++) {
+		for (class_id = 0; class_id < 65536; class_id++) {
+			const struct omci_me_desc *desc = omci_me_lookup_profile(profile, class_id);
+			unsigned int end = 0, mask = 0;
+
+			if (!desc)
+				continue;
+			for (i = 0; i < desc->num_attrs; i++) {
+				CHECK(!(mask & desc->attrs[i].mask) && desc->attrs[i].offset >= end);
+				mask |= desc->attrs[i].mask;
+				end = desc->attrs[i].offset + desc->attrs[i].len;
+			}
+			CHECK(desc->data_len == end && desc->valid_attr_mask == mask &&
+			      !(desc->mib_upload_mask & ~mask));
+		}
+	}
+}
+
 int main(void)
 {
 	catalogue();
 	layouts();
+	vendor_layouts();
+	descriptions();
 	profiles();
 	custom_profiles();
 	printf("%u shared catalogue/attribute/profile checks passed\n", checks);

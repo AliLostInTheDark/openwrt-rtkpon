@@ -270,16 +270,10 @@ function numbered(lengths) {
 	return specs;
 }
 
-const huawei_multicast = numbered([ 1, 2, 2, 2, 4 ]);
-
-layouts['350'] = numbered([ 1, 1, 1, 1, 2, 4, 16, 4, 6 ]);
-layouts['352'] = numbered([ 2, 2, 2, 1, 4, 4 ]);
-for (let id in [ 367, 65408 ])
-	layouts[id] = huawei_multicast;
 layouts['65295'] = numbered([ 1, 2, 1, 2, 1, 2, 1, 2, 1, 2 ]);
-layouts['65296'] = numbered([ 1, 1, 4, 1, 1, 1, 4, 1, 1, 12, 4, 25 ]);
+layouts['65296'] = numbered([ 1, 1, 4, 1, 1, 1, 4, 1, 1, 12, 4, 25, 6, 2 ]);
 layouts['65296'][9][3] = 'vendor_serial';
-layouts['65297'] = numbered([ 1, 1, 2, 1, 1, 1, 1 ]);
+layouts['65297'] = numbered([ 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1 ]);
 layouts['65306'] = numbered([ 19 ]);
 
 function byte(data, offset) {

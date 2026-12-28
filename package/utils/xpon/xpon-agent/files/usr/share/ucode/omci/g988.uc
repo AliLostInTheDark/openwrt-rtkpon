@@ -554,7 +554,6 @@ export const classes = {
 		       (n) => [ `rmep_${n}_table`, 17, 't', 'hex' ])
 	] ],
 
-	/* Huawei */
 	'53': [ 'Physical path termination point POTS UNI', [
 		[ 'administrative_state', 1, '', admin ],
 		[ 'interworking_tp_pointer', 2, '', 'hex' ],
@@ -853,17 +852,18 @@ export const classes = {
 		[ 'tag_policy', 1, 'c' ], [ 'tci', 2 ], [ 'loopback', 1 ]
 	] ],
 	/* Huawei */
-	'350': [ 'Huawei ONU management', numbered([ 4, 2, 2, 2, 2, 2, 1, 4, 3, 1, 1, 1, 1, 4, 6, 2 ]) ],
-	'351': [ 'Huawei extended configuration 351', numbered([ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ]) ],
+	'350': [ 'Huawei ONU management', numbered([ 1, 1, 1, 1, 2, 4, 1, 4, 4, 2, 2, 1, 2, 4, 6, 1 ]) ],
+	'351': [ 'Huawei ME 351 PM history data', numbered([ 1, 2, 4, 4, 4, 4, 4, 4, 8, 8, 8, 8, 1, 4, 8, 8 ]) ],
 	'352': [ 'Huawei VLAN mapping', numbered([ 2, 2, 2, 1, 4, 4, 1 ]) ],
 	'353': [ 'Huawei VoIP image', [
 		[ 'version', 14, '', 'str' ], [ 'committed', 1 ],
-		[ 'active', 1 ], [ 'valid', 1 ], [ 'crc32', 4, '', 'hex' ]
+		[ 'active', 1 ], [ 'valid', 1 ], [ 'crc32', 4, '', 'hex' ],
+		[ 'attr_6', 4 ], [ 'attr_7', 25, '', 'hex' ]
 	] ],
-	'370': [ 'Huawei UNI QoS', [
-		[ 'queue_weight_cfg', 2, '', 'hex' ], [ 'mode', 4, '', 'hex' ], [ 'flags', 4, '', 'hex' ]
-	] ],
-	'373': [ 'Huawei product identification', [
+	'370': [ 'Huawei ME 370', numbered([ 1, 1, 8, 1, 1, 4, 1, 1, 0, 9 ]) ],
+	'373': [ 'Huawei ME 373', numbered([ 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 1 ]) ],
+	'375': [ 'Huawei Ethernet bundle', numbered([ 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2 ]) ],
+	'377': [ 'Huawei product identification', [
 		[ 'part_count', 1 ],
 		[ 'part_1', 25, '', 'str' ],
 		[ 'part_2', 25, '', 'str' ],
@@ -881,7 +881,6 @@ export const classes = {
 		[ 'part_14', 25, '', 'str' ],
 		[ 'part_15', 25, '', 'str' ]
 	] ],
-	'375': [ 'Huawei Ethernet bundle', numbered([ 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2 ]) ],
 	'65398': [ 'Huawei extended ONT-G2', [
 		...numbered([ 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 1, 1 ]),
 		[ 'vendor_info', 25, '', 'str' ], [ 'attr_15', 1 ], [ 'attr_16', 1 ]
@@ -894,9 +893,9 @@ export const classes = {
 	] ],
 	'65415': [ 'Huawei extended WAN info', numbered([ 1, 1, 1 ]) ],
 	'65417': [ 'Huawei extended PPP', [
-		[ 'flags', 2, '', 'hex' ], [ 'username', 25, '', 'str' ],
-		[ 'attr_4', 2 ], [ 'attr_5', 2 ], [ 'password', 25, '', 'secret' ],
-		[ 'attr_7', 2 ], [ 'attr_8', 25, '', 'hex' ], [ 'attr_9', 1 ]
+		[ 'attr_1', 1 ], [ 'attr_2', 25, '', 'secret' ], [ 'attr_3', 25, '', 'secret' ],
+		[ 'attr_4', 25, '', 'secret' ], [ 'attr_5', 25, '', 'secret' ],
+		[ 'attr_6', 25, '', 'secret' ], [ 'attr_7', 25, '', 'secret' ], [ 'attr_8', 1 ]
 	] ],
 	'65423': [ 'Huawei extended ONT3 ability', [
 		[ 'attr_1', 1 ], [ 'attr_2', 1 ], [ 'attr_3', 1 ], [ 'attr_4', 1 ],
@@ -907,7 +906,7 @@ export const classes = {
 	] ],
 	'65425': [ 'Huawei extended CPU', numbered([ 1, 4, 4, 4, 4, 2, 1 ]) ],
 	'65426': [ 'Huawei maintenance', numbered([ 2, 2 ]) ],
-	'65427': [ 'Huawei ME 65427', [ [ 'attr_1', 2 ], [ 'attr_2', 24, '', 'hex' ] ] ],
+	'65427': [ 'Huawei ME 65427', numbered([ 2, 16 ]) ],
 	'65430': [ 'Huawei extended type', numbered([ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 ]) ],
 	'65431': [ 'Huawei extended OLT', [ [ 'flags', 4, '', 'hex' ] ] ],
 	'65444': [ 'Huawei extended 802.11', [ [ 'config', 8, '', 'hex' ] ] ],
@@ -931,10 +930,10 @@ export const classes = {
 		[ 'num_queues', 1, 'c' ], [ 'queue_map', 8, 'c', 'hex' ], [ 'queue_weight', 8, 'c', 'hex' ]
 	] ],
 	'247': [ 'ZTE extended ONU-G', [
-		[ 'attr_1', 2 ], [ 'attr_2', 2 ], [ 'version', 14, '', 'str' ],
-		[ 'attr_4', 2 ], [ 'attr_5', 2 ], [ 'attr_6', 2 ], [ 'attr_7', 2 ],
-		[ 'attr_8', 2 ], [ 'attr_9', 2 ], [ 'attr_10', 2 ], [ 'attr_11', 2 ],
-		[ 'attr_12', 2 ], [ 'attr_13', 2 ], [ 'attr_14', 2 ], [ 'attr_15', 2 ],
+		[ 'attr_1', 1 ], [ 'attr_2', 1 ], [ 'version', 14, '', 'str' ],
+		[ 'attr_4', 4 ], [ 'attr_5', 1 ], [ 'attr_6', 4 ], [ 'attr_7', 4 ],
+		[ 'attr_8', 4 ], [ 'attr_9', 4 ], [ 'attr_10', 10, '', 'hex' ], [ 'attr_11', 4 ],
+		[ 'attr_12', 4 ], [ 'attr_13', 1 ], [ 'attr_14', 1 ], [ 'attr_15', 2 ],
 		[ 'reset_default', 1 ]
 	] ],
 	'65294': [ 'ZTE SNTP configuration', [
@@ -945,7 +944,7 @@ export const classes = {
 	'65314': [ 'ZTE SSID control', [
 		[ 'bssid_mac', 6, '', 'mac' ], [ 'ssid_name_ptr', 2, '', 'hex' ],
 		[ 'ssid_hide', 1 ], [ 'user_isolation', 1 ], [ 'max_users', 2 ],
-		[ 'current_users', 2 ], [ 'acl', 16, '', 'hex' ], [ 'assoc_devices', 16, '', 'hex' ]
+		[ 'current_users', 2 ], [ 'acl', 8, '', 'hex' ], [ 'assoc_devices', 10, '', 'hex' ]
 	] ],
 	'65315': [ 'ZTE SSID authentication and encryption', [
 		[ 'auth_algo', 1 ], [ 'wep_encry_level', 1 ], [ 'wep_default_key_id', 1 ],
@@ -1033,7 +1032,7 @@ export const classes = {
 		[ 'conversation', 2 ], [ 'overlap', 1 ], [ 'wireless_enable', 1 ]
 	] ],
 
-	/* CTC / stock G7 */
+	/* China Telecom (CTC) */
 	'250': [ 'CTC PPPoE WAN configuration', [
 		[ 'nat_enable', 1, 'c' ], [ 'pppoe_mode', 1, 'c' ],
 		[ 'conn_trigger', 1, 'c' ], [ 'release_timer', 2, 'c' ],
@@ -1479,8 +1478,8 @@ export const classes = {
 
 	/* Nokia/ALCL */
 	'65295': [ 'Nokia optical supervision', numbered([ 1, 2, 1, 2, 1, 2, 1, 2, 1, 2 ]) ],
-	'65296': [ 'Nokia ONT generic V2', numbered([ 1, 1, 4, 1, 1, 1, 4, 1, 1, 12, 4, 25 ]) ],
-	'65297': [ 'Nokia UNI supplemental V2', numbered([ 1, 1, 2, 1, 1, 1, 1 ]) ],
+	'65296': [ 'Nokia ONT generic V2', numbered([ 1, 1, 4, 1, 1, 1, 4, 1, 1, 12, 4, 25, 6, 2 ]) ],
+	'65297': [ 'Nokia UNI supplemental V2', numbered([ 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1 ]) ],
 	'65305': [ 'Nokia VLAN downstream supplemental', numbered([ 1, 6 ]) ],
 	'65306': [ 'Nokia VLAN upstream policer', numbered([ 19 ]) ]
 };
@@ -1517,7 +1516,11 @@ export const variants = {
 		] }
 	],
 	'65305': [
-		{ profiles: [ 7 ], vendor: 'zte', name: 'ZTE IP flow filter', attrs: ip_filter },
+		{ profiles: [ 7 ], vendor: 'zte', name: 'ZTE IP flow filter', attrs: [
+			[ 'state', 1, 'c' ], [ 'mode', 1, 'c' ], [ 'protocol', 1, 'c' ],
+			[ 'ingress_type', 1, 'c' ], [ 'ingress_type_value', 2, 'c' ],
+			[ 'start_src_ip', 4, '', 'ip' ], [ 'end_src_ip', 4, '', 'ip' ]
+		] },
 		{ profiles: [ 8 ], vendor: 'genexis', name: 'Genexis IP flow filter', attrs: ip_filter },
 		{ vendor: 'nokia', name: 'Nokia VLAN downstream supplemental', attrs: numbered([ 1, 6 ]) }
 	],
