@@ -6,10 +6,10 @@ devices; each SoC family has its own target.
 
 ## Devices
 
-| Device | SoC | Target | Status | Guide |
+| Device | SoC | Target | Functions | Guide |
 | --- | --- | --- | --- | --- |
-| VSOL HG325AX30 | RTL9607DQ "Taurus", quad Cortex-A55 | `taurus/rtl9607dq` | Daily use: GPON router with Wi-Fi 6, 2.5 Gbit/s LAN, FXS, open boot chain | [docs/hg325ax30](docs/hg325ax30/README.md) |
-| VSOL V2802RH | RTL9601D, MIPS RLX (big-endian) | `realtek/rtl9601` | Bridge ONU on a live GPON line: switching in hardware, open drivers and boot chain; multicast and long runs not tested | [docs/v2802rh](docs/v2802rh/README.md) |
+| VSOL HG325AX30 | RTL9607DQ "Taurus", quad Cortex-A55 | `taurus/rtl9607dq` | GPON router with Wi-Fi 6, 2.5 Gbit/s LAN, FXS, open boot chain | [docs/hg325ax30](docs/hg325ax30/README.md) |
+| VSOL V2802RH | RTL9601D, MIPS RLX (big-endian) | `realtek/rtl9601` | GPON bridge: switching in hardware, open drivers and boot chain | [docs/v2802rh](docs/v2802rh/README.md) |
 
 Installing either replaces the stock firmware. Read the device guide, and take a
 full flash backup first.
@@ -20,7 +20,7 @@ full flash backup first.
 git clone -b vsol-rtkpon https://github.com/AliLostInTheDark/openwrt-rtkpon.git
 cd openwrt-rtkpon
 ./scripts/feeds update -a && ./scripts/feeds install -a
-cp diffconfig/vsol-hg325ax30.diffconfig .config   # or docs/v2802rh/vsol-v2802rh.diffconfig
+cp docs/hg325ax30/vsol-hg325ax30.diffconfig .config   # or docs/v2802rh/vsol-v2802rh.diffconfig
 make defconfig
 make -j$(nproc)
 ```
@@ -28,15 +28,15 @@ make -j$(nproc)
 Images are in `bin/targets/<target>/<subtarget>/`. The device guides list what
 else a build needs (stock firmware blobs, the FIP for the HG325AX30).
 
-The build puts the user and host name of the PC into the kernel. Set
-`CONFIG_KERNEL_BUILD_USER` and `CONFIG_KERNEL_BUILD_DOMAIN` before you share an
-image, and don't share one built with private settings in `files/`.
+An image contains the files from `files/`, and the user name and host name of the
+build system. Before you publish an image, remove private files from `files/`, and
+set `CONFIG_KERNEL_BUILD_USER` and `CONFIG_KERNEL_BUILD_DOMAIN`.
 
 The `luci` and `packages` feeds come from
 [AliLostInTheDark/luci](https://github.com/AliLostInTheDark/luci) and
 [AliLostInTheDark/packages](https://github.com/AliLostInTheDark/packages),
-branches `master` and `vsol-rtkpon`: upstream plus a few changes these devices
-use.
+branches `master` and `vsol-rtkpon`: upstream with
+changes for these devices.
 
 ## Layout
 
