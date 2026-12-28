@@ -340,6 +340,9 @@ static const struct omci_class_name omci_classes[] = {
 	{ 451, "TWDM channel tuning performance monitoring history data part 3" },
 	{ 452, "TWDM channel OMCI performance monitoring history data" },
 	{ 456, "ONU manufacturing data" },
+	{ 457, "ONU time configuration" },
+	{ 458, "IP host performance monitoring history data part 2" },
+	{ 460, "ONU4-G" },
 };
 
 #define OMCI_ATTR(_bit, _offset, _len, _access) \
@@ -399,6 +402,8 @@ static const struct omci_attr_desc omci_cardholder_attrs[] = {
 	OMCI_ATTR(12, 3, 20, OMCI_RW),
 	OMCI_ATTR(11, 23, 20, OMCI_R),
 	OMCI_ATTR(10, 43, 1, OMCI_R),
+	OMCI_ATTR(8, 45, 1, OMCI_RW),
+	OMCI_ATTR(7, 46, 1, OMCI_RW),
 };
 
 static const struct omci_attr_desc omci_circuit_pack_attrs[] = {
@@ -577,6 +582,177 @@ static const struct omci_attr_desc omci_veip_attrs[] = {
 	OMCI_ATTR(13, 2, 25, OMCI_RW),
 	OMCI_ATTR(12, 27, 2, OMCI_RW),
 	OMCI_ATTR(11, 29, 2, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_logical_nx64_ctp_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 12, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_ces_service_profile_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_ip_router_service_profile_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 4, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_mgc_config_data_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 4, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 6, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 8, 2, OMCI_RW),
+	OMCI_ATTR(9, 10, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 12, 2, OMCI_RW),
+	OMCI_ATTR(7, 14, 25, OMCI_RW),
+	OMCI_ATTR(6, 39, 4, OMCI_RW_SC),
+	OMCI_ATTR(5, 43, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_mgc_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 1, OMCI_R),
+	OMCI_ATTR(6, 28, 4, OMCI_R),
+	OMCI_ATTR(5, 32, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_equipment_protection_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 6, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 8, 1, OMCI_RW_SC),
+	OMCI_ATTR(6, 9, 1, OMCI_RW_SC),
+	OMCI_ATTR(5, 10, 1, OMCI_R),
+	OMCI_ATTR(4, 11, 1, OMCI_R),
+	OMCI_ATTR(3, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(2, 13, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_moca_ethernet_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 4, OMCI_R),
+	OMCI_ATTR(3, 43, 4, OMCI_R),
+	OMCI_ATTR(2, 47, 4, OMCI_R),
+	OMCI_ATTR(1, 51, 4, OMCI_R),
+	OMCI_ATTR(0, 55, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_moca_interface_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_gem_port_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 5, OMCI_R),
+	OMCI_ATTR(10, 16, 5, OMCI_R),
+	OMCI_ATTR(9, 21, 5, OMCI_R),
+	OMCI_ATTR(8, 26, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_pseudowire_tp_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(11, 5, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 7, 2, OMCI_RW_SC),
+	OMCI_ATTR(9, 9, 2, OMCI_RW_SC),
+	OMCI_ATTR(8, 11, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 12, 1, OMCI_RW),
+	OMCI_ATTR(6, 13, 8, OMCI_RW),
+	OMCI_ATTR(5, 21, 8, OMCI_RW),
+	OMCI_ATTR(4, 29, 8, OMCI_R),
+	OMCI_ATTR(3, 37, 2, OMCI_RW),
+	OMCI_ATTR(2, 39, 1, OMCI_RW),
+	OMCI_ATTR(1, 40, 1, OMCI_RW),
+};
+
+static const struct omci_attr_desc omci_rtp_pseudowire_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 8, OMCI_RW_SC),
+	OMCI_ATTR(11, 13, 2, OMCI_RW_SC),
+	OMCI_ATTR(10, 15, 8, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_pseudowire_maintenance_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 6, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 8, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 9, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 10, 1, OMCI_RW_SC),
+	OMCI_ATTR(6, 11, 1, OMCI_RW_SC),
+	OMCI_ATTR(5, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(4, 13, 1, OMCI_RW_SC),
+	OMCI_ATTR(3, 14, 1, OMCI_RW_SC),
+	OMCI_ATTR(2, 15, 1, OMCI_RW_SC),
+	OMCI_ATTR(1, 16, 1, OMCI_RW_SC),
+	OMCI_ATTR(0, 17, 2, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_pseudowire_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),
+	OMCI_ATTR(13, 3, 4, OMCI_R),
+	OMCI_ATTR(12, 7, 4, OMCI_R),
+	OMCI_ATTR(11, 11, 4, OMCI_R),
+	OMCI_ATTR(10, 15, 4, OMCI_R),
+	OMCI_ATTR(9, 19, 4, OMCI_R),
+	OMCI_ATTR(8, 23, 4, OMCI_R),
+	OMCI_ATTR(7, 27, 4, OMCI_R),
+	OMCI_ATTR(6, 31, 4, OMCI_R),
+	OMCI_ATTR(5, 35, 4, OMCI_R),
+	OMCI_ATTR(4, 39, 4, OMCI_R),
+	OMCI_ATTR(3, 43, 4, OMCI_R),
+	OMCI_ATTR(2, 47, 4, OMCI_R),
+	OMCI_ATTR(1, 51, 4, OMCI_R),
+};
+
+static const struct omci_attr_desc omci_ethernet_flow_tp_attrs[] = {
+	OMCI_ATTR(15, 0, 6, OMCI_RW_SC),
+	OMCI_ATTR(14, 6, 6, OMCI_R),
+	OMCI_ATTR(13, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 13, 2, OMCI_RW),
+	OMCI_ATTR(11, 15, 1, OMCI_RW),
 };
 
 /* Huawei interoperability MEs: attribute numbering and lengths as in the Realtek SDK */
@@ -1794,6 +1970,326 @@ static const struct omci_attr_desc omci_ethernet_frame_ext_pm_attrs[] = {
 	OMCI_ATTR(0, 69, 4, OMCI_R),	/* Frames 1024 to 1518 octets */
 };
 
+/*
+ * The ONU creates some of the MEs below by itself, for functions that this
+ * agent does not have. It creates none of them, so that the OLT does not see
+ * the function. Tables are left out, except where noted.
+ */
+
+/* G.988 class 48, MAC bridge port designation data */
+static const struct omci_attr_desc omci_bridge_port_designation_attrs[] = {
+	OMCI_ATTR(15, 0, 24, OMCI_R),	/* Designated bridge, root, cost and port */
+	OMCI_ATTR(14, 24, 1, OMCI_R),	/* Port state */
+};
+
+/* G.988 class 135, IP host performance monitoring history data */
+static const struct omci_attr_desc omci_ip_host_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 4, OMCI_R),	/* ICMP errors */
+	OMCI_ATTR(12, 7, 4, OMCI_R),	/* DNS errors */
+	OMCI_ATTR(11, 11, 2, OMCI_R),	/* DHCP timeouts */
+	OMCI_ATTR(10, 13, 2, OMCI_R),	/* IP address conflicts */
+	OMCI_ATTR(9, 15, 2, OMCI_R),	/* Out of memory */
+	OMCI_ATTR(8, 17, 2, OMCI_R),	/* Internal errors */
+};
+
+/* G.988 class 290, Dot1X port extension package */
+static const struct omci_attr_desc omci_dot1x_port_ext_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* Dot1X enable */
+	OMCI_ATTR(14, 1, 1, OMCI_W),	/* Action register */
+	OMCI_ATTR(13, 2, 1, OMCI_R),	/* Authenticator PAE state */
+	OMCI_ATTR(12, 3, 1, OMCI_R),	/* Backend authentication state */
+	OMCI_ATTR(11, 4, 1, OMCI_RW),	/* Admin controlled directions */
+	OMCI_ATTR(10, 5, 1, OMCI_R),	/* Operational controlled directions */
+	OMCI_ATTR(9, 6, 1, OMCI_R),	/* Authenticator controlled port status */
+	OMCI_ATTR(8, 7, 2, OMCI_RW),	/* Quiet period */
+	OMCI_ATTR(7, 9, 2, OMCI_RW),	/* Server timeout period */
+	OMCI_ATTR(6, 11, 2, OMCI_R),	/* Reauthentication period */
+	OMCI_ATTR(5, 13, 1, OMCI_R),	/* Reauthentication enabled */
+	OMCI_ATTR(4, 14, 1, OMCI_RW),	/* Key transmission enabled */
+};
+
+/* G.988 class 291, Dot1X configuration profile */
+static const struct omci_attr_desc omci_dot1x_config_profile_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),	/* Circuit ID prefix */
+	OMCI_ATTR(14, 2, 1, OMCI_RW),	/* Fallback policy */
+	OMCI_ATTR(13, 3, 2, OMCI_RW),	/* Auth server 1 */
+	OMCI_ATTR(12, 5, 25, OMCI_RW),	/* Shared secret 1 */
+	OMCI_ATTR(11, 30, 2, OMCI_RW),	/* Auth server 2 */
+	OMCI_ATTR(10, 32, 25, OMCI_RW),	/* Shared secret 2 */
+	OMCI_ATTR(9, 57, 2, OMCI_RW),	/* Auth server 3 */
+	OMCI_ATTR(8, 59, 25, OMCI_RW),	/* Shared secret 3 */
+	OMCI_ATTR(7, 84, 4, OMCI_RW),	/* OLT proxy address */
+	OMCI_ATTR(6, 88, 2, OMCI_RW),	/* Calling station ID format */
+};
+
+/* G.988 class 292, Dot1X performance monitoring history data */
+static const struct omci_attr_desc omci_dot1x_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 4, OMCI_R),	/* EAPOL frames received */
+	OMCI_ATTR(12, 7, 4, OMCI_R),	/* EAPOL frames transmitted */
+	OMCI_ATTR(11, 11, 4, OMCI_R),	/* EAPOL start frames received */
+	OMCI_ATTR(10, 15, 4, OMCI_R),	/* EAPOL logoff frames received */
+	OMCI_ATTR(9, 19, 4, OMCI_R),	/* Invalid EAPOL frames received */
+	OMCI_ATTR(8, 23, 4, OMCI_R),	/* EAP response/ID frames received */
+	OMCI_ATTR(7, 27, 4, OMCI_R),	/* EAP response frames received */
+	OMCI_ATTR(6, 31, 4, OMCI_R),	/* EAP initial request frames transmitted */
+	OMCI_ATTR(5, 35, 4, OMCI_R),	/* EAP request frames transmitted */
+	OMCI_ATTR(4, 39, 4, OMCI_R),	/* EAP length error frames received */
+	OMCI_ATTR(3, 43, 4, OMCI_R),	/* EAP success frames generated */
+	OMCI_ATTR(2, 47, 4, OMCI_R),	/* EAP failure frames generated */
+};
+
+/* G.988 class 293, Radius performance monitoring history data */
+static const struct omci_attr_desc omci_radius_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 4, OMCI_R),	/* Access request packets transmitted */
+	OMCI_ATTR(12, 7, 4, OMCI_R),	/* Access request retransmissions */
+	OMCI_ATTR(11, 11, 4, OMCI_R),	/* Access challenge packets received */
+	OMCI_ATTR(10, 15, 4, OMCI_R),	/* Access accept packets received */
+	OMCI_ATTR(9, 19, 4, OMCI_R),	/* Access reject packets received */
+	OMCI_ATTR(8, 23, 4, OMCI_R),	/* Invalid Radius packets received */
+};
+
+/* G.988 class 299, Dot1ag maintenance domain */
+static const struct omci_attr_desc omci_dot1ag_md_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),	/* MD level */
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),	/* MD name format */
+	OMCI_ATTR(13, 2, 25, OMCI_RW),	/* MD name 1 */
+	OMCI_ATTR(12, 27, 25, OMCI_RW),	/* MD name 2 */
+	OMCI_ATTR(11, 52, 1, OMCI_RW_SC),	/* MHF creation */
+	OMCI_ATTR(10, 53, 1, OMCI_RW_SC),	/* Sender ID permission */
+};
+
+/* G.988 class 300, Dot1ag maintenance association */
+static const struct omci_attr_desc omci_dot1ag_ma_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),	/* MD pointer */
+	OMCI_ATTR(14, 2, 1, OMCI_RW_SC),	/* Short MA name format */
+	OMCI_ATTR(13, 3, 25, OMCI_RW),	/* Short MA name 1 */
+	OMCI_ATTR(12, 28, 25, OMCI_RW),	/* Short MA name 2 */
+	OMCI_ATTR(11, 53, 1, OMCI_RW_SC),	/* CCM interval */
+	OMCI_ATTR(10, 54, 24, OMCI_RW),	/* Associated VLANs */
+	OMCI_ATTR(9, 78, 1, OMCI_RW_SC),	/* MHF creation */
+};
+
+/* G.988 class 301, Dot1ag default MD level */
+static const struct omci_attr_desc omci_dot1ag_default_md_level_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Layer 2 type */
+	OMCI_ATTR(14, 1, 1, OMCI_RW),	/* Catchall level */
+	OMCI_ATTR(13, 2, 1, OMCI_RW),	/* Catchall MHF creation */
+	OMCI_ATTR(12, 3, 1, OMCI_RW),	/* Catchall sender ID permission */
+};
+
+/* G.988 class 302, Dot1ag MEP */
+static const struct omci_attr_desc omci_dot1ag_mep_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),	/* Layer 2 entity pointer */
+	OMCI_ATTR(14, 2, 1, OMCI_RW_SC),	/* Layer 2 type */
+	OMCI_ATTR(13, 3, 2, OMCI_RW_SC),	/* MA pointer */
+	OMCI_ATTR(12, 5, 2, OMCI_RW_SC),	/* MEP ID */
+	OMCI_ATTR(11, 7, 1, OMCI_RW_SC),	/* MEP control */
+	OMCI_ATTR(10, 8, 2, OMCI_RW_SC),	/* Primary VLAN */
+	OMCI_ATTR(9, 10, 1, OMCI_RW_SC),	/* Administrative state */
+	OMCI_ATTR(8, 11, 1, OMCI_RW_SC),	/* CCM and LTM priority */
+	OMCI_ATTR(7, 12, 8, OMCI_RW_SC),	/* Egress identifier */
+	OMCI_ATTR(6, 20, 24, OMCI_RW),	/* Peer MEP IDs */
+	OMCI_ATTR(5, 44, 1, OMCI_RW_SC),	/* ETH-AIS control */
+	OMCI_ATTR(4, 45, 1, OMCI_RW_SC),	/* Fault alarm threshold */
+	OMCI_ATTR(3, 46, 2, OMCI_RW),	/* Alarm declaration soak time */
+	OMCI_ATTR(2, 48, 2, OMCI_RW),	/* Alarm clear soak time */
+};
+
+/* G.988 class 305, Dot1ag CFM stack */
+static const struct omci_attr_desc omci_dot1ag_cfm_stack_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Layer 2 type */
+};
+
+/* G.988 class 306, Dot1ag chassis - management info */
+static const struct omci_attr_desc omci_dot1ag_chassis_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* Chassis ID length */
+	OMCI_ATTR(14, 1, 1, OMCI_RW),	/* Chassis ID subtype */
+	OMCI_ATTR(13, 2, 25, OMCI_RW),	/* Chassis ID part 1 */
+	OMCI_ATTR(12, 27, 25, OMCI_RW),	/* Chassis ID part 2 */
+	OMCI_ATTR(11, 52, 1, OMCI_RW),	/* Management address domain length */
+	OMCI_ATTR(10, 53, 25, OMCI_RW),	/* Management address domain 1 */
+	OMCI_ATTR(9, 78, 25, OMCI_RW),	/* Management address domain 2 */
+	OMCI_ATTR(8, 103, 1, OMCI_RW),	/* Management address length */
+	OMCI_ATTR(7, 104, 25, OMCI_RW),	/* Management address 1 */
+	OMCI_ATTR(6, 129, 25, OMCI_RW),	/* Management address 2 */
+};
+
+/* G.988 class 307, Octet string */
+static const struct omci_attr_desc omci_octet_string_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW),	/* Length */
+	OMCI_ATTR(14, 2, 25, OMCI_RW),	/* Part 1 */
+	OMCI_ATTR(13, 27, 25, OMCI_RW),	/* Part 2 */
+	OMCI_ATTR(12, 52, 25, OMCI_RW),	/* Part 3 */
+	OMCI_ATTR(11, 77, 25, OMCI_RW),	/* Part 4 */
+	OMCI_ATTR(10, 102, 25, OMCI_RW),	/* Part 5 */
+	OMCI_ATTR(9, 127, 25, OMCI_RW),	/* Part 6 */
+	OMCI_ATTR(8, 152, 25, OMCI_RW),	/* Part 7 */
+	OMCI_ATTR(7, 177, 25, OMCI_RW),	/* Part 8 */
+	OMCI_ATTR(6, 202, 25, OMCI_RW),	/* Part 9 */
+	OMCI_ATTR(5, 227, 25, OMCI_RW),	/* Part 10 */
+	OMCI_ATTR(4, 252, 25, OMCI_RW),	/* Part 11 */
+	OMCI_ATTR(3, 277, 25, OMCI_RW),	/* Part 12 */
+	OMCI_ATTR(2, 302, 25, OMCI_RW),	/* Part 13 */
+	OMCI_ATTR(1, 327, 25, OMCI_RW),	/* Part 14 */
+	OMCI_ATTR(0, 352, 25, OMCI_RW),	/* Part 15 */
+};
+
+/*
+ * G.988 class 308, General purpose buffer. A Get of a table returns its size,
+ * which stays 0 as nothing writes to the buffer.
+ */
+static const struct omci_attr_desc omci_general_purpose_buffer_attrs[] = {
+	OMCI_ATTR(15, 0, 4, OMCI_RW_SC),	/* Maximum size */
+	OMCI_ATTR(14, 4, 4, OMCI_R),	/* Buffer table */
+};
+
+/* G.988 class 332, Enhanced security control */
+static const struct omci_attr_desc omci_enhanced_security_attrs[] = {
+	OMCI_ATTR(15, 0, 16, OMCI_W),	/* OLT crypto capabilities */
+	OMCI_ATTR(13, 16, 1, OMCI_RW),	/* OLT challenge status */
+	OMCI_ATTR(12, 17, 1, OMCI_R),	/* ONU selected crypto capabilities */
+	OMCI_ATTR(8, 18, 1, OMCI_RW),	/* OLT result status */
+	OMCI_ATTR(7, 19, 1, OMCI_R),	/* ONU authentication status */
+	OMCI_ATTR(6, 20, 16, OMCI_R),	/* Master session key name */
+	OMCI_ATTR(4, 36, 2, OMCI_R),	/* Effective key length */
+};
+
+/* G.988 class 335, Simple network management protocol (SNMP) configuration data */
+static const struct omci_attr_desc omci_snmp_config_data_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_RW_SC),	/* SNMP version */
+	OMCI_ATTR(14, 2, 2, OMCI_RW_SC),	/* SNMP agent address */
+	OMCI_ATTR(13, 4, 4, OMCI_RW_SC),	/* SNMP server address */
+	OMCI_ATTR(12, 8, 2, OMCI_RW_SC),	/* SNMP server port */
+	OMCI_ATTR(11, 10, 2, OMCI_RW_SC),	/* Security name pointer */
+	OMCI_ATTR(10, 12, 2, OMCI_RW_SC),	/* Community for read */
+	OMCI_ATTR(9, 14, 2, OMCI_RW_SC),	/* Community for write */
+	OMCI_ATTR(8, 16, 2, OMCI_RW_SC),	/* Sys name pointer */
+};
+
+/* G.988 class 342, TCP/UDP performance monitoring history data */
+static const struct omci_attr_desc omci_tcp_udp_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 2, OMCI_R),	/* Socket failed */
+	OMCI_ATTR(12, 5, 2, OMCI_R),	/* Listen failed */
+	OMCI_ATTR(11, 7, 2, OMCI_R),	/* Bind failed */
+	OMCI_ATTR(10, 9, 2, OMCI_R),	/* Accept failed */
+	OMCI_ATTR(9, 11, 2, OMCI_R),	/* Select failed */
+};
+
+/* G.988 class 343, Energy consumption performance monitoring history data */
+static const struct omci_attr_desc omci_energy_pm_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 4, OMCI_R),	/* Doze time */
+	OMCI_ATTR(12, 7, 4, OMCI_R),	/* Cyclic sleep time */
+	OMCI_ATTR(11, 11, 4, OMCI_R),	/* Watchful sleep time */
+};
+
+/* G.988 class 347, IPv6 host config data */
+static const struct omci_attr_desc omci_ipv6_host_config_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* IP options */
+	OMCI_ATTR(14, 1, 6, OMCI_R),	/* MAC address */
+	OMCI_ATTR(13, 7, 25, OMCI_RW),	/* ONU identifier */
+	OMCI_ATTR(12, 32, 16, OMCI_R),	/* IPv6 link-local address */
+	OMCI_ATTR(11, 48, 16, OMCI_RW),	/* IPv6 address */
+	OMCI_ATTR(10, 64, 16, OMCI_RW),	/* Default router */
+	OMCI_ATTR(9, 80, 16, OMCI_RW),	/* Primary DNS */
+	OMCI_ATTR(8, 96, 16, OMCI_RW),	/* Secondary DNS */
+	OMCI_ATTR(4, 112, 25, OMCI_R),	/* DUID */
+	OMCI_ATTR(3, 137, 17, OMCI_RW),	/* On-link prefix */
+	OMCI_ATTR(1, 154, 2, OMCI_RW),	/* Relay agent options */
+};
+
+/* G.988 class 348, MAC bridge port ICMPv6 process pre-assign table */
+static const struct omci_attr_desc omci_bridge_port_icmpv6_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* ICMPv6 error messages */
+	OMCI_ATTR(14, 1, 1, OMCI_RW),	/* ICMPv6 informational messages */
+	OMCI_ATTR(13, 2, 1, OMCI_RW),	/* Router solicitation */
+	OMCI_ATTR(12, 3, 1, OMCI_RW),	/* Router advertisement */
+	OMCI_ATTR(11, 4, 1, OMCI_RW),	/* Neighbour solicitation */
+	OMCI_ATTR(10, 5, 1, OMCI_RW),	/* Neighbour advertisement */
+	OMCI_ATTR(9, 6, 1, OMCI_RW),	/* Redirect */
+	OMCI_ATTR(8, 7, 1, OMCI_RW),	/* Multicast listener query */
+	OMCI_ATTR(7, 8, 1, OMCI_RW),	/* Unknown ICMPv6 */
+};
+
+/* G.988 class 426, Threshold data 64-bit */
+static const struct omci_attr_desc omci_threshold_data_64_attrs[] = {
+	OMCI_ATTR(15, 0, 8, OMCI_RW),	/* Threshold value 1 */
+	OMCI_ATTR(14, 8, 8, OMCI_RW),	/* Threshold value 2 */
+	OMCI_ATTR(13, 16, 8, OMCI_RW),	/* Threshold value 3 */
+	OMCI_ATTR(12, 24, 8, OMCI_RW),	/* Threshold value 4 */
+	OMCI_ATTR(11, 32, 8, OMCI_RW),	/* Threshold value 5 */
+	OMCI_ATTR(10, 40, 8, OMCI_RW),	/* Threshold value 6 */
+	OMCI_ATTR(9, 48, 8, OMCI_RW),	/* Threshold value 7 */
+	OMCI_ATTR(8, 56, 8, OMCI_RW),	/* Threshold value 8 */
+	OMCI_ATTR(7, 64, 8, OMCI_RW),	/* Threshold value 9 */
+	OMCI_ATTR(6, 72, 8, OMCI_RW),	/* Threshold value 10 */
+	OMCI_ATTR(5, 80, 8, OMCI_RW),	/* Threshold value 11 */
+	OMCI_ATTR(4, 88, 8, OMCI_RW),	/* Threshold value 12 */
+	OMCI_ATTR(3, 96, 8, OMCI_RW),	/* Threshold value 13 */
+	OMCI_ATTR(2, 104, 8, OMCI_RW),	/* Threshold value 14 */
+};
+
+/* G.988 class 440, Time Status Message */
+static const struct omci_attr_desc omci_time_status_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW),	/* Domain number */
+	OMCI_ATTR(14, 1, 1, OMCI_RW),	/* Flag field */
+	OMCI_ATTR(13, 2, 2, OMCI_RW),	/* Current UTC offset */
+	OMCI_ATTR(12, 4, 1, OMCI_RW),	/* Priority 1 */
+	OMCI_ATTR(11, 5, 1, OMCI_RW),	/* Clock class */
+	OMCI_ATTR(10, 6, 1, OMCI_RW),	/* Accuracy */
+	OMCI_ATTR(9, 7, 2, OMCI_RW),	/* Offset scaled log variance */
+	OMCI_ATTR(8, 9, 1, OMCI_RW),	/* Priority 2 */
+	OMCI_ATTR(7, 10, 8, OMCI_RW),	/* Grandmaster ID */
+	OMCI_ATTR(6, 18, 2, OMCI_RW),	/* Steps removed */
+	OMCI_ATTR(5, 20, 1, OMCI_RW),	/* Time source */
+};
+
+/* G.988 class 441, ONU3-G */
+static const struct omci_attr_desc omci_onu3_g_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Flash memory performance value */
+	OMCI_ATTR(14, 1, 1, OMCI_R),	/* Latest restart reason */
+	OMCI_ATTR(13, 2, 2, OMCI_R),	/* Total number of status snapshots */
+	OMCI_ATTR(12, 4, 2, OMCI_R),	/* Number of valid status snapshots */
+	OMCI_ATTR(11, 6, 2, OMCI_R),	/* Next status snapshot index */
+	OMCI_ATTR(9, 8, 1, OMCI_W),	/* Snap action */
+	OMCI_ATTR(7, 9, 1, OMCI_W),	/* Reset action */
+	OMCI_ATTR(6, 10, 1, OMCI_R),	/* Enhanced mode */
+};
+
+/* G.988 class 457, ONU time configuration */
+static const struct omci_attr_desc omci_onu_time_config_attrs[] = {
+	OMCI_ATTR(15, 0, 7, OMCI_R),	/* Current local ONU time */
+	OMCI_ATTR(14, 7, 2, OMCI_RW),	/* Time qualification block */
+};
+
+/* G.988 class 458, IP host performance monitoring history data part 2 */
+static const struct omci_attr_desc omci_ip_host_pm_2_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
+	OMCI_ATTR(14, 1, 2, OMCI_RW_SC),	/* Threshold data 1/2 ID */
+	OMCI_ATTR(13, 3, 4, OMCI_R),	/* DHCP attempts */
+	OMCI_ATTR(12, 7, 4, OMCI_R),	/* DHCP acks received */
+	OMCI_ATTR(11, 11, 4, OMCI_R),	/* DHCP nacks */
+	OMCI_ATTR(10, 15, 2, OMCI_R),	/* DHCP response errors */
+	OMCI_ATTR(9, 17, 2, OMCI_R),	/* DHCP responses incomplete */
+};
+
+/* G.988 class 460, ONU4-G */
+static const struct omci_attr_desc omci_onu4_g_attrs[] = {
+	OMCI_ATTR(15, 0, 2, OMCI_R),	/* Sustained downstream MAC client rate */
+	OMCI_ATTR(14, 2, 2, OMCI_R),	/* Downstream RAB size */
+	OMCI_ATTR(13, 4, 2, OMCI_R),	/* Sustained upstream MAC client rate */
+	OMCI_ATTR(12, 6, 2, OMCI_R),	/* Upstream RAB size */
+};
+
 /* G.988 class 425, Ethernet frame extended PM 64-bit */
 static const struct omci_attr_desc omci_ethernet_frame_ext_pm_64_attrs[] = {
 	OMCI_ATTR(15, 0, 1, OMCI_R),	/* Interval end time */
@@ -2475,8 +2971,9 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_NATIVE,
 		      omci_software_image_attrs),
 	STANDARD_DESC(OMCI_CLASS_CARDHOLDER, "Cardholder", STANDARD_ACTIONS,
-		      OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10),
-		      44, OMCI_CLASS_CATEGORY_EQUIPMENT,
+		      OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 10) | OMCI_GENMASK(8, 7),
+		      OMCI_GENMASK(15, 10), 47, OMCI_CLASS_CATEGORY_EQUIPMENT,
 		      OMCI_CLASS_SUPPORT_NATIVE, omci_cardholder_attrs),
 	STANDARD_DESC(OMCI_CLASS_CIRCUIT_PACK, "Circuit pack", STANDARD_ACTIONS,
 		      OMCI_ME_F_ONU_CREATED, OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2),
@@ -2797,6 +3294,249 @@ static const struct omci_me_desc omci_me_descs[] = {
 		      OMCI_ONU_MANUFACTURING_DATA_ATTR_MASK, 100,
 		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_NATIVE,
 		      omci_onu_manufacturing_data_attrs),
+	STANDARD_DESC(OMCI_CLASS_MAC_BRIDGE_PORT_DESIGNATION_DATA,
+		      "MAC bridge port designation data",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 25,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_bridge_port_designation_attrs),
+	STANDARD_DESC(OMCI_CLASS_IP_HOST_PM,
+		      "IP host performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 19,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_ip_host_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1X_PORT_EXT,
+		      "Dot1X port extension package",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 4), OMCI_GENMASK(15, 4), 15,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1x_port_ext_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1X_CONFIG_PROFILE,
+		      "Dot1X configuration profile",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 90,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1x_config_profile_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1X_PM,
+		      "Dot1X performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2), 51,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1x_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_RADIUS_PM,
+		      "Radius performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 27,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_radius_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_MD,
+		      "Dot1ag maintenance domain",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10), 54,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_md_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_MA,
+		      "Dot1ag maintenance association",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 9), OMCI_GENMASK(15, 9), 79,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_ma_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_DEFAULT_MD_LEVEL,
+		      "Dot1ag default MD level",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 4,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_default_md_level_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_MEP,
+		      "Dot1ag MEP",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2), 50,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_mep_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_CFM_STACK,
+		      "Dot1ag CFM stack",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_BIT(15), OMCI_BIT(15), 1,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_cfm_stack_attrs),
+	STANDARD_DESC(OMCI_CLASS_DOT1AG_CHASSIS,
+		      "Dot1ag chassis - management info",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 6), OMCI_GENMASK(15, 6), 154,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_dot1ag_chassis_attrs),
+	STANDARD_DESC(OMCI_CLASS_OCTET_STRING,
+		      "Octet string",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 377,
+		      OMCI_CLASS_CATEGORY_MANAGEMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_octet_string_attrs),
+	STANDARD_DESC(OMCI_CLASS_GENERAL_PURPOSE_BUFFER,
+		      "General purpose buffer",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 14), OMCI_BIT(15), 8,
+		      OMCI_CLASS_CATEGORY_MANAGEMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_general_purpose_buffer_attrs),
+	STANDARD_DESC(OMCI_CLASS_ENHANCED_SECURITY_CONTROL,
+		      "Enhanced security control",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_BIT(15) | OMCI_GENMASK(13, 12) | OMCI_GENMASK(8, 6) | OMCI_BIT(4),
+		      OMCI_GENMASK(13, 12) | OMCI_GENMASK(8, 6) | OMCI_BIT(4), 38,
+		      OMCI_CLASS_CATEGORY_SECURITY, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_enhanced_security_attrs),
+	STANDARD_DESC(OMCI_CLASS_SNMP_CONFIG_DATA,
+		      "Simple network management protocol (SNMP) configuration data",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 8), OMCI_GENMASK(15, 8), 18,
+		      OMCI_CLASS_CATEGORY_MANAGEMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_snmp_config_data_attrs),
+	STANDARD_DESC(OMCI_CLASS_TCP_UDP_PM,
+		      "TCP/UDP performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 9), OMCI_GENMASK(15, 9), 13,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_tcp_udp_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_ENERGY_PM,
+		      "Energy consumption performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 15,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_energy_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_IPV6_HOST_CONFIG_DATA,
+		      "IPv6 host config data",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 8) | OMCI_GENMASK(4, 3) | OMCI_BIT(1),
+		      OMCI_GENMASK(15, 8) | OMCI_GENMASK(4, 3) | OMCI_BIT(1), 156,
+		      OMCI_CLASS_CATEGORY_LAYER3, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_ipv6_host_config_attrs),
+	STANDARD_DESC(OMCI_CLASS_MAC_BRIDGE_PORT_ICMPV6,
+		      "MAC bridge port ICMPv6 process pre-assign table",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 7), OMCI_GENMASK(15, 7), 9,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_bridge_port_icmpv6_attrs),
+	STANDARD_DESC(OMCI_CLASS_THRESHOLD_DATA_64,
+		      "Threshold data 64-bit",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2), 112,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_threshold_data_64_attrs),
+	STANDARD_DESC(OMCI_CLASS_TIME_STATUS_MESSAGE,
+		      "Time Status Message",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 5), OMCI_GENMASK(15, 5), 21,
+		      OMCI_CLASS_CATEGORY_MANAGEMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_time_status_attrs),
+	STANDARD_DESC(OMCI_CLASS_ONU3_G,
+		      "ONU3-G",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 11) | OMCI_BIT(9) | OMCI_GENMASK(7, 6),
+		      OMCI_GENMASK(15, 11) | OMCI_BIT(9) | OMCI_GENMASK(7, 6), 11,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_onu3_g_attrs),
+	STANDARD_DESC(OMCI_CLASS_ONU_TIME_CONFIG,
+		      "ONU time configuration",
+		      STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 9,
+		      OMCI_CLASS_CATEGORY_MANAGEMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_onu_time_config_attrs),
+	STANDARD_DESC(OMCI_CLASS_IP_HOST_PM_2,
+		      "IP host performance monitoring history data part 2",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 9), OMCI_GENMASK(15, 9), 19,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_ip_host_pm_2_attrs),
+	STANDARD_DESC(OMCI_CLASS_ONU4_G,
+		      "ONU4-G",
+		      OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
+		      OMCI_GENMASK(15, 12), OMCI_GENMASK(15, 12), 8,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_PARSED,
+		      omci_onu4_g_attrs),
+	STANDARD_DESC(OMCI_CLASS_LOGICAL_NX64_CTP,
+		      "Logical N x 64 kbit/s sub-port connection termination point (CTP)",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 14,
+		      OMCI_CLASS_CATEGORY_LEGACY, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_logical_nx64_ctp_attrs),
+	STANDARD_DESC(OMCI_CLASS_CES_SERVICE_PROFILE,
+		      "CES service profile",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 3,
+		      OMCI_CLASS_CATEGORY_LEGACY, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_ces_service_profile_attrs),
+	STANDARD_DESC(OMCI_CLASS_IP_ROUTER_SERVICE_PROFILE,
+		      "IP router service profile",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 5,
+		      OMCI_CLASS_CATEGORY_LEGACY, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_ip_router_service_profile_attrs),
+	STANDARD_DESC(OMCI_CLASS_MGC_CONFIG_DATA,
+		      "MGC config data",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 5), OMCI_GENMASK(15, 5), 45,
+		      OMCI_CLASS_CATEGORY_VOICE, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_mgc_config_data_attrs),
+	STANDARD_DESC(OMCI_CLASS_MGC_PM,
+		      "MGC performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 5), OMCI_BIT(14), 36,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_mgc_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_EQUIPMENT_PROTECTION,
+		      "Equipment protection profile",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 2), 14,
+		      OMCI_CLASS_CATEGORY_EQUIPMENT, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_equipment_protection_attrs),
+	STANDARD_DESC(OMCI_CLASS_MOCA_ETHERNET_PM,
+		      "MoCA Ethernet performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 0), OMCI_BIT(14), 59,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_moca_ethernet_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_MOCA_INTERFACE_PM,
+		      "MoCA interface performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 13), OMCI_BIT(14), 7,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_moca_interface_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_GEM_PORT_PM,
+		      "GEM port performance monitoring history data (obsolete)",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 8), OMCI_BIT(14), 30,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_gem_port_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_PSEUDOWIRE_TP,
+		      "Pseudowire termination point",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 1), OMCI_GENMASK(15, 1), 41,
+		      OMCI_CLASS_CATEGORY_OTHER, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_pseudowire_tp_attrs),
+	STANDARD_DESC(OMCI_CLASS_RTP_PSEUDOWIRE,
+		      "RTP pseudowire parameters",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 10), OMCI_GENMASK(15, 10), 23,
+		      OMCI_CLASS_CATEGORY_OTHER, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_rtp_pseudowire_attrs),
+	STANDARD_DESC(OMCI_CLASS_PSEUDOWIRE_MAINTENANCE,
+		      "Pseudowire maintenance profile",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 19,
+		      OMCI_CLASS_CATEGORY_OTHER, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_pseudowire_maintenance_attrs),
+	STANDARD_DESC(OMCI_CLASS_PSEUDOWIRE_PM,
+		      "Pseudowire performance monitoring history data",
+		      PM_ACTIONS, 0,
+		      OMCI_GENMASK(15, 1), OMCI_BIT(14), 55,
+		      OMCI_CLASS_CATEGORY_PERFORMANCE, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_pseudowire_pm_attrs),
+	STANDARD_DESC(OMCI_CLASS_ETHERNET_FLOW_TP,
+		      "Ethernet flow termination point",
+		      OLT_CREATED_ACTIONS, 0,
+		      OMCI_GENMASK(15, 11), OMCI_GENMASK(15, 11), 16,
+		      OMCI_CLASS_CATEGORY_LAYER2, OMCI_CLASS_SUPPORT_SHADOW,
+		      omci_ethernet_flow_tp_attrs),
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_FLOW_MAPPING,
 		    "Huawei ONU management", OMCI_OLT_PROFILE_HUAWEI,
 		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
@@ -3473,12 +4213,12 @@ static __u8 omci_class_category(__u16 class_id, const char *name)
 	if (class_id <= 7 || class_id == 133 || class_id == 159 ||
 	    class_id == 160 || class_id == 256 || class_id == 257 ||
 	    class_id == 297 || class_id == 331 || class_id == 336 ||
-	    class_id == 441 || class_id == OMCI_CLASS_ONU_MANUFACTURING_DATA)
+	    class_id == 441 || class_id == 456 || class_id == 460)
 		return OMCI_CLASS_CATEGORY_EQUIPMENT;
 	if (class_id == 137 || class_id == 157 || class_id == 158 ||
 	    class_id == 287 || class_id == 288 || class_id == 289 ||
 	    class_id == 307 || class_id == 308 || class_id == 318 ||
-	    class_id == 330 || class_id == 440)
+	    class_id == 330 || class_id == 440 || class_id == 457)
 		return OMCI_CLASS_CATEGORY_MANAGEMENT;
 	if (class_id < 256)
 		return OMCI_CLASS_CATEGORY_LEGACY;

@@ -342,6 +342,163 @@ export const classes = {
 		[ 'interval_end_time', 1 ], [ 'control_block', 16, 'c', 'hex' ],
 		...map(eth_frame_counters, (a) => [ a[0], 8 ])
 	] ],
+	'135': [ 'IP host performance monitoring history data', pm([
+		[ 'icmp_errors', 4 ], [ 'dns_errors', 4 ], [ 'dhcp_timeouts', 2 ],
+		[ 'ip_address_conflicts', 2 ], [ 'out_of_memory', 2 ],
+		[ 'internal_errors', 2 ]
+	]) ],
+	'290': [ 'Dot1X port extension package', [
+		[ 'dot1x_enable', 1 ], [ 'action_register', 1 ],
+		[ 'authenticator_pae_state', 1 ], [ 'backend_authentication_state', 1 ],
+		[ 'admin_controlled_directions', 1 ],
+		[ 'operational_controlled_directions', 1 ],
+		[ 'authenticator_controlled_port_status', 1 ], [ 'quiet_period', 2 ],
+		[ 'server_timeout_period', 2 ], [ 'reauthentication_period', 2 ],
+		[ 'reauthentication_enabled', 1 ], [ 'key_transmission_enabled', 1 ]
+	] ],
+	'291': [ 'Dot1X configuration profile', [
+		[ 'circuit_id_prefix', 2, '', 'hex' ], [ 'fallback_policy', 1 ],
+		[ 'auth_server_1', 2 ], [ 'shared_secret_1', 25, '', 'secret' ],
+		[ 'auth_server_2', 2 ], [ 'shared_secret_2', 25, '', 'secret' ],
+		[ 'auth_server_3', 2 ], [ 'shared_secret_3', 25, '', 'secret' ],
+		[ 'olt_proxy_address', 4, '', 'ip' ], [ 'calling_station_id_format', 2 ]
+	] ],
+	'292': [ 'Dot1X performance monitoring history data', pm([
+		[ 'eapol_frames_received', 4 ], [ 'eapol_frames_transmitted', 4 ],
+		[ 'eapol_start_frames_received', 4 ],
+		[ 'eapol_logoff_frames_received', 4 ],
+		[ 'invalid_eapol_frames_received', 4 ],
+		[ 'eap_response_id_frames_received', 4 ],
+		[ 'eap_response_frames_received', 4 ],
+		[ 'eap_initial_request_frames_transmitted', 4 ],
+		[ 'eap_request_frames_transmitted', 4 ],
+		[ 'eap_length_error_frames_received', 4 ],
+		[ 'eap_success_frames_generated', 4 ],
+		[ 'eap_failure_frames_generated', 4 ]
+	]) ],
+	'293': [ 'Radius performance monitoring history data', pm([
+		[ 'access_request_packets_transmitted', 4 ],
+		[ 'access_request_retransmissions', 4 ],
+		[ 'access_challenge_packets_received', 4 ],
+		[ 'access_accept_packets_received', 4 ],
+		[ 'access_reject_packets_received', 4 ],
+		[ 'invalid_radius_packets_received', 4 ]
+	]) ],
+	'299': [ 'Dot1ag maintenance domain', [
+		[ 'md_level', 1, 'c' ], [ 'md_name_format', 1, 'c' ],
+		[ 'md_name_1', 25, '', 'str' ], [ 'md_name_2', 25, '', 'str' ],
+		[ 'mhf_creation', 1, 'c' ], [ 'sender_id_permission', 1, 'c' ]
+	] ],
+	'300': [ 'Dot1ag maintenance association', [
+		[ 'md_pointer', 2, 'c', 'hex' ], [ 'short_ma_name_format', 1, 'c' ],
+		[ 'short_ma_name_1', 25, '', 'str' ],
+		[ 'short_ma_name_2', 25, '', 'str' ], [ 'ccm_interval', 1, 'c' ],
+		[ 'associated_vlans', 24, '', 'hex' ], [ 'mhf_creation', 1, 'c' ]
+	] ],
+	'301': [ 'Dot1ag default MD level', [
+		[ 'layer_2_type', 1 ], [ 'catchall_level', 1 ],
+		[ 'catchall_mhf_creation', 1 ], [ 'catchall_sender_id_permission', 1 ],
+		[ 'default_md_level_table', 29, 't', 'hex' ]
+	] ],
+	'302': [ 'Dot1ag MEP', [
+		[ 'layer_2_entity_pointer', 2, 'c', 'hex' ], [ 'layer_2_type', 1, 'c' ],
+		[ 'ma_pointer', 2, 'c', 'hex' ], [ 'mep_id', 2, 'c' ],
+		[ 'mep_control', 1, 'c' ], [ 'primary_vlan', 2, 'c' ],
+		[ 'administrative_state', 1, 'c' ], [ 'ccm_and_ltm_priority', 1, 'c' ],
+		[ 'egress_identifier', 8, 'c', 'hex' ],
+		[ 'peer_mep_ids', 24, '', 'hex' ], [ 'eth_ais_control', 1, 'c' ],
+		[ 'fault_alarm_threshold', 1, 'c' ],
+		[ 'alarm_declaration_soak_time', 2 ], [ 'alarm_clear_soak_time', 2 ]
+	] ],
+	'305': [ 'Dot1ag CFM stack', [
+		[ 'layer_2_type', 1 ], [ 'mp_status_table', 18, 't', 'hex' ],
+		[ 'configuration_error_list_table', 5, 't', 'hex' ]
+	] ],
+	'306': [ 'Dot1ag chassis - management info', [
+		[ 'chassis_id_length', 1 ], [ 'chassis_id_subtype', 1 ],
+		[ 'chassis_id_part_1', 25, '', 'str' ],
+		[ 'chassis_id_part_2', 25, '', 'str' ],
+		[ 'management_address_domain_length', 1 ],
+		[ 'management_address_domain_1', 25, '', 'str' ],
+		[ 'management_address_domain_2', 25, '', 'str' ],
+		[ 'management_address_length', 1 ],
+		[ 'management_address_1', 25, '', 'str' ],
+		[ 'management_address_2', 25, '', 'str' ]
+	] ],
+	'307': [ 'Octet string', [
+		[ 'length', 2 ],
+		...map([ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 ],
+		       (n) => [ `part${n}`, 25, '', 'str' ])
+	] ],
+	'308': [ 'General purpose buffer', [
+		[ 'maximum_size', 4, 'c' ], [ 'buffer_table', 1, 't' ]
+	] ],
+	'332': [ 'Enhanced security control', [
+		[ 'olt_crypto_capabilities', 16, '', 'hex' ],
+		[ 'olt_random_challenge_table', 17, 't', 'secret' ],
+		[ 'olt_challenge_status', 1 ], [ 'onu_selected_crypto_capabilities', 1 ],
+		[ 'onu_random_challenge_table', 16, 't', 'secret' ],
+		[ 'onu_authentication_result_table', 16, 't', 'secret' ],
+		[ 'olt_authentication_result_table', 17, 't', 'secret' ],
+		[ 'olt_result_status', 1 ], [ 'onu_authentication_status', 1 ],
+		[ 'master_session_key_name', 16, '', 'secret' ],
+		[ 'broadcast_key_table', 18, 't', 'secret' ], [ 'effective_key_length', 2 ]
+	] ],
+	'335': [ 'Simple network management protocol (SNMP) configuration data', [
+		[ 'snmp_version', 2, 'c' ], [ 'snmp_agent_address', 2, 'c' ],
+		[ 'snmp_server_address', 4, 'c', 'ip' ], [ 'snmp_server_port', 2, 'c' ],
+		[ 'security_name_pointer', 2, 'c', 'hex' ],
+		[ 'community_for_read', 2, 'c', 'hex' ],
+		[ 'community_for_write', 2, 'c', 'hex' ],
+		[ 'sys_name_pointer', 2, 'c', 'hex' ]
+	] ],
+	'342': [ 'TCP/UDP performance monitoring history data', pm([
+		[ 'socket_failed', 2 ], [ 'listen_failed', 2 ], [ 'bind_failed', 2 ],
+		[ 'accept_failed', 2 ], [ 'select_failed', 2 ]
+	]) ],
+	'343': [ 'Energy consumption performance monitoring history data', pm([
+		[ 'doze_time', 4 ], [ 'cyclic_sleep_time', 4 ],
+		[ 'watchful_sleep_time', 4 ]
+	]) ],
+	'347': [ 'IPv6 host config data', [
+		[ 'ip_options', 1 ], [ 'mac_address', 6, '', 'mac' ],
+		[ 'onu_identifier', 25, '', 'str' ],
+		[ 'ipv6_link_local_address', 16, '', 'hex' ],
+		[ 'ipv6_address', 16, '', 'hex' ], [ 'default_router', 16, '', 'hex' ],
+		[ 'primary_dns', 16, '', 'hex' ], [ 'secondary_dns', 16, '', 'hex' ],
+		[ 'current_address_table', 24, 't' ],
+		[ 'current_default_router_table', 16, 't' ],
+		[ 'current_dns_table', 16, 't' ], [ 'duid', 25, '', 'hex' ],
+		[ 'on_link_prefix', 17, '', 'hex' ],
+		[ 'current_on_link_prefix_table', 26, 't' ],
+		[ 'relay_agent_options', 2 ]
+	] ],
+	'348': [ 'MAC bridge port ICMPv6 process pre-assign table', [
+		[ 'icmpv6_error_messages', 1 ], [ 'icmpv6_informational_messages', 1 ],
+		[ 'router_solicitation', 1 ], [ 'router_advertisement', 1 ],
+		[ 'neighbour_solicitation', 1 ], [ 'neighbour_advertisement', 1 ],
+		[ 'redirect', 1 ], [ 'multicast_listener_query', 1 ],
+		[ 'unknown_icmpv6', 1 ]
+	] ],
+	'426': [ 'Threshold data 64-bit', counters([
+		't1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10', 't11', 't12', 't13', 't14'
+	], 8) ],
+	'440': [ 'Time Status Message', [
+		[ 'domain_number', 1 ], [ 'flag_field', 1 ],
+		[ 'current_utc_offset', 2 ], [ 'priority_1', 1 ], [ 'clock_class', 1 ],
+		[ 'accuracy', 1 ], [ 'offset_scaled_log_variance', 2 ],
+		[ 'priority_2', 1 ], [ 'grandmaster_id', 8, '', 'hex' ],
+		[ 'steps_removed', 2 ], [ 'time_source', 1 ]
+	] ],
+	'441': [ 'ONU3-G', [
+		[ 'flash_memory_performance_value', 1 ], [ 'latest_restart_reason', 1 ],
+		[ 'total_number_of_status_snapshots', 2 ],
+		[ 'number_of_valid_status_snapshots', 2 ],
+		[ 'next_status_snapshot_index', 2 ],
+		[ 'status_snapshot_record_table', 1, 't' ], [ 'snap_action', 1 ],
+		[ 'most_recent_status_snapshot', 1, 't' ], [ 'reset_action', 1 ],
+		[ 'enhanced_mode', 1 ]
+	] ],
 	'456': [ 'ONU manufacturing data', [
 		[ 'manufacturer_name', 25, '', 'str' ],
 		[ 'serial_number_1', 25, '', 'str' ],
@@ -349,6 +506,19 @@ export const classes = {
 		[ 'manufacturing_date', 25, '', 'str' ],
 		[ 'hardware_revision', 25, '', 'str' ],
 		[ 'firmware_revision', 25, '', 'str' ]
+	] ],
+	'457': [ 'ONU time configuration', [
+		[ 'current_local_onu_time', 7 ], [ 'time_qualification_block', 2 ]
+	] ],
+	'458': [ 'IP host performance monitoring history data part 2', pm([
+		[ 'dhcp_attempts', 4 ], [ 'dhcp_acks_received', 4 ],
+		[ 'dhcp_nacks', 4 ], [ 'dhcp_response_errors', 2 ],
+		[ 'dhcp_responses_incomplete', 2 ]
+	]) ],
+	'460': [ 'ONU4-G', [
+		[ 'sustained_downstream_mac_client_rate', 2 ],
+		[ 'downstream_rab_size', 2 ],
+		[ 'sustained_upstream_mac_client_rate', 2 ], [ 'upstream_rab_size', 2 ]
 	] ],
 
 	/* Huawei */
@@ -562,6 +732,92 @@ export const classes = {
 		[ 'ethernet_passive_optical_network_capability_extension', 1 ],
 		[ 'ethernet_passive_optical_network_setup_extension', 1 ],
 		[ 'missing_consecutive_bursts_threshold', 4 ]
+	] ],
+	'13': [ 'Logical N x 64 kbit/s CTP', [
+		[ 'physical_path_ptr', 2, 'c', 'hex' ], [ 'slot_list', 12, 'c', 'hex' ]
+	] ],
+	'21': [ 'CES service profile', [
+		[ 'cdv_tolerance', 2, 'c' ], [ 'channel_associated_signalling', 1, 'c' ]
+	] ],
+	'68': [ 'IP router service profile', numbered([ 1, 1, 1, 1, 1 ]) ],
+	'155': [ 'MGC config data', [
+		[ 'primary_mgc_ptr', 2, 'c', 'hex' ], [ 'secondary_mgc_ptr', 2, 'c', 'hex' ],
+		[ 'tcp_udp_ptr', 2, 'c', 'hex' ], [ 'version', 1, 'c' ],
+		[ 'message_format', 1, 'c' ], [ 'max_retry_time', 2 ],
+		[ 'max_retry_attempts', 2, 'c' ], [ 'service_change_delay', 2 ],
+		[ 'termination_id_base', 25, '', 'str' ], [ 'softswitch', 4, 'c' ],
+		[ 'message_id_ptr', 2, 'c', 'hex' ]
+	] ],
+	'156': [ 'MGC PM history data', [
+		[ 'interval_end_time', 1 ], [ 'threshold_id', 2, 'c', 'hex' ],
+		[ 'received_messages', 4 ], [ 'received_octets', 4 ],
+		[ 'sent_messages', 4 ], [ 'sent_octets', 4 ],
+		[ 'protocol_errors', 4 ], [ 'transport_losses', 4 ],
+		[ 'last_event', 1 ], [ 'last_event_time', 4 ], [ 'last_reset_time', 4 ]
+	] ],
+	'159': [ 'Equipment protection profile', [
+		[ 'protect_slot_1', 1, 'c' ], [ 'protect_slot_2', 1, 'c' ],
+		[ 'working_slot_1', 1, 'c' ], [ 'working_slot_2', 1, 'c' ],
+		[ 'working_slot_3', 1, 'c' ], [ 'working_slot_4', 1, 'c' ],
+		[ 'working_slot_5', 1, 'c' ], [ 'working_slot_6', 1, 'c' ],
+		[ 'working_slot_7', 1, 'c' ], [ 'working_slot_8', 1, 'c' ],
+		[ 'protect_status_1', 1 ], [ 'protect_status_2', 1 ],
+		[ 'revertive', 1, 'c' ], [ 'wait_to_restore', 1, 'c' ]
+	] ],
+	'163': [ 'MoCA Ethernet PM history data', [
+		[ 'interval_end_time', 1 ], [ 'threshold_id', 2, 'c', 'hex' ],
+		[ 'in_unicast', 4 ], [ 'in_discards', 4 ], [ 'in_errors', 4 ],
+		[ 'in_unknown', 4 ], [ 'in_multicast', 4 ], [ 'in_broadcast', 4 ],
+		[ 'in_octets', 4 ], [ 'out_unicast', 4 ], [ 'out_discards', 4 ],
+		[ 'out_errors', 4 ], [ 'out_unknown', 4 ], [ 'out_multicast', 4 ],
+		[ 'out_broadcast', 4 ], [ 'out_octets', 4 ]
+	] ],
+	'164': [ 'MoCA interface PM history data', [
+		[ 'interval_end_time', 1 ], [ 'threshold_id', 2, 'c', 'hex' ],
+		[ 'phy_tx_broadcast_rate', 4 ]
+	] ],
+	'267': [ 'GEM port PM history data', [
+		[ 'interval_end_time', 1 ], [ 'threshold_id', 2, 'c', 'hex' ],
+		[ 'lost_packets', 4 ], [ 'misinserted_packets', 4 ],
+		[ 'received_packets', 5 ], [ 'received_blocks', 5 ],
+		[ 'transmitted_blocks', 5 ], [ 'impaired_blocks', 4 ]
+	] ],
+	'282': [ 'Pseudowire termination point', [
+		[ 'underlying_transport', 1, 'c' ], [ 'service_type', 1, 'c' ],
+		[ 'signalling', 1, 'c' ], [ 'tdm_uni_ptr', 2, 'c', 'hex' ],
+		[ 'north_side_ptr', 2, 'c', 'hex' ], [ 'far_end_ip_ptr', 2, 'c', 'hex' ],
+		[ 'payload_size', 2, 'c' ], [ 'encapsulation_delay', 1, 'c' ],
+		[ 'timing_mode', 1 ], [ 'transmit_circuit_id', 8, '', 'hex' ],
+		[ 'expected_circuit_id', 8, '', 'hex' ], [ 'received_circuit_id', 8, '', 'hex' ],
+		[ 'exception_policy', 2, '', 'hex' ], [ 'arc', 1 ], [ 'arc_interval', 1 ]
+	] ],
+	'283': [ 'RTP pseudowire parameters', [
+		[ 'clock_reference', 2, 'c' ], [ 'timestamp_mode', 1, 'c' ],
+		[ 'payload_type', 2, 'c', 'hex' ], [ 'ssrc', 8, 'c', 'hex' ],
+		[ 'expected_payload_type', 2, 'c', 'hex' ], [ 'expected_ssrc', 8, 'c', 'hex' ]
+	] ],
+	'284': [ 'Pseudowire maintenance profile', [
+		[ 'jitter_buffer_max', 2, 'c' ], [ 'jitter_buffer_desired', 2, 'c' ],
+		[ 'fill_policy', 1, 'c' ], [ 'misconnected_declare', 1, 'c' ],
+		[ 'misconnected_clear', 1, 'c' ], [ 'loss_declare', 1, 'c' ],
+		[ 'loss_clear', 1, 'c' ], [ 'buffer_declare', 1, 'c' ],
+		[ 'buffer_clear', 1, 'c' ], [ 'malformed_declare', 1, 'c' ],
+		[ 'malformed_clear', 1, 'c' ], [ 'r_bit_transmit_set', 1, 'c' ],
+		[ 'r_bit_transmit_clear', 1, 'c' ], [ 'r_bit_receive', 1, 'c' ],
+		[ 'l_bit_receive', 1, 'c' ], [ 'ses_threshold', 2, 'c' ]
+	] ],
+	'285': [ 'Pseudowire PM history data', [
+		[ 'interval_end_time', 1 ], [ 'threshold_id', 2, 'c', 'hex' ],
+		[ 'received_packets', 4 ], [ 'transmitted_packets', 4 ],
+		[ 'missing_packets', 4 ], [ 'misordered_usable', 4 ],
+		[ 'misordered_dropped', 4 ], [ 'buffer_underruns_overruns', 4 ],
+		[ 'malformed_packets', 4 ], [ 'stray_packets', 4 ],
+		[ 'remote_packet_loss', 4 ], [ 'l_bit_packets_transmitted', 4 ],
+		[ 'es', 4 ], [ 'ses', 4 ], [ 'uas', 4 ]
+	] ],
+	'286': [ 'Ethernet flow termination point', [
+		[ 'destination_mac', 6, 'c', 'mac' ], [ 'source_mac', 6, '', 'mac' ],
+		[ 'tag_policy', 1, 'c' ], [ 'tci', 2 ], [ 'loopback', 1 ]
 	] ],
 	/* Huawei */
 	'350': [ 'Huawei ONU management', numbered([ 4, 2, 2, 2, 2, 2, 1, 4, 3, 1, 1, 1, 1, 4, 6, 2 ]) ],

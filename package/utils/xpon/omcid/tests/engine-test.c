@@ -291,6 +291,30 @@ int main(void)
 		request(&odev, 43, 9, OMCI_CLASS_ONU_MANUFACTURING_DATA, 1, create, 2);
 		CHECK(response[8] == 5);
 
+		/* G.988 9.4.4: the counters behind the 16-bit ones keep their place */
+		memset(create, 0, sizeof(create));
+		request(&odev, 44, 4, OMCI_CLASS_IP_HOST_PM, 1, create, 2);
+		CHECK(response[8] == 0);
+		put_unaligned_be16(BIT(13) | BIT(8), create);
+		request(&odev, 45, 9, OMCI_CLASS_IP_HOST_PM, 1, create, 2);
+		CHECK(response[8] == 0 && get_unaligned_be16(response + 9) == (BIT(13) | BIT(8)));
+
+		/* A new general purpose buffer is empty */
+		memset(create, 0, sizeof(create));
+		request(&odev, 48, 4, OMCI_CLASS_GENERAL_PURPOSE_BUFFER, 1, create, 4);
+		CHECK(response[8] == 0);
+		put_unaligned_be16(BIT(14), create);
+		request(&odev, 49, 9, OMCI_CLASS_GENERAL_PURPOSE_BUFFER, 1, create, 2);
+		CHECK(response[8] == 0 && get_unaligned_be16(response + 9) == BIT(14) &&
+		      !get_unaligned_be32(response + 11));
+
+		/* The ONU has no snapshots: no instance, and the OLT cannot create one */
+		put_unaligned_be16(BIT(14), create);
+		request(&odev, 46, 9, OMCI_CLASS_ONU3_G, 0, create, 2);
+		CHECK(response[8] == 5);
+		request(&odev, 47, 4, OMCI_CLASS_ONU3_G, 0, create, 2);
+		CHECK(response[8] == 2);
+
 		/* The OLT can set the expected type of an Ethernet UNI */
 		memset(create, 0, sizeof(create));
 		create[0] = 0x80;

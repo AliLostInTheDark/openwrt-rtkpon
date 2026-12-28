@@ -2012,6 +2012,9 @@ static const struct omci_pm_tca omci_rtp_pm_tca[] = {
 
 static const u8 omci_fec_pm_width[] = { 4, 4, 4, 4, 2 };
 static const u8 omci_gem_ctp_pm_width[] = { 4, 4, 8, 8, 4 };
+static const u8 omci_ip_host_pm_width[] = { 4, 4, 2, 2, 2, 2 };
+static const u8 omci_ip_host_pm2_width[] = { 4, 4, 4, 2, 2 };
+static const u8 omci_tcp_udp_pm_width[] = { 2, 2, 2, 2, 2 };
 static const u8 omci_frame_ext_64_width[] = { 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8 };
 
 /* 9.5.2: received-side errors of the UNI, transmit-side ones where defined */
@@ -2085,6 +2088,15 @@ static const struct omci_pm_class omci_pm_classes[] = {
 	  OMCI_PM_TCA(omci_rtp_pm_tca) },
 	{ .class_id = OMCI_CLASS_SIP_AGENT_PM, .offset = 3, .count = 13 },
 	{ .class_id = OMCI_CLASS_SIP_CALL_INIT_PM, .offset = 3, .count = 5 },
+	{ .class_id = OMCI_CLASS_IP_HOST_PM, .offset = 3, .count = 6,
+	  .width = omci_ip_host_pm_width },
+	{ .class_id = OMCI_CLASS_IP_HOST_PM_2, .offset = 3, .count = 5,
+	  .width = omci_ip_host_pm2_width },
+	{ .class_id = OMCI_CLASS_TCP_UDP_PM, .offset = 3, .count = 5,
+	  .width = omci_tcp_udp_pm_width },
+	{ .class_id = OMCI_CLASS_DOT1X_PM, .offset = 3, .count = 12 },
+	{ .class_id = OMCI_CLASS_RADIUS_PM, .offset = 3, .count = 6 },
+	{ .class_id = OMCI_CLASS_ENERGY_PM, .offset = 3, .count = 3 },
 };
 
 static const struct omci_pm_class *omci_pm_class(u16 class_id)
