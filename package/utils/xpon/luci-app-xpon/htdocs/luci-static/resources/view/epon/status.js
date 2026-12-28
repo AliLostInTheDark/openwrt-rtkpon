@@ -204,8 +204,7 @@ return view.extend({
 		return widgets.page([
 			E('h2', {}, _('EPON Status')),
 			E('div', { 'class': 'cbi-map-descr' }, _('IEEE 802.3ah MPCP registration runs in hardware; OAM discovery and CTC LOID authentication then bring up the data service.')),
-			node,
-			widgets.report()
+			node
 		]);
 	},
 

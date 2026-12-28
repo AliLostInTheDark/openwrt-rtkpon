@@ -199,44 +199,23 @@ return baseclass.extend({
 	},
 
 	/* xpon-report masks serial numbers, passwords and LOIDs by default. */
-	report: function(opts) {
+	report: function() {
 		var downloadFile = this.download;
-		var ts = function() {
-			return new Date().toISOString().replace(/[:.]/g, '-');
-		};
-		var buttons = [
-			E('button', {
-				'class': 'cbi-button cbi-button-action',
-				'type': 'button',
-				'click': ui.createHandlerFn(this, function() {
-					return fs.exec_direct('/usr/sbin/xpon-report', [ '-o', '-' ]).then(function(text) {
-						downloadFile(text, 'xpon-report-%s.txt'.format(ts()), 'text/plain');
-					}).catch(function(e) {
-						ui.addNotification(null, E('p', _('Could not collect the report: %s').format(e.message || e)), 'error');
-					});
-				})
-			}, _('Download diagnostic report'))
-		];
-
-		if (opts && typeof(opts.onSnapshot) == 'function') {
-			buttons.push(E('button', {
-				'class': 'cbi-button cbi-button-neutral',
-				'type': 'button',
-				'click': ui.createHandlerFn(this, function() {
-					return Promise.resolve(opts.onSnapshot()).then(function(payload) {
-						downloadFile(JSON.stringify(payload, null, 2) + '\n',
-							'gpon-snapshot-%s.json'.format(ts()), 'application/json');
-					}).catch(function(e) {
-						ui.addNotification(null, E('p', _('Could not export snapshot: %s').format(e.message || e)), 'error');
-					});
-				})
-			}, _('Download GPON JSON snapshot')));
-		}
 
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Diagnostics')),
 			E('p', {}, _('Collects the PON state, settings and the kernel log into one text file to attach to a bug report. Serial numbers, passwords and LOIDs are masked.')),
-			E('div', { 'class': 'xpon-actions' }, buttons)
+			E('div', { 'class': 'xpon-actions' }, E('button', {
+				'class': 'cbi-button cbi-button-action',
+				'type': 'button',
+				'click': ui.createHandlerFn(this, function() {
+					return fs.exec_direct('/usr/sbin/xpon-report', [ '-o', '-' ]).then(function(text) {
+						downloadFile(text, 'xpon-report-%s.txt'.format(new Date().toISOString().replace(/[:.]/g, '-')), 'text/plain');
+					}).catch(function(e) {
+						ui.addNotification(null, E('p', _('Could not collect the report: %s').format(e.message || e)), 'error');
+					});
+				})
+			}, _('Download diagnostic report')))
 		]);
 	},
 

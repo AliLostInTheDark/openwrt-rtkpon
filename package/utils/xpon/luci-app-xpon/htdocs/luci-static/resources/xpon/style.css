@@ -81,7 +81,8 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 /* Names with an explanation on the left, their values on the right */
 .xpon-rows, .omci-mib-fields { margin: 0; }
 .xpon-row, .omci-mib-fields > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-content: start; gap: 2px 24px; padding: 9px 0; border-top: 1px solid var(--xpon-line); }
-.xpon-row:first-child, .omci-mib-fields > div:first-child { border-top: 0; }
+.xpon-row[hidden] { display: none; }
+.xpon-row:nth-child(1 of :not([hidden])), .omci-mib-fields > div:first-child { border-top: 0; }
 .xpon-row > dt, .omci-mib-fields dt { margin: 0; font-weight: 500; color: inherit; }
 .xpon-row > dd, .omci-mib-fields dd { margin: 0; overflow-wrap: anywhere; }
 .xpon-row > dd { font-weight: 600; }
@@ -178,7 +179,7 @@ details.cbi-section[open] > summary { margin-bottom: 14px; }
 
 @container xpon-page (min-width: 960px) {
 	.xpon-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
-	.xpon-row:nth-child(2) { border-top: 0; }
+	.xpon-row:nth-child(2 of :not([hidden])) { border-top: 0; }
 }
 @container xpon-page (min-width: 1160px) {
 	.xpon-grid:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
