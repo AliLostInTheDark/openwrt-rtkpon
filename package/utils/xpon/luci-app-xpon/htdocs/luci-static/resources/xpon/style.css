@@ -112,7 +112,9 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 .xpon-gauge-value { margin: 4px 0 16px; font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; }
 .xpon-gauge-value small { margin-left: 8px; font-size: 14px; line-height: 1; color: var(--xpon-muted); }
 .xpon-gauge-bar { position: relative; height: 12px; border-radius: 6px; background: var(--xpon-line); }
-.xpon-gauge-window { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: color-mix(in srgb, var(--xpon-ok) 75%, transparent); }
+.xpon-gauge-weak, .xpon-gauge-window { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
+.xpon-gauge-weak { background: var(--xpon-warn); }
+.xpon-gauge-window { background: color-mix(in srgb, var(--xpon-ok) 75%, var(--xpon-idle)); }
 .xpon-gauge-alarm { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--xpon-bad); }
 .xpon-gauge-mark { position: absolute; top: -6px; bottom: -6px; width: 4px; margin-left: -2px; border-radius: 2px; background: currentColor; }
 .xpon-gauge-scale { position: relative; height: 16px; margin: 12px 0; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }

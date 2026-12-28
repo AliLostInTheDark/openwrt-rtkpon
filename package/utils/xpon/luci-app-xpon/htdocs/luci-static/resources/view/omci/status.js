@@ -246,12 +246,17 @@ function steps(status) {
 }
 
 function optics(status) {
-	/* The limits of the module are not in its calibration: these are its ratings. */
+	/*
+	 * The limits of the module are not in its calibration: these are its ratings.
+	 * With FEC, G.984.2 Appendix V expects -30 dBm from a class B+ receiver.
+	 */
+	var corrected = status.fec_downstream == 2;
+
 	return E('div', { 'class': 'xpon-grid' }, [
 		widgets.panel(widgets.gauge({
 			title: _('Received power'), wavelength: '1490 nm', value: widgets.dbm(status.bosa_rx_power_nw), limits: limits.rx,
-			min: -35, max: -5, lo: -27, hi: -8, near: 2, loName: _('sensitivity'), hiName: _('overload'),
-			note: _('Rated receive window, -27 to -8 dBm'), empty: _('No light'), emptyBad: true
+			min: -35, max: -5, lo: -27, hi: -8, near: 2, floor: corrected ? -30 : null, loName: _('rated sensitivity'), hiName: _('overload'),
+			note: corrected ? _('Rated -27 to -8 dBm, works to about -30 dBm with error correction') : _('Rated receive window, -27 to -8 dBm'), empty: _('No light'), emptyBad: true
 		})),
 		widgets.panel(widgets.gauge({
 			title: _('Transmitted power'), wavelength: '1310 nm', value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,

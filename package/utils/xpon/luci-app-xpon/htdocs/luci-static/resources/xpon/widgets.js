@@ -100,13 +100,15 @@ return baseclass.extend({
 	/*
 	 * @g: title, value (or null), unit (dBm by default), wavelength, digits, scale
 	 * min/max, the rated window lo/hi with the names of its edges, how close
-	 * to an edge is worth a warning (near), note, the text for no reading, and
-	 * the module's levels (limits), which replace the rated window when known.
+	 * to an edge is worth a warning (near), the level below lo that still works
+	 * (floor), note, the text for no reading, and the module's levels (limits),
+	 * which replace the rated window when known.
 	 */
 	gauge: function(g) {
 		var span = g.max - g.min, pct = function(v) { return clamp((v - g.min) / span * 100, 0, 100); };
 		var v = g.value, m = g.limits, pill, cls, margin = '', ticks = [], note = g.note, i;
 		var lo = m ? m.warnLo : g.lo, hi = m ? m.warnHi : g.hi;
+		var floor = m ? null : g.floor;
 		var unit = g.unit || 'dBm', digits = g.digits == null ? 2 : g.digits;
 		var distance = function(d) { return '%s %s'.format(d.toFixed(g.unit ? digits : 1), g.unit || 'dB'); };
 		var loName = m ? _('the low warning') : g.loName, hiName = m ? _('the high warning') : g.hiName;
@@ -117,10 +119,13 @@ return baseclass.extend({
 		} else if (m && (v < m.alarmLo || v > m.alarmHi)) {
 			pill = _('Alarm');
 			cls = 'xpon-bad';
+		} else if (floor != null && v < lo && v >= floor) {
+			pill = _('Weak');
+			cls = 'xpon-warn';
 		} else if (v < lo || v > hi) {
 			pill = m ? _('Warning') : v < lo ? _('Below window') : _('Above window');
 			cls = m ? 'xpon-warn' : 'xpon-bad';
-		} else if (!m && Math.min(v - lo, hi - v) < g.near) {
+		} else if (!m && Math.min(floor == null ? v - lo : Infinity, hi - v) < g.near) {
 			pill = _('Near limit');
 			cls = 'xpon-warn';
 		} else {
@@ -148,6 +153,7 @@ return baseclass.extend({
 			E('div', { 'class': 'xpon-gauge-value' }, v == null ? '–' : [ v.toFixed(digits), E('small', {}, g.wavelength ? '%s, %s'.format(unit, g.wavelength) : unit) ]),
 			E('div', { 'class': 'xpon-gauge-bar', 'role': 'img',
 				   'aria-label': '%s: %s'.format(g.title, v == null ? pill : '%s %s'.format(v.toFixed(digits), unit)) }, [
+				floor == null ? '' : E('div', { 'class': 'xpon-gauge-weak', 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(floor), pct((lo + hi) / 2) - pct(floor)) }),
 				E('div', { 'class': 'xpon-gauge-window', 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(lo), pct(hi) - pct(lo)) }),
 				m ? E('div', { 'class': 'xpon-gauge-alarm', 'style': 'left:%.2f%%'.format(pct(m.alarmLo)) }) : '',
 				m ? E('div', { 'class': 'xpon-gauge-alarm', 'style': 'left:%.2f%%'.format(pct(m.alarmHi)) }) : '',
