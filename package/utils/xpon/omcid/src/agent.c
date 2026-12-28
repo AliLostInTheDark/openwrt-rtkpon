@@ -4154,6 +4154,9 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 						&object->extended_vlan.rules[i]))
 					continue;
 				has_rules = true;
+				/* G.988 9.3.13: 3 discards the frame */
+				if (object->extended_vlan.rules[i].tags_to_remove == 3)
+					continue;
 				entry.rule = &object->extended_vlan.rules[i];
 				ret = omci_agent_stage_service_rule_locked(
 					odev, services, lan_port->entity_id,
