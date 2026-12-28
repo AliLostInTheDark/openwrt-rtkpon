@@ -360,12 +360,12 @@ int omci_me_encode_data(const struct omci_me_desc *desc,
 			__u16 mask, __u8 *data, size_t len,
 			__u16 *encoded_mask, size_t *encoded_len);
 #ifdef __KERNEL__
-static inline const char *omci_me_class_name(__u16 class_id)
+static inline const char *omci_me_class_name(__u8 profile, __u16 class_id)
 {
 	return NULL;
 }
 #else
-const char *omci_me_class_name(__u16 class_id);
+const char *omci_me_class_name(__u8 profile, __u16 class_id);
 #endif
 int omci_me_class_get_profile(__u8 profile, __u16 class_id,
 			      struct omci_me_class *class);

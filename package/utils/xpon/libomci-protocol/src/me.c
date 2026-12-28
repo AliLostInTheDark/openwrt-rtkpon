@@ -4658,10 +4658,13 @@ int omci_me_attr_get_profile(__u8 profile, __u16 attr_id,
 	return -ENOENT;
 }
 
-const char *omci_me_class_name(__u16 class_id)
+const char *omci_me_class_name(__u8 profile, __u16 class_id)
 {
+	const struct omci_me_desc *desc = omci_me_lookup_profile(profile, class_id);
 	unsigned int i;
 
+	if (desc)
+		return desc->name;
 	for (i = 0; i < OMCI_ARRAY_SIZE(omci_me_descs); i++)
 		if (omci_me_descs[i].class_id == class_id)
 			return omci_me_descs[i].name;
@@ -4695,7 +4698,7 @@ int omci_me_class_get_profile(__u8 profile, __u16 class_id,
 		return -ENOENT;
 
 	desc = omci_me_lookup_profile(profile, class_id);
-	name = omci_me_class_name(class_id);
+	name = omci_me_class_name(profile, class_id);
 	class->class_id = class_id;
 	class->category = desc ? desc->category :
 			  omci_class_category(class_id, name);

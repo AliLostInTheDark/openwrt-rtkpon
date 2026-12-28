@@ -167,7 +167,8 @@ int omcid_control(struct omcid *ctx, const struct nlmsghdr *request,
 			if (!tb[OMCI_ATTR_CLASS_ID] || !tb[OMCI_ATTR_ENTITY_ID])
 				return -EINVAL;
 			ret = omci_agent_mib_get(&ctx->engine, class_id, entity, &object);
-			name = omci_me_class_name(class_id);
+			name = omci_me_class_name(ctx->engine.agent.profile_effective,
+						  class_id);
 		} else {
 			/* An optional class id limits the walk to that class. */
 			if (tb[OMCI_ATTR_CLASS_ID] &&

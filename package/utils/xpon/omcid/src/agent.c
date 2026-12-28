@@ -2929,7 +2929,8 @@ static u8 omci_agent_get_managed_entity_locked(struct omci_device *odev,
 			continue;
 		switch (attr_mask) {
 		case OMCI_MANAGED_ENTITY_NAME_MASK: {
-			const char *name = omci_me_class_name(entity_id);
+			const char *name = omci_me_class_name(agent->profile_effective,
+							      entity_id);
 			size_t len = strnlen(name, OMCI_CAPABILITY_NAME_LEN);
 
 			if (used + OMCI_CAPABILITY_NAME_LEN > response_capacity)
@@ -8100,7 +8101,8 @@ int omci_agent_mib_next(struct omci_device *odev, u32 index,
 	if (!ret) {
 		memcpy(object, stored, sizeof(*object));
 		*next_index = xa_index + 1;
-		*name = omci_me_class_name(stored->class_id);
+		*name = omci_me_class_name(agent->profile_effective,
+					   stored->class_id);
 	}
 	mutex_unlock(&agent->lock);
 	return ret;

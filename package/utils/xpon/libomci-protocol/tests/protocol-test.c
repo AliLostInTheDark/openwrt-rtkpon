@@ -108,8 +108,8 @@ static void catalogue(void)
 		CHECK(!omci_me_attr_count_profile(profile));
 	}
 	CHECK(classes > 100);
-	CHECK(!strcmp(omci_me_class_name(418), "EFM bonding group"));
-	CHECK(!strcmp(omci_me_class_name(426), "Threshold data 64-bit"));
+	CHECK(!strcmp(omci_me_class_name(OMCI_OLT_PROFILE_GENERIC, 418), "EFM bonding group"));
+	CHECK(!strcmp(omci_me_class_name(OMCI_OLT_PROFILE_GENERIC, 426), "Threshold data 64-bit"));
 }
 
 static void profiles(void)
