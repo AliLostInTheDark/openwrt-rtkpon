@@ -704,9 +704,16 @@ int main(void)
 		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_ONU_G, 0, &object));
 		CHECK(memcmp(object.data, "EVIL", 4) && object.data[29] == 1 && value != 1);
 
-		/* The counter takes the value of the OLT */
+		/* The Set of the counter counts as a change, and 1 follows 255 */
 		request(&odev, 204, 8, OMCI_CLASS_ONU_DATA, 0, sync, sizeof(sync));
-		CHECK(!response[8] && odev.agent.mib_sync == 7);
+		CHECK(!response[8] && odev.agent.mib_sync == 8);
+		sync[2] = 254;
+		request(&odev, 205, 8, OMCI_CLASS_ONU_DATA, 0, sync, sizeof(sync));
+		CHECK(!response[8] && odev.agent.mib_sync == 255);
+		request(&odev, 206, 4, OMCI_CLASS_GAL_ETHERNET_PROFILE, 0x78, sync + 1, 2);
+		CHECK(!response[8] && odev.agent.mib_sync == 1);
+		request(&odev, 207, 9, OMCI_CLASS_ONU_DATA, 0, sync, 2);
+		CHECK(!response[8] && response[11] == 1);
 
 		/* Nothing left to write: no MIB change */
 		before = odev.agent.mib_sync;

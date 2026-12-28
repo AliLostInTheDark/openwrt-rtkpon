@@ -514,9 +514,11 @@ static void omci_agent_set_mib_sync_locked(struct omci_agent *agent, u8 sync)
 		object->data[0] = sync;
 }
 
+/* G.988 I.1.2.2: 1 follows 255, as 0 stands for a MIB without provisioning. */
 static void omci_agent_increment_mib_sync_locked(struct omci_agent *agent)
 {
-	omci_agent_set_mib_sync_locked(agent, (u8)(agent->mib_sync + 1));
+	omci_agent_set_mib_sync_locked(agent, agent->mib_sync == U8_MAX ?
+					      1 : agent->mib_sync + 1);
 }
 
 static int omci_mib_store_locked(struct omci_agent *agent,
@@ -5103,11 +5105,10 @@ static u8 omci_agent_set_locked(struct omci_device *odev, u16 class_id,
 			goto rollback_processing;
 	}
 	object->olt_written = object->origin == OMCI_MIB_ORIGIN_DEFAULT;
-	/* The OLT can write the counter itself. */
+	/* A Set of the counter itself counts too: N becomes N + 1. */
 	if (class_id == OMCI_CLASS_ONU_DATA)
-		omci_agent_set_mib_sync_locked(agent, object->data[0]);
-	else
-		omci_agent_increment_mib_sync_locked(agent);
+		agent->mib_sync = object->data[0];
+	omci_agent_increment_mib_sync_locked(agent);
 	ret = OMCI_RESULT_SUCCESS;
 	goto out_free_previous;
 
