@@ -93,8 +93,8 @@ return baseclass.extend({
 		return limitsCache;
 	},
 
-	panel: function(title, children) {
-		return E('div', { 'class': 'xpon-panel' }, [ title ? E('h4', {}, title) : '' ].concat(children));
+	panel: function(children) {
+		return E('div', { 'class': 'xpon-panel' }, children);
 	},
 
 	/*
@@ -130,7 +130,7 @@ return baseclass.extend({
 
 		if (v != null)
 			margin = (v >= lo ? _('%s above %s').format(distance(v - lo), loName) : _('%s below %s').format(distance(lo - v), loName)) +
-				' · ' +
+				', ' +
 				(v <= hi ? _('%s below %s').format(distance(hi - v), hiName) : _('%s above %s').format(distance(v - hi), hiName));
 		if (m)
 			note = _('Module: warning %.1f to %.1f dBm, alarm %.1f / %.1f dBm').format(m.warnLo, m.warnHi, m.alarmLo, m.alarmHi);

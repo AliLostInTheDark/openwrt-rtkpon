@@ -195,22 +195,22 @@ function line(status) {
 	return E([], [
 		widgets.stages(items, current, status.state >= 6),
 		E('div', { 'class': 'xpon-grid' }, [
-			widgets.panel(null, widgets.gauge({
+			widgets.panel(widgets.gauge({
 				title: _('Received power'), wavelength: '1490 nm', value: widgets.dbm(status.bosa_rx_power_nw), limits: limits.rx,
 				min: -35, max: -5, lo: -27, hi: -8, near: 2, loName: _('sensitivity'), hiName: _('overload'),
 				note: _('Rated receive window, -27 to -8 dBm'), empty: _('No light'), emptyBad: true
 			})),
-			widgets.panel(null, widgets.gauge({
+			widgets.panel(widgets.gauge({
 				title: _('Transmitted power'), wavelength: '1310 nm', value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,
 				min: -2, max: 6, lo: 0, hi: 4, near: 0.5, loName: _('minimum'), hiName: _('maximum'),
 				note: _('Rated launch power, 0 to 4 dBm'), empty: _('Laser off')
 			})),
-			widgets.panel(null, widgets.gauge({
+			widgets.panel(widgets.gauge({
 				title: _('Optics temperature'), value: reading(status.bosa_temperature_mc, 1e3), unit: '°C', digits: 1,
 				min: -50, max: 100, lo: -40, hi: 95, near: 10, loName: _('minimum'), hiName: _('maximum'),
 				note: _('Operating range, -40 to 95 °C'), empty: _('No reading')
 			})),
-			widgets.panel(null, widgets.gauge({
+			widgets.panel(widgets.gauge({
 				title: _('Optics voltage'), value: reading(status.bosa_voltage_uv, 1e6), unit: 'V',
 				min: 2.8, max: 3.8, lo: 2.97, hi: 3.63, near: 0.1, loName: _('minimum'), hiName: _('maximum'),
 				note: _('Operating range, 2.97 to 3.63 V'), empty: _('No reading')
