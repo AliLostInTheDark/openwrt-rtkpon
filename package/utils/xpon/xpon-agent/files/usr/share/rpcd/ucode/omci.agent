@@ -528,6 +528,24 @@ function set_uci_options(values) {
 	uci.commit('omci');
 }
 
+/*
+ * A GPON password as config_get returns it: text, or digits if it is not
+ * printable. UCI can hold the digits in both cases.
+ */
+function password_shown(value) {
+	let text = trim(value);
+
+	if (length(text) != 20 && !match(text, /^hex:/i))
+		return text;
+
+	let digits = lc(replace(replace(text, /^(hex:|0x)/i, ''), /[-:._[:space:]]/g, ''));
+	if (!match(digits, /^[0-9a-f]{20}$/))
+		return text;
+
+	let used = replace(digits, /(00)+$/, '');
+	return match(used, /^([2-6][0-9a-f]|7[0-9a-e])+$/) ? hexdec(used) : digits;
+}
+
 function apply_uci_section(section, device) {
 	let applied = [];
 
@@ -557,6 +575,8 @@ function apply_uci_section(section, device) {
 			value = profile_value(value);
 		else if (spec.name == 'veip-slot' && (value == 'auto' || value == 'default' || value == 'unspecified'))
 			value = 0;
+		else if (spec.name == 'password')
+			value = password_shown(value);
 		/* omcid set most of it from UCI at start, and every write
 		 * costs omcid a checkpoint: set only what differs. */
 		let current = omci.config_get(device, spec.key);
