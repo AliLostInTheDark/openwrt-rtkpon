@@ -1,207 +1,39 @@
-# OpenWrt for the VSOL V2802RH (Realtek RTL9601D)
+# VSOL V2802RH
 
-OpenWrt with Linux 6.18 for the **VSOL V2802RH**, a GPON ONU with two LAN ports, built on
-the Realtek RTL9601D. It connects a fibre line to your router or PC, with GPON and OMCI in
-open code, switching in hardware and settings in LuCI. It runs on a live GPON line with a
-Nokia OLT.
+The VSOL V2802RH is a GPON ONU with two LAN ports, based on the Realtek RTL9601D SoC.
 
-The device is a **bridge**: PPPoE/IPoE, NAT, DHCP and the firewall belong on a router behind
-it. What the OLT provisions, and how it authenticates an ONU, varies by ISP.
+OpenWrt runs on it as a **bridge** between the fibre and the LAN ports. PPPoE, DHCP, NAT
+and the firewall run on a router behind the ONU.
 
-**Before you start:** the install replaces the stock firmware and its bootloader. The only
-way back is a full backup of the flash, and the only way to write it to a board whose U-Boot
-does not start is a CH341A programmer. The backup holds the identity and the laser
-calibration of your unit: keep it private.
-
-## Supported hardware
-
-| | VSOL V2802RH |
-| --- | --- |
-| SoC | Realtek RTL9601D, one RLX5281 core at 300 MHz (MIPS, big-endian) |
-| Memory | 32 MiB DDR2, 4 MiB SPI NOR (Zbit ZB25VQ32) |
-| PON | GPON, Semtech GN25L95 laser driver, calibration from the factory data |
-| Ethernet | LAN1 at 1 Gbit/s (internal PHY), LAN2 at 2.5 Gbit/s (Realtek RTL8221B) |
-| Serial | UART, 115200 8N1, 3.3 V |
+**Warning:** the installation replaces the stock firmware and its bootloader. The stock
+firmware can only be restored from a full backup of the flash. If the bootloader does not
+start, the flash can only be written with an SPI programmer. The backup contains the
+identity and the laser calibration of the unit. Keep it private.
 
 ## Contents
 
-- [Status](#status) and [How it works](#how-it-works)
-- [Stock firmware compared](#stock-firmware-compared) and [Flash layout](#flash-layout)
-- Installation: [Requirements](#requirements), [backup](#1-back-up-the-whole-flash),
+- [Hardware](#hardware) and [Flash layout](#flash-layout)
+- [Supported functions](#supported-functions), [Limitations](#limitations) and
+  [Architecture](#architecture)
+- [Comparison with the stock firmware](#comparison-with-the-stock-firmware)
+- Installation: [Requirements](#requirements), [Backup](#1-back-up-the-flash),
   [U-Boot](#2-install-u-boot), [OpenWrt](#3-install-openwrt)
-- [Configuration](#4-configuration), with the [VLANs](#vlans-read-this-first)
-- [Updates](#updates), [Back to stock](#back-to-stock) and [Recovery](#recovery)
+- [Configuration](#4-configuration)
+- [Updates](#updates), [Return to the stock firmware](#return-to-the-stock-firmware) and
+  [Recovery](#recovery)
 - [Diagnostics](#diagnostics) and [Building](#building)
 - [Credits and license](#credits-and-license)
 
-## Status
+## Hardware
 
-### Working
-
-Tested on a board, the PON features on a line with a Nokia OLT.
-
-| Feature | Notes |
+| | |
 | --- | --- |
-| GPON registration and OMCI | Reaches O5 in about 9 s; Internet over the VLAN of the OLT, also with PPPoE |
-| Hardware switching | The CPU stays at 0 to 1 % at 300 Mbit/s |
-| Transparent and Tagged modes | One service VLAN, tagged by the router or by the ONU |
-| VLAN table per port | LAN1 and LAN2 in different VLANs, the ONU reachable from both |
-| LAN1 at 1G, LAN2 at 2.5G | DSA switch ports |
-| Loop detection | Blocks one of the looped ports, frees it 30 s after the loop is gone |
-| Broadcast limit | 256 frames per second and port |
-| Fibre outage recovery | Forwards again about 6 s after the light is back, after outages of 5 s to 105 s |
-| Power cut recovery | Comes back by itself, and so does a PPPoE session behind it |
-| Optics | GN25L95 with the calibration of the unit; the laser can be switched off |
-| Temperature sensors | SoC and optical module, in LuCI and `/sys`. The scale of the SoC sensor is not calibrated |
-| U-Boot 2026.10 with its own SPL | TFTP boot and recovery on both LAN ports, boot menu |
-| Boot from flash, `sysupgrade` | An update over SSH takes about 2 minutes and keeps the settings |
-| MAC address | From the U-Boot environment; `pon0` uses the next one |
-| LuCI | Overview, settings, LAN VLANs, MIB, diagnostics and PON mode pages |
-
-### Implemented, needs testing
-
-| Feature | What's missing |
-| --- | --- |
-| Install from the stock U-Boot | The steps have been run on one unit, from the U-Boot of this firmware |
-| Back to stock, CH341A restore | Not run on a board |
-| Long runs, OLT reboot | Tested for hours, not for days |
-| OLTs of other vendors | The profiles exist, only a Nokia OLT was available |
-| P-bit to GEM mapping | Needs a line with one GEM port per priority |
-| Control by OLT mode, VLAN translation, upstream priority per port | Need traffic |
-| Multicast | A stream floods to both LAN ports with the tag of the OLT. With IGMP snooping in the bridge, the switch limits it to the ports that asked. Not tried with IPTV |
-| VEIP learning | Any slot, kept across reboots; needs a line that uses another one |
-| Rate limits, MAC limits and ageing from the OLT | Need an OLT that sets them |
-| DHCP limit | 256 frames per second and port |
-| Dying gasp | Sent by the hardware; needs an OLT-side check |
-
-### Not implemented
-
-| Feature | Notes |
-| --- | --- |
-| QinQ | The classifier handles one 802.1Q tag; other rules are refused and listed |
-| Multicast access lists and multicast tags from OMCI | Stored only |
-| Vendor entities of VSOL, Huawei, ZTE, FiberHome and China Unicom OLTs | Stored and read back, but not applied |
-| Some performance counters | Broadcast, undersize, oversize and frame size counts read 0 |
-| EPON | The LuCI switch exists, the driver is GPON only |
-| OMCI software download | |
-| VoIP on the ONU | Voice passes through on its VLAN to a phone or router |
-| Routing, firewall, IPv6, TR-069 | Left out on purpose: the ONU is a bridge |
-
-### Measured performance
-
-| Test | Result |
-| --- | --- |
-| Airtel, 300/300 plan, PC on LAN1 | 300 Mbit/s down, 299 Mbit/s up |
-| LAN1 to LAN2, with the VLAN table | 941 Mbit/s |
-| Power-on to the LAN ports | 28 s |
-| Power-on to O5 | 30 s |
-| Power-on to all services | 45 s |
-
-The plan was the limit of the speed test. A gigabit line has not been measured.
-
-## How it works
-
-The switch of the SoC has the ports `lan1`, `lan2` and `pon0`, which Linux sees through DSA
-and joins in the bridge `br-lan`. Traffic between them stays in the switch. Its classifier
-puts each frame into the GEM port the OLT chose for its VLAN and priority, and adds or
-changes the VLAN tag.
-
-The CPU handles only the management of the ONU and the control messages:
-
-- The xPON core in the kernel registers the ONU with the OLT (PLOAM, states O1 to O7) and
-  keeps the tables of T-CONTs, GEM ports and VLAN rules.
-- `omcid` answers the OMCI messages of the OLT and installs the services through the netlink
-  family `pon`. It can restart without interrupting the traffic.
-- `xpon-agent` connects both to ubus, LuCI and the command line tools.
-
-Frames from the PON side that are addressed to the ONU itself are dropped in the kernel, so
-the management can't be reached from there, without a firewall.
-
-At power-on, SPL sets up the memory and starts U-Boot, which boots the kernel from the
-`firmware` partition. The MAC address comes from the U-Boot environment, the GPON identity
-and the laser calibration from the `factory` partition.
-
-## Stock firmware compared
-
-Stock details come from its V1.1.8 image, a V1.2.0 unit's OMCI dump and registers, and
-flash backups. A web page in the image shows a feature is offered, not that it works.
-"Not measured" means this project hasn't examined that behaviour on stock. What this
-firmware does is described as implemented; see [Status](#status) for what is tested.
-
-### Platform
-
-| | Stock firmware | This firmware |
-| --- | --- | --- |
-| Base system | Closed RTOS, V1.1.8 or V1.2.0 on these units | OpenWrt, Linux 6.18, musl, LuCI |
-| Bootloader | Realtek U-Boot 2011.12 | U-Boot 2026.10 with its own SPL |
-| Source | Closed | All drivers and daemons are source |
-| Management | Vendor web interface, Telnet, TR-069 | LuCI, ubus, SSH |
-| Image | Vendor format, about 2.2 MiB | OpenWrt sysupgrade, about 3.5 MiB of the 3904 KiB limit |
-| Updates | Vendor images | `sysupgrade`, settings kept |
-| Clock | NTP | NTP |
-| System log | Log page | `logread` |
-
-### PON stack
-
-| | Stock firmware | This firmware |
-| --- | --- | --- |
-| GPON activation and PLOAM | Closed | Open xPON core, with a log of what was refused |
-| EPON | Pages present | Not supported by the driver |
-| OMCI | Closed; `omcicli` | `omcid`, restartable, inspected with `omcictl` and LuCI |
-| OLT interoperability | Not shown in its web pages | Auto detect, Nokia/ALCL, Huawei, ZTE, FiberHome, Dasan, Genexis, generic. Tested with Nokia only |
-| Identity | Serial, PLOAM password, LOID, OMCI versions | Taken from the stock data, or set in LuCI |
-| Service provisioning | Stored OMCI configuration plus the OLT's | Only what the OLT sends |
-| OLT reboot request | Not measured | Refused by default, can be allowed |
-| Software download from the OLT | Not measured | Not implemented |
-| Optics | Stock calibration | The same per-unit GN25L95 calibration |
-| Access from the PON side | Not measured | Dropped in the kernel, no firewall needed |
-
-### OMCI MIB as seen by the OLT
-
-ONU-created entities. Stock values are from a live V1.2.0 unit.
-
-| Entity | Stock firmware | This firmware |
-| --- | --- | --- |
-| ONU2-G OMCC version | `0xA0` | `0xA0` by default, configurable |
-| ANI-G T-CONTs | Not measured | 8 |
-| PPTP Ethernet UNIs | 2 | 4 by default, configurable |
-| VEIP | `0x0601` | `0x0601`, then the one the OLT refers to, or set in LuCI |
-| ONU-G traffic management option | 2 | 0 by default, configurable |
-| Private entities | Vendor `VsWan*` | Those of the OLT profile |
-
-### Datapath
-
-| | Stock firmware | This firmware |
-| --- | --- | --- |
-| Mode | Router or bridge | Bridge only |
-| Forwarding | Vendor switch rules; the captured line forwarded one service | In the switch, from the rules the OLT provisions |
-| Multiple VLAN services | Not measured | Yes, up to 96 classifier rows |
-| LAN VLAN control | VLAN and port mapping pages | Simple modes or a per-port VLAN table |
-| P-bit to GEM split | Not shown in its web pages | In hardware |
-| VLAN translation | VLAN mapping page | One tag, for the OLT or set in LuCI |
-| QinQ | Not shown in its web pages | Not supported |
-| Loop detection | Off in the captured registers | On, blocks the port |
-| Storm control | Not measured | Broadcast and DHCP, 256 frames per second and port |
-| Multicast | IGMP proxy, MLD | Flooded; IGMP snooping possible, off by default |
-
-### Diagnostics
-
-| | Stock firmware | This firmware |
-| --- | --- | --- |
-| Tools | `omcicli`, vendor CLI, ping and traceroute pages | `omcictl`, `xpon-diag`, `xpon-report`, ping |
-| OMCI capture | Log download page | On-demand trace |
-| Provisioned services | Basic OMCI page | Full LuCI MIB views, with OLT-written objects marked |
-| Bug report | - | One file, identifiers masked |
-| Refused messages | - | `xpon-diag rejects`, with hints |
-
-### In stock only
-
-This firmware is a bridge by design, so a router behind it does these jobs: WAN (PPPoE,
-DHCP, static), NAT, DMZ, port forwarding, routing, tunnels, DHCP server, DNS, UPnP,
-firewall and DoS filters, ACLs, IP QoS. Also not carried over: TR-069, IGMP proxy, MLD,
-port mirror, EPON, Telnet, and LED and reset button settings.
-
-Neither firmware has VoIP. Voice passes through on its VLAN to a phone or router.
+| SoC | Realtek RTL9601D, one RLX5281 core at 300 MHz (MIPS, big-endian) |
+| RAM | 32 MiB DDR2 |
+| Flash | 4 MiB SPI NOR (Zbit ZB25VQ32) |
+| PON | GPON (ITU-T G.984), 2.488 Gbit/s downstream, 1.244 Gbit/s upstream, Semtech GN25L95 laser driver |
+| Ethernet | LAN1: 1 Gbit/s (internal PHY), LAN2: 2.5 Gbit/s (Realtek RTL8221B) |
+| Serial console | UART, 3.3 V, 115200 8N1 |
 
 ## Flash layout
 
@@ -209,60 +41,161 @@ Neither firmware has VoIP. Voice passes through on its VLAN to a phone or router
 | --- | --- | ---: | --- |
 | `u-boot` | `0x000000` | 172 KiB | SPL, and U-Boot from `0x7000` |
 | `u-boot-env` | `0x02b000` | 4 KiB | U-Boot environment, with the MAC address |
-| `factory` | `0x02c000` | 16 KiB | **Per-unit data:** copies of the stock settings and the optics calibration |
-| `firmware` | `0x030000` | 3904 KiB | Kernel, rootfs, overlay |
+| `factory` | `0x02c000` | 16 KiB | Data of the unit: identity and laser calibration |
+| `firmware` | `0x030000` | 3904 KiB | Kernel, root file system and overlay |
 
-The `factory` partition does not exist on a stock unit. Step 2 creates it from these
-areas of the stock flash:
+The stock flash has no `factory` partition. It is created during the
+[installation of U-Boot](#2-install-u-boot) from these areas of the stock flash:
 
-| In `factory` | From stock | Contents |
+| Offset in `factory` | Offset in the stock flash | Contents |
 | --- | --- | --- |
-| `0x0000` | `0x025000` | Device settings: MAC address, GPON serial, vendor and equipment ID |
-| `0x1000` | `0x3f0000` | User settings: PLOAM password, software versions |
+| `0x0000` | `0x025000` | MAC address, GPON serial number, vendor ID and equipment ID |
+| `0x1000` | `0x3f0000` | PLOAM password and software versions |
 | `0x3c00` | `0x3e3030` | Laser calibration |
 
-Linux keeps `u-boot` and `factory` read-only. Never write one unit's backup to
-another: the calibration and identity belong to that unit.
+`u-boot` and `factory` are read-only in Linux. Do not write the backup of one unit to
+another unit.
+
+## Supported functions
+
+| Function | Details |
+| --- | --- |
+| GPON activation | PLOAM, states O1 to O7, with automatic recovery after a loss of signal |
+| OMCI | ITU-T G.988 agent in user space (`omcid`) |
+| OLT profiles | Automatic, generic, Nokia/ALCL, Huawei, ZTE, FiberHome, Dasan and Genexis |
+| Switching | LAN and PON ports are ports of a DSA switch and forward in hardware |
+| Throughput | Full GPON rate downstream and upstream on LAN2. LAN1 is limited to 1 Gbit/s |
+| VLAN | One 802.1Q tag: pass, add, remove or translate, for all ports or per port |
+| Upstream mapping | By VLAN ID and 802.1p priority to GEM ports, up to 96 classifier rows |
+| Loop detection | Blocks a looped LAN port until 30 seconds after the loop is removed |
+| Storm control | Broadcast and DHCP frames, 256 frames per second and port each |
+| Optics | Calibrated from the data of the unit. The transmitter can be switched off |
+| Monitoring | Temperature of the SoC and the optical module, received and transmitted power |
+| Dying gasp | Sent by the hardware on loss of power |
+| Bootloader | U-Boot with SPL, TFTP boot and recovery on both LAN ports, boot menu |
+| Management | LuCI, SSH, `sysupgrade` |
+
+## Limitations
+
+| Function | State |
+| --- | --- |
+| QinQ | Not supported. Rules with two tags are refused and listed by `xpon-diag rejects` |
+| Multicast | Flooded to both LAN ports. Access lists and multicast tags from OMCI are stored, not applied |
+| Vendor-specific OMCI entities | Stored and readable, not applied |
+| Performance counters | The counters for broadcast, undersize, oversize and frame sizes read 0 |
+| SoC temperature | The scale of the sensor is not calibrated |
+| EPON | Not supported by the driver |
+| OMCI software download | Not supported |
+| VoIP | Not supported on the ONU. Voice traffic passes in its VLAN |
+| Routing, firewall, IPv6, TR-069 | Not included in the image |
+
+These functions are implemented but not verified:
+
+- Interoperability with OLTs other than Nokia/ALCL
+- **Control by OLT** mode, VLAN translation and the upstream priority per LAN port
+- Mapping of 802.1p priorities to separate GEM ports
+- VEIP slots other than `0x0601`
+- Rate limits, MAC address limits and MAC ageing set by the OLT
+- The DHCP part of storm control, and dying gasp as seen by the OLT
+- Multicast services
+- Restoring the stock firmware
+
+## Architecture
+
+The switch of the SoC has the ports `lan1`, `lan2` and `pon0`. Linux controls them through
+DSA and joins them in the bridge `br-lan`. Frames between these ports do not pass through
+the CPU. The classifier of the switch assigns upstream frames to GEM ports and edits the
+VLAN tags.
+
+GPON has a line rate of 2.488 Gbit/s downstream and 1.244 Gbit/s upstream. The usable
+throughput is lower because of the GPON framing and forward error correction. All ONUs on
+the same PON port of the OLT share it. A LAN port needs a 2.5 Gbit/s link to carry the full
+downstream rate, which only LAN2 supports.
+
+- The xPON core in the kernel handles PLOAM and holds the tables of T-CONTs, GEM ports and
+  VLAN rules.
+- `omcid` answers the OMCI messages of the OLT and configures the services through the
+  generic netlink family `pon`. Traffic continues while it restarts.
+- `xpon-agent` provides the ubus interface for LuCI and the command line tools.
+
+The kernel drops frames from the PON side that are addressed to the ONU, so its management
+interfaces are not reachable from the PON side.
+
+SPL initializes the memory and starts U-Boot, which starts the kernel from the `firmware`
+partition. The MAC address comes from the U-Boot environment. `pon0` uses the following
+address.
+
+## Comparison with the stock firmware
+
+The stock columns apply to the versions V1.1.8 and V1.2.0.
+
+| | Stock firmware | OpenWrt |
+| --- | --- | --- |
+| Bootloader | U-Boot 2011.12 | U-Boot 2026.10 with SPL |
+| Source code | Closed | Open |
+| Mode | Router or bridge | Bridge |
+| Management | Web interface, Telnet, TR-069 | LuCI, SSH |
+| Update | Vendor image | `sysupgrade`, keeps the settings |
+| Identity | Serial number, PLOAM password, LOID, versions | The same, from the `factory` partition or the settings |
+| VLAN | VLAN and port mapping pages | One VLAN for all ports, or a table per port |
+| Multicast | IGMP proxy, MLD | Flooded. IGMP snooping is available and off by default |
+| OMCI tools | `omcicli` | `omcictl`, `xpon-diag`, `xpon-report`, LuCI |
+
+Default values of OMCI entities that the ONU creates:
+
+| Entity | Stock firmware | OpenWrt |
+| --- | --- | --- |
+| ONU2-G, OMCC version | `0xA0` | `0xA0`, configurable |
+| ONU-G, traffic management option | 2 | 0, configurable |
+| PPTP Ethernet UNI, instances | 2 | 4, configurable |
+| VEIP, instance | `0x0601` | `0x0601`, then the instance that the OLT refers to, configurable |
+
+These functions of the stock firmware are not available: WAN connections, NAT, DMZ, port
+forwarding, routing, tunnels, DHCP server, DNS, UPnP, firewall, access lists, IP QoS,
+TR-069, IGMP proxy, MLD, port mirroring, Telnet, and the settings of the LEDs and the
+reset button.
 
 ## Requirements
 
-- A 3.3 V USB-UART adapter, Ethernet cable and the normal power supply.
-- A PC with a serial terminal and a TFTP server.
-- A CH341A programmer with a SOIC-8 clip, for the fastest backup and for recovery.
-- These images from the same build, in `bin/targets/realtek/rtl9601/`. All names start
-  with `openwrt-realtek-rtl9601-vsol_v2802rh-`:
-  - `u-boot-with-spl.bin`, the bootloader
-  - `initramfs-kernel.bin`, for a test from RAM
-  - `squashfs-sysupgrade.bin`, for the flash
-  - `u-boot.img`, only for recovery over serial
+- USB serial adapter with 3.3 V levels
+- Ethernet cable and the power supply of the ONU
+- Computer with a serial terminal program, a TFTP server, Python 3 and an SSH client
+- SPI programmer (CH341A) with a SOIC-8 clip. It is optional for the installation and
+  required if the bootloader does not start
 
-Serial runs at **115200, 8N1, no flow control**; do not connect the adapter's VCC.
-Press a key during the 3-second countdown to reach the prompt. It is `9601D#` in the
-stock U-Boot and `U-Boot>` in that of this firmware.
+The build creates these images in `bin/targets/realtek/rtl9601/`. Use images of the same
+build. All names start with `openwrt-realtek-rtl9601-vsol_v2802rh-`:
 
-## 1. Back up the whole flash
+| Image | Purpose |
+| --- | --- |
+| `u-boot-with-spl.bin` | Bootloader |
+| `initramfs-kernel.bin` | System that runs from RAM |
+| `squashfs-sysupgrade.bin` | System for the flash |
+| `u-boot.img` | Recovery over the serial console |
 
-Do this before anything else, while stock is intact. Both methods produce the same
-4194304-byte file. Keep it off the device and private: it holds the unit's serial,
-MACs and calibration.
+Connect GND, RX and TX of the serial adapter, not VCC. Set the terminal to 115200 baud,
+8N1, without flow control. To reach the bootloader prompt, press a key during the countdown
+after power-on. The prompt is `9601D#` in the stock U-Boot and `U-Boot>` in the installed
+one.
 
-Do not take this backup from RAM-booted OpenWrt. If it finds a `rootfs_data`
-partition its overlay setup could format it, and this has not been ruled out on an
-untouched stock flash.
+In the commands below, replace names in angle brackets, such as `<serial port>`. Commands
+in `text` blocks are for the bootloader prompt.
 
-### Option A: CH341A (fastest)
+## 1. Back up the flash
 
-A 4 MiB read typically takes about a minute, against 30 minutes over serial, and
-needs no working firmware or bootloader. It is also the only recovery if U-Boot is
-ever damaged.
+Create the backup while the stock firmware is still installed. Both methods produce a file
+of 4194304 bytes. Store it on another device.
 
-**Wiring and safety**
+Do not create the backup from OpenWrt running in RAM: on the stock flash, OpenWrt can
+format a partition that it takes for its overlay.
 
-- **Remove power and fibre.** Never clip onto a powered board.
-- **Use 3.3 V.** Many black CH341A boards put about 5 V on the data lines even with
-  the 3.3 V jumper set. Measure them, and use a 3.3 V modded board or adapter if so.
-- Find the flash by reading its marking (`ZB25VQ32`), and line up clip pin 1 with
-  the dot on the chip. A reversed clip can kill the chip.
+### Method A: SPI programmer
+
+- **Disconnect the power supply and the fibre.** Do not attach the clip to a powered board.
+- **Use 3.3 V.** Some CH341A programmers drive the data lines with 5 V, even if the supply
+  is set to 3.3 V. Measure the lines first.
+- Identify the flash by its marking `ZB25VQ32`. Align pin 1 of the clip with the dot on the
+  chip. A reversed clip can destroy the chip.
 
 | Pin | Signal | Pin | Signal |
 | ---: | --- | ---: | --- |
@@ -271,83 +204,82 @@ ever damaged.
 | 3 | WP# | 6 | CLK |
 | 4 | GND | 5 | DI |
 
-The programmer powers the board's 3.3 V rail through the clip, so the SoC can also
-wake and hold the bus. If detection is unreliable, reseat the clip, or as a last
-resort lift the chip's VCC pin or desolder it.
+The programmer also supplies the SoC through the clip, and the SoC can then access the
+flash at the same time. If the chip is not detected reliably, reattach the clip. If that
+does not help, disconnect the VCC pin of the chip from the board or remove the chip.
 
-**Read it twice and compare:**
+Read the flash twice and compare the files:
 
 ```sh
-flashrom -p ch341a_spi
-flashrom -p ch341a_spi -r v2802rh-a.bin
-flashrom -p ch341a_spi -r v2802rh-b.bin
-cmp v2802rh-a.bin v2802rh-b.bin && sha256sum v2802rh-a.bin
-wc -c v2802rh-a.bin
+flashrom -p ch341a_spi -r v2802rh-backup.bin
+flashrom -p ch341a_spi -r v2802rh-backup-2.bin
+cmp v2802rh-backup.bin v2802rh-backup-2.bin
 ```
 
-Stop unless the files match and the size is exactly 4194304. Bad clip contact can
-read back consistently wrong, so check that it isn't all `FF` or all `00`.
+Continue only if `cmp` reports no difference and the size is 4194304 bytes. A file that
+contains only `0xFF` or `0x00` bytes is not valid.
 
-**If flashrom doesn't detect the chip:** flashrom 1.7 has no entry for the Zbit
-ZB25VQ32 and can only use it through its generic SFDP detection, if the chip
-answers that. Otherwise use a tool that accepts a manual chip choice, such as
-NeoProgrammer or AsProgrammer, set to a 4 MiB 25-series part. The ID should read
-`5E 40 16`. Don't force a different chip name for a write without first confirming
-that a read matches the serial CRC below.
+flashrom 1.7 has no entry for the ZB25VQ32 and detects it only through SFDP. If detection
+fails, use a program that allows a manual selection of the chip, and select a 4 MiB
+25-series type. The JEDEC ID of the chip is `5E 40 16`. Before you write with a manually
+selected type, confirm that a read with it matches the [CRC of the flash](#check-the-backup).
 
-### Option B: serial from U-Boot (no programmer)
+### Method B: serial console
 
-Read-only, about 30 minutes at 115200. Log the session to a file:
-
-```bash
-picocom -b 115200 --logfile v2802rh-dump.log /dev/ttyUSB0
-```
-
-Test a small read first. If it hangs, stop; don't try other addresses, because a
-bad read can hang this chip.
+The transfer takes about 30 minutes. Enable logging to the file `v2802rh-backup.log` in the
+terminal program, then read a small area:
 
 ```text
 md.b b4000000 40
-crc32 b4000000 400000
+```
+
+If the console stops responding, use method A. Do not read other addresses, because an
+invalid address stops the SoC. Otherwise read the whole flash, and do not type until it is
+complete:
+
+```text
 md.b b4000000 400000
 ```
 
-Don't type during the dump. Note the CRC, then convert the log on the PC:
+Convert the log on the computer:
 
-```bash
+```sh
 python3 -c "
-import re,sys,zlib
+import re,sys
 out=bytearray()
 for l in open(sys.argv[1],errors='ignore'):
     m=re.match(r'\s*([0-9a-f]{8}): ((?:[0-9a-f]{2} ){16})',l)
     if m and int(m[1],16)==0xb4000000+len(out): out+=bytes.fromhex(m[2])
 assert len(out)==0x400000,len(out)
-open(sys.argv[2],'wb').write(out); print('%08x'%zlib.crc32(out))
-" v2802rh-dump.log v2802rh-full-backup.bin
+open(sys.argv[2],'wb').write(out)
+" v2802rh-backup.log v2802rh-backup.bin
 ```
 
-It must print the same CRC as the board.
+### Check the backup
 
-### Check any backup against the board
+Calculate the CRC of the flash at the bootloader prompt:
 
 ```text
 crc32 b4000000 400000
 ```
 
-```bash
-python3 -c "import sys,zlib;print('%08x'%zlib.crc32(open(sys.argv[1],'rb').read()))" v2802rh-full-backup.bin
+Calculate the CRC of the file on the computer:
+
+```sh
+python3 -c "import sys,zlib;print('%08x'%zlib.crc32(open(sys.argv[1],'rb').read()))" v2802rh-backup.bin
 ```
+
+Both values must be the same.
 
 ## 2. Install U-Boot
 
-From here on the stock firmware no longer boots. Do not continue without a backup
-that matches the CRC of the board. Keep the power on until the last check of this
-step has passed.
+After this step the stock firmware no longer starts. Continue only with a backup whose CRC
+matches the flash. Do not disconnect the power supply until the last check of this step has
+passed.
 
-### Save the per-unit data
+### Create the `factory` partition
 
-At the `9601D#` prompt, collect the stock data in RAM and write it to the
-`factory` partition:
+At the `9601D#` prompt, copy the data of the unit to its new location:
 
 ```text
 sf probe 0
@@ -360,25 +292,27 @@ sf write 81000000 2c000 4000
 cmp.b 81000000 b402c000 4000
 ```
 
-`cmp.b` must report that all 16384 bytes were the same. If not, repeat the erase and
-write.
+`cmp.b` must report that 16384 bytes were the same. If not, repeat the last three commands.
 
 ### Write the bootloader
 
-Copy the image into the TFTP root under its full name and work out its size and CRC:
+Copy the image to the root directory of the TFTP server without changing its name. Print
+its size and CRC in hexadecimal:
 
-```bash
-python3 -c "import sys,zlib;d=open(sys.argv[1],'rb').read();print('%x %08x'%(len(d),zlib.crc32(d)))" /srv/tftp/openwrt-realtek-rtl9601-vsol_v2802rh-u-boot-with-spl.bin
+```sh
+python3 -c "import sys,zlib;d=open(sys.argv[1],'rb').read();print('%x %08x'%(len(d),zlib.crc32(d)))" openwrt-realtek-rtl9601-vsol_v2802rh-u-boot-with-spl.bin
 ```
 
-Load it, with `setenv ipaddr ...` and `setenv serverip ...` first if needed:
+Set the addresses of the ONU and the TFTP server, then load the image:
 
 ```text
+setenv ipaddr 192.168.1.1
+setenv serverip 192.168.1.100
 tftp 81000000 openwrt-realtek-rtl9601-vsol_v2802rh-u-boot-with-spl.bin
 crc32 81000000 ${filesize}
 ```
 
-Stop unless the size and CRC match and the size is at most `21000`. Then:
+Continue only if the size and the CRC match and the size is not larger than `21000`:
 
 ```text
 sf erase 0 21000
@@ -386,272 +320,248 @@ sf write 81000000 0 ${filesize}
 cmp.b 81000000 b4000000 ${filesize}
 ```
 
-Only run `reset` when `cmp.b` reports no difference. Otherwise, repeat the erase and
-write from the same RAM copy.
+If `cmp.b` reports a difference, repeat these three commands. The image is still in RAM. If
+it reports no difference, run `reset`.
 
-On its first start, this U-Boot reads the MAC address from `factory` and saves it
-in its environment. Linux has no network without it, so nothing has to be set by hand.
+On its first start, the new U-Boot reads the MAC address from the `factory` partition and
+saves it in its environment.
 
 ## 3. Install OpenWrt
 
-U-Boot has the address `192.168.1.1` and expects the TFTP server at
-`192.168.1.100`. Serve the images under their full names. Without a system in the
-flash, it fetches and writes `squashfs-sysupgrade.bin` by itself, so press a key
-during the countdown if you want to test first.
+U-Boot uses the address `192.168.1.1` and expects the TFTP server at `192.168.1.100`. Copy
+the images to the root directory of the TFTP server without changing their names.
 
-**Test from RAM.** This does not write a system to the flash:
+If the flash contains no system, U-Boot loads and writes `squashfs-sysupgrade.bin`
+automatically. Press a key during the countdown to prevent this.
+
+To start OpenWrt from RAM without writing it to the flash:
 
 ```text
 run boot_tftp
 ```
 
-**Write to flash.** U-Boot checks the image, writes it and compares the result:
+To write OpenWrt to the flash:
 
 ```text
 run boot_tftp_write_production
 ```
 
-If it reports no error, run `reset`. The first boot formats the overlay, which can
-take a minute or two. Keep serial connected until it finishes.
-
-Do not upload these images through the stock web interface.
+U-Boot checks the image, writes it and compares the flash with it. If it reports no error,
+run `reset`. The first start takes longer, because OpenWrt formats the overlay. Do not
+disconnect the power supply during this time.
 
 ## 4. Configuration
 
-The default address is `http://192.168.1.1`, user `root` with no password. Set a
-password first. If your router also uses `192.168.1.0/24`, change the ONU's address.
-Keep an address in the ONU's subnet on your PC or router so you can reach it.
+The default address is `http://192.168.1.1`. The user is `root`, without a password. Set a
+password first. If the router behind the ONU also uses `192.168.1.0/24`, change the address
+of the ONU. A computer or router needs an address in the same subnet to reach the ONU.
 
-The GPON settings are under **PON -> GPON -> Settings**, those of the LAN side under
+The GPON settings are under **PON -> GPON -> Settings**, the settings of the LAN ports under
 **PON -> GPON -> LAN VLANs**.
 
 ### Identity
 
-Without a serial number in the settings, the ONU uses the identity of its stock
-firmware from the `factory` partition: serial number, vendor and equipment ID, PLOAM
-password and versions. Nothing has to be entered for the unit your ISP supplied.
+If no serial number is set, the ONU uses the identity from the `factory` partition: serial
+number, vendor ID, equipment ID, PLOAM password and versions.
 
-To replace another ONT, enter its values under **Settings -> ONU Identity**. As soon as a
-serial number is set there, the stock values are ignored. Enter only what your
-ISP has authorized.
+To use another identity, enter it under **Settings -> ONU Identity**. If a serial number is
+set, the values from the `factory` partition are ignored. Use only an identity that the
+network operator has authorized.
 
-| Setting | What it does | When to set it |
+| Setting | Meaning | Required if |
 | --- | --- | --- |
-| GPON serial number | What the OLT registers the ONU by | If the ISP registered another serial |
-| SLID / GPON password | PLOAM password | If the ISP uses one |
-| LOID, LOID password | Logical ID in ONU-G | If the ISP authenticates by LOID |
-| Vendor ID, equipment ID, hardware and software versions | Identity reported over OMCI | When the OLT checks these against the ONT being replaced |
+| GPON serial number | Identifies the ONU to the OLT | The operator registered another serial number |
+| SLID / GPON password | PLOAM password | The operator authenticates by password |
+| LOID, LOID password | Logical ONU ID in the ONU-G entity | The operator authenticates by LOID |
+| Vendor ID, equipment ID, hardware and software versions | Reported in OMCI | The OLT checks these values |
 
-Local files in `files/` are built into an image, so an image built with a
-`files/etc/config/omci` carries that serial. Don't share such an image.
+### VLAN modes
 
-### VLANs: read this first
+The OLT defines the VLANs of the line. The settings of the ONU define how a LAN port carries
+them. The VLAN IDs are available from the network operator, from the VLAN scan, or from the
+VLAN rules of the OLT, which `omcictl mib show 171` displays.
 
-The OLT decides which VLANs exist on your line. These settings only decide how each
-one reaches your equipment. **Work out the VLAN IDs first:** ask your ISP, read
-**LAN VLANs -> VLAN scan**, or run `omcictl mib show 171`.
-
-The labels describe who does the tagging, and they're easy to misread:
-
-| LuCI label | On the ONU | Your equipment on that port |
+| Mode of a LAN port | Function of the ONU | Frames on the LAN port |
 | --- | --- | --- |
-| **Transparent (router tags)** | Passes the tag unchanged | Sends and receives **tagged** frames |
-| **Tagged (router untagged)** | Adds the tag towards the OLT, removes it towards you | Sends and receives **plain** frames |
+| **Transparent (router tags)** | Passes the VLAN tag unchanged | Tagged |
+| **Tagged (router untagged)** | Adds the VLAN tag upstream and removes it downstream | Untagged |
 
-Only one side may tag. If both do, the frame carries two tags and won't match the service
-you meant it for.
+Only one device may add the tag. If the router also adds it on a port in Tagged mode, the
+frames have two tags and do not match the service.
 
-Choose under **LAN VLANs -> VLAN control -> Control mode**. Only the selected mode
-applies. The settings below the control mode are the same for both.
+**LAN VLANs -> VLAN control -> Control mode** selects one of two methods. Only the selected
+method is active.
 
 | | One service VLAN (simple) | VLAN table (per port) |
 | --- | --- | --- |
-| Use it for | One service, the same on both ports | Several services, or ports that differ |
-| Forwarding | In the switch | In the switch |
-| Management | Reached untagged on the LAN ports | In every VLAN with ONU (CPU) ticked |
-| Risk | Low | You can lock yourself out, so keep serial handy |
+| Purpose | One service on both ports | Several services, or different VLANs per port |
+| Access to the ONU | Untagged on the LAN ports | In each VLAN with **ONU (CPU)** selected |
 
-### Simple mode
+Both methods forward in the switch. An incorrect VLAN table can make the ONU unreachable
+over the network. The serial console remains available.
 
-| Mode | ONU | Router or PC |
+### One service VLAN
+
+| Mode | Setting on the ONU | Setting on the router |
 | --- | --- | --- |
-| **Transparent** (what Automatic selects on this board) | Nothing to set | WAN on a VLAN device, for example `wan.<vid>` |
-| **Tagged** | Set the VLAN ID, and the priority if the ISP asks | Plain WAN, no VLAN |
-| **Control by OLT** | Nothing to set | Plain WAN if the OLT gives untagged traffic a VLAN; otherwise like Transparent |
+| **Transparent** | None | VLAN interface on the WAN port |
+| **Tagged** | VLAN ID, and the priority if the operator requires one | WAN port without a VLAN |
+| **Control by OLT** | None | Depends on the rules of the OLT |
 
-- **Control by OLT** follows ME 171. If the OLT only provisions tagged traffic, the ONU
-  stays transparent, and the router must tag. The switch carries out these rules itself,
-  also those that translate a VLAN.
-- **Tagged** is a VLAN of the bridge that both LAN ports use untagged. It replaces the
-  rows of the VLAN table, and tagged frames of other VLANs do not pass.
-- **VLAN scan** probes for DHCP and PPPoE replies and offers **Use tagged** or **Use
-  transparent** on each result. It can't detect a service that uses a static address or
-  IPv6 only, so no reply doesn't rule a VLAN out.
+- **Automatic** selects Transparent on this device.
+- **Tagged** uses the VLAN untagged on both LAN ports. It replaces the rows of the VLAN
+  table. Tagged frames of other VLANs are not forwarded.
+- **Control by OLT** applies the rules of the OLT (OMCI entity 171), including VLAN
+  translation. If the OLT has rules for tagged frames only, the ONU passes the tags
+  unchanged, and the router must add the tag.
+- **VLAN scan** searches for replies to DHCP and PPPoE requests. It does not find services
+  that use only static addresses or IPv6.
 
 ### VLAN table
 
-Each row is one VLAN. This is the VLAN filtering of the Linux bridge (`bridge-vlan`
-sections in `/etc/config/network`), which the switch does in hardware.
+Each row defines one VLAN. The table uses the VLAN filtering of the Linux bridge
+(`bridge-vlan` sections in `/etc/config/network`), which the switch applies in hardware.
 
-| Column | Choice | Meaning |
+| Column | Value | Meaning |
 | --- | --- | --- |
-| PON | Carried, or Not carried | Whether the VLAN goes to the OLT. Service VLANs must be Carried |
-| LAN1, LAN2 | Not a member | The port doesn't get this VLAN |
-| | Transparent (router tags) | Tagged on the cable. A port can carry many like this |
-| | Tagged (router untagged) | Plain on the cable. **One VLAN per port** |
-| ONU (CPU) | Ticked | The ONU can be reached in this VLAN. At least one VLAN needs it |
+| PON | Carried, Not carried | Defines whether the VLAN is forwarded to the OLT |
+| LAN1, LAN2 | Not a member | The port does not carry the VLAN |
+| | Transparent (router tags) | The port carries the VLAN tagged. Several VLANs per port are possible |
+| | Tagged (router untagged) | The port carries the VLAN untagged. One VLAN per port is possible |
+| ONU (CPU) | Selected | The ONU is reachable in this VLAN. At least one VLAN must have it selected |
 
-For example, with internet on VLAN 100 for a plain router on LAN1, and a router on
-LAN2 that tags for itself:
+Example: VLAN 10 is untagged on LAN1 and tagged on LAN2.
 
 | VLAN | ONU (CPU) | LAN1 | LAN2 | PON |
 | --- | --- | --- | --- | --- |
-| 100 | Ticked | Tagged | Transparent | Carried |
+| 10 | Selected | Tagged | Transparent | Carried |
 
-A port reaches the ONU in each of its VLANs that has ONU (CPU) ticked: with plain frames
-in the VLAN set to Tagged, and with a tag in the others. In the example, LAN1 reaches it
-with plain frames and LAN2 with VLAN 100. This also works when each port is Tagged into a
-different VLAN. The address of the ONU is on the bridge `br-mgmt`, which joins these VLANs
-without forwarding between them. The ONU can't be reached from the PON side in any VLAN.
+In this example the ONU is reachable with untagged frames on LAN1 and with frames of VLAN 10
+on LAN2.
 
-If the table is empty, saving adds VLAN 1 as Tagged on both LAN ports, so that the ONU
-stays reachable. LuCI undoes the change if it can't reach the ONU afterwards.
+The address of the ONU is on the bridge `br-mgmt`. This bridge connects the VLANs that have
+**ONU (CPU)** selected and does not forward between them.
+
+If the table is empty, LuCI adds VLAN 1 as Tagged on both LAN ports when the settings are
+saved. If LuCI cannot reach the ONU after a change, it restores the previous settings.
 
 ### Priority and translation
 
-| Setting | What it does |
+| Setting | Meaning |
 | --- | --- |
-| LAN1, LAN2 upstream priority | Replaces the 802.1p priority of what this port sends to the OLT |
-| Network VLAN:LAN VLAN | Gives a VLAN of the network another ID on the LAN, for example `100:10` |
+| LAN1, LAN2 upstream priority | Replaces the 802.1p priority of the frames that the port sends to the OLT |
+| Network VLAN:LAN VLAN | Uses another VLAN ID on the LAN ports. `10:20` presents VLAN 10 of the network as VLAN 20 |
 
-An untagged frame has priority 0. If the OLT has one GEM port per priority, it uses
-the one for priority 0. Keep multicast snooping off on `br-lan`.
+Untagged frames have priority 0.
 
-### Setting up what's behind the ONU
+### Connected devices
 
-**Router:**
-
-| ONU port | Router WAN |
-| --- | --- |
-| Transparent | VLAN device on WAN (`wan.<vid>`), with PPPoE, DHCP or static on it. One device per VLAN |
-| Tagged | Plain `wan`, with PPPoE, DHCP or static on it |
-
-Put extra services such as voice on their own interface with no default route, in
-their own firewall zone, with static routes to the ISP's servers if needed. If the
-router shapes traffic on the port, one queue covers all VLANs on it.
-
-**Reaching the ONU from the router:** in simple mode management is untagged, so give the
-plain `wan` device of the router an address in the ONU's subnet. With the VLAN table,
-use a VLAN with ONU (CPU) ticked, tagged or plain as set for the port.
-
-**Managed switch between the ONU and your devices:**
-
-| Switch port | Setting |
-| --- | --- |
-| To a Transparent ONU port | Tagged member of each VLAN (trunk) |
-| To a Tagged ONU port | Untagged member of one local VLAN, with PVID the same |
-| To a router or PC that tags | Tagged member of its VLANs |
-| To a device that doesn't tag | Untagged member of one VLAN, with PVID the same |
-| Management, ONU untagged | Untagged on the ONU port in a separate local VLAN, kept apart from the service VLANs |
-
-**IP phone or other single-service device:** either the switch port is untagged with
-that VLAN as PVID and the phone stays untagged, or the port is tagged and the phone
-tags. Don't do both.
-
-**PC:** plain NIC on a Tagged port. For a Transparent port, create a VLAN interface
-on the NIC.
-
-### Other GPON settings
-
-**Settings -> Agent.** Defaults suit almost every line.
-
-| Setting | What it does | Change it when |
+| Device | ONU port in Transparent mode | ONU port in Tagged mode |
 | --- | --- | --- |
-| Enable OMCI Agent | Runs OMCI | Leave on, unless you're debugging |
-| Permissive Mode | Accepts OLT behaviour outside G.988 where a workaround exists | Try off only if a workaround misbehaves |
-| Acknowledge Unsupported OMCI Messages | Answers success for unsupported requests | An OLT stalls on an unsupported ME |
-| Allow OLT-Initiated Reboot | Lets the OLT reboot the ONU | The ISP needs remote reboots |
-| Optical Transmitter | Off turns the laser off, and the ONU only receives | Measuring the signal of a fibre |
-| OLT Interoperability Profile | Workarounds for the vendor of the OLT; Auto follows what the OLT reports | Auto picks the wrong vendor |
+| Router | One VLAN interface per service on the WAN port | WAN port without a VLAN |
+| Computer | VLAN interface on the network adapter | Network adapter without a VLAN |
+| Managed switch | Tagged member of each service VLAN | Untagged member of one VLAN, with the same PVID |
 
-**Settings -> Advertised Capabilities.** These change what the OLT is told and leave the hardware as
-it is. Set them only to match an ONT you're replacing or an ISP's instruction.
+PPPoE, DHCP or a static address is configured on the interface named in the table.
 
-| Setting | What it does |
+To reach the ONU from a router with the method **One service VLAN**, assign an address in
+the subnet of the ONU to the WAN port itself, not to its VLAN interface. With the VLAN table,
+use a VLAN that has **ONU (CPU)** selected.
+
+### Agent
+
+These settings are under **Settings -> Agent**.
+
+| Setting | Meaning |
 | --- | --- |
-| OMCC version | OMCI version in ONU2-G. Some OLTs expect that of the ONT being replaced |
-| Traffic Management Option | Priority, rate, or both. Doesn't enable shaping |
-| DBA Status Reporting | On sends DBRu reports. Turn off only if upstream allocation misbehaves |
-| ONU Type | SFU, HGU and so on |
-| UNI Count | UNIs advertised. It doesn't add ports |
-| VEIP Slot | Auto starts with slot 6 and follows the OLT. Fix it only if the OLT rejects the uploaded slot |
+| Enable OMCI Agent | Starts `omcid`. Without it the OLT cannot configure services |
+| Permissive Mode | Accepts requests of the OLT that deviate from ITU-T G.988. On by default |
+| Acknowledge Unsupported OMCI Messages | Reports success for requests that are not supported. Off by default |
+| Allow OLT-Initiated Reboot | Allows the OLT to restart the ONU. Off by default |
+| Optical Transmitter | Off disables the laser. The ONU then only receives |
+| OLT Interoperability Profile | Selects the behaviour for the vendor of the OLT. Auto uses the vendor that the OLT reports |
 
-### Clock
+### Advertised capabilities
 
-The ONU has no default route, so its NTP server must be on its own subnet, usually
-the router, with UDP 123 allowed from the ONU in the router's firewall. Set the server
-under **System -> System -> Time Synchronization**.
+These settings are under **Settings -> Advertised Capabilities**. They change the values that
+the ONU reports to the OLT. They do not change the function of the hardware.
+
+| Setting | Meaning |
+| --- | --- |
+| OMCC version | Version of the OMCI protocol in the ONU2-G entity |
+| Traffic Management Option | Priority control, rate control, or both |
+| DBA Status Reporting | Sends queue status reports (DBRu) for the upstream bandwidth allocation |
+| ONU Type | Type of the ONU, for example SFU or HGU |
+| UNI Count | Number of Ethernet ports reported to the OLT |
+| VEIP Slot | Auto starts with slot 6 and then uses the slot that the OLT refers to |
+
+### Time synchronization
+
+The ONU has no default route. Use an NTP server in the subnet of the ONU, for example the
+router, and allow UDP port 123 from the ONU to it. The server is set under
+**System -> System -> Time Synchronization**.
 
 ### Connect the fibre
 
+After the fibre is connected, check the state on the ONU:
+
 ```sh
-omcictl status
 xpon-diag state
 xpon-diag rejects
 ```
 
-`xpon-diag state` should show the ONU in O5, the OMCI channel and, once the OLT has
-provisioned the line, T-CONTs, GEM ports and VLAN rules. `xpon-diag rejects` lists what the
-OLT or the ONU refused, with hints. A few refusals of optional entities are normal if the
-line works.
+`xpon-diag state` shows activation state O5 when the ONU is registered. After the OLT has
+configured the services, it also shows T-CONTs, GEM ports and VLAN rules. `xpon-diag rejects`
+lists the requests that the OLT or the ONU refused. Refused requests for optional OMCI
+entities do not affect the service.
 
-**PON -> GPON -> Overview** shows the received power. The rated limit of the receiver is
--27 dBm. A value close to it works, but leaves no reserve for a worse splice or a bent
-fibre.
+**PON -> GPON -> Overview** shows the received optical power. The rated range of the receiver
+is -27 dBm to -8 dBm.
 
 ## Updates
 
-From a PC, with the address of your ONU:
+Copy the image to the ONU. Replace the address if it was changed:
 
 ```sh
 scp -O openwrt-realtek-rtl9601-vsol_v2802rh-squashfs-sysupgrade.bin root@192.168.1.1:/tmp/sysupgrade.bin
 ```
 
-On the ONU:
+Check and install it on the ONU:
 
 ```sh
 sysupgrade -T /tmp/sysupgrade.bin
 sysupgrade /tmp/sysupgrade.bin
 ```
 
-Use `-n` for clean settings, and don't use `-F`.
+`sysupgrade` keeps the settings. The option `-n` removes them. Do not use the option `-F`,
+which skips the check of the image. Do not disconnect the power supply until the ONU is
+reachable again.
 
-To update U-Boot, serve its `u-boot-with-spl.bin` over TFTP and run this at the
-`U-Boot>` prompt:
+To update U-Boot, copy `u-boot-with-spl.bin` to the root directory of the TFTP server
+without changing its name, then run at the `U-Boot>` prompt:
 
 ```text
 run boot_tftp_write_uboot
 ```
 
-Run `reset` only if it reports no difference.
+If U-Boot reports no error, run `reset`.
 
-## Back to stock
+## Return to the stock firmware
 
-**This procedure is untested on this board.** The install replaces the bootloader and
-parts of the stock data, so the whole flash has to be restored, from **this unit's**
-backup.
+**This procedure is not verified.** The whole flash must be restored from the backup of the
+same unit.
 
-### From U-Boot
+### With U-Boot
 
-Copy the backup into the TFTP root as `v2802rh-full-backup.bin`. Disconnect the fibre,
-then at the `U-Boot>` prompt:
+Disconnect the fibre. Copy the backup to the root directory of the TFTP server as
+`v2802rh-backup.bin`, then run at the `U-Boot>` prompt:
 
 ```text
-tftpboot 0x81000000 v2802rh-full-backup.bin
+tftpboot 0x81000000 v2802rh-backup.bin
 crc32 0x81000000 0x400000
 ```
 
-Stop unless the size is 4194304 bytes and the CRC is that of the backup. Then:
+Continue only if the size is 4194304 bytes and the CRC matches the backup:
 
 ```text
 sf probe
@@ -659,54 +569,55 @@ sf update 0x81000000 0 0x400000
 cmp.b 0x81000000 0xb4000000 0x400000
 ```
 
-`cmp.b` must report no difference before you run `reset`. If it does, keep the power on
-and write again. Remove the backup from the TFTP root afterwards: it holds the unit's
-identity.
+If `cmp.b` reports a difference, repeat these commands. If it reports no difference, run
+`reset`. Then delete the backup from the TFTP server.
 
-### With a CH341A
+### With an SPI programmer
 
-Use this if U-Boot won't start. Power off, clip on, then write the full backup and let
-flashrom verify:
+Attach the programmer as described in [Method A](#method-a-spi-programmer), then write the
+backup:
 
 ```sh
-flashrom -p ch341a_spi -w v2802rh-full-backup.bin
+flashrom -p ch341a_spi -w v2802rh-backup.bin
 ```
 
 ## Recovery
 
-| Symptom | What to do |
+| Symptom | Action |
 | --- | --- |
-| OpenWrt won't boot | Hold the reset button at power-on. U-Boot then fetches the sysupgrade image over TFTP and writes it, until it succeeds |
-| No network but serial works | Run `firstboot -y && reboot` in the console, or write the image again from U-Boot |
-| Linux has no Ethernet at all | Run `printenv ethaddr` in U-Boot. If it is missing, run `eraseenv` and `reset` |
-| SPL starts but U-Boot doesn't | Hold `y` in the terminal at power-on and send `u-boot.img` over YMODEM |
-| Nothing on serial | Check the wiring, then write the full backup with a CH341A |
-| Not registering, or no OMCI | Run `xpon-diag state` and `xpon-diag rejects`, and send an `xpon-report` |
+| OpenWrt does not start | Hold the reset button at power-on. U-Boot loads `squashfs-sysupgrade.bin` over TFTP and writes it. It repeats this until it succeeds |
+| OpenWrt starts, but is not reachable over the network | Run `firstboot -y && reboot` on the serial console. This removes all settings |
+| OpenWrt has no Ethernet interfaces | Run `printenv ethaddr` in U-Boot. If the variable is not defined, run `eraseenv`, then `reset` |
+| SPL starts, but U-Boot does not | Hold the `y` key in the terminal at power-on, then send `u-boot.img` with YMODEM |
+| No output on the serial console | Check the connection of the serial adapter. If it is correct, write the backup with an SPI programmer |
+| The ONU does not register, or has no service | Run `xpon-diag state` and `xpon-diag rejects` |
 
-If a check after a write fails, keep the power on and the serial session open. The RAM
-copy is still good to write again.
+If the verification after a write fails, do not disconnect the power supply. The image is
+still in RAM and can be written again.
 
 ## Diagnostics
 
-```sh
-xpon-report            # one masked file for bug reports
-xpon-diag state
-xpon-diag rejects
-omcictl status
-omcictl mib show 171
-```
+| Command | Output |
+| --- | --- |
+| `xpon-diag state` | State of the activation, OMCI channel, T-CONTs, GEM ports and VLAN rules |
+| `xpon-diag rejects` | Refused requests |
+| `omcictl status` | State of the OMCI agent |
+| `omcictl mib show 171` | Instances of an OMCI entity, here the VLAN rules |
+| `xpon-report` | One file with all diagnostic data, for a bug report |
 
-The refusals and the state are also under **PON -> Diagnostics** in LuCI, and the OMCI
+LuCI shows the state and the refused requests under **PON -> Diagnostics**, and the OMCI
 entities under **PON -> GPON -> MIB**.
 
-Reports mask serials and passwords, but check them before sharing. The decoded trace of
-every PLOAM and OMCI message needs the kernel module `kmod-xpon-diag`, which is not in the
-image. The ONU has no package manager, so set `CONFIG_PACKAGE_kmod-xpon-diag=y` and build
-an image with it. Run `xpon-diag` without arguments for its commands.
+`xpon-report` masks serial numbers and passwords. Check the file before you publish it.
+
+The trace of all PLOAM and OMCI messages requires the kernel module `kmod-xpon-diag`. It is
+not part of the default image, and the image has no package manager. To include it, build
+an image with `CONFIG_PACKAGE_kmod-xpon-diag=y`.
 
 ## Building
 
-On an OpenWrt build host:
+The OpenWrt documentation lists the
+[requirements of the build system](https://openwrt.org/docs/guide-developer/toolchain/install-buildsystem).
 
 ```sh
 git clone -b vsol-rtkpon https://github.com/AliLostInTheDark/openwrt-rtkpon.git
@@ -718,11 +629,11 @@ make defconfig
 make -j"$(nproc)"
 ```
 
-The images are in `bin/targets/realtek/rtl9601/`. The first build also builds the
-toolchain for the RLX5281 core. Save any existing `.config` first. Don't publish
-factory backups, logs with serials or images built with private settings in `files/`. To
-keep the user and host name of your PC out of an image, set `CONFIG_KERNEL_BUILD_USER` and
-`CONFIG_KERNEL_BUILD_DOMAIN`.
+The images are created in `bin/targets/realtek/rtl9601/`.
+
+An image contains the files from the directory `files/`, and the user name and host name of
+the build system. Before you publish an image, remove private files from `files/`, and set
+`CONFIG_KERNEL_BUILD_USER` and `CONFIG_KERNEL_BUILD_DOMAIN`.
 
 ## Credits and license
 
@@ -732,11 +643,11 @@ The `rtl9601` target builds on the `realtek` target of OpenWrt and its `rtl960x`
 drivers. The xPON core and the GN25L95 driver come from the Airoha community tree of
 [@Sirherobrine23](https://github.com/Sirherobrine23) (**Matheus Sampaio Queiroga**), with
 work by **idiazraz**, **Cristian Papa**, **Ifran Ali**, **Gia Nguyen**, **AK Sharma** and
-**Adilov Rustam**. The GPON activation is written for this tree, with
+**Adilov Rustam**. The GPON activation was written for this tree, with
 [odi-oss](https://github.com/AndreZiviani/odi-oss) by **Andre Ziviani** as a reference for
-how OLTs behave in the field.
+the behaviour of OLTs.
 
-The board was first brought up on the OpenWrt port by **Herman Brule**
+The first support for this device was based on the OpenWrt port by **Herman Brule**
 ([@alphaonex86](https://github.com/alphaonex86),
 [alphaonex86/openwrt](https://github.com/alphaonex86/openwrt)), with the RTL8221B PHY reset
 and SerDes handling and the LAN configuration by **yesrab**
