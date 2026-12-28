@@ -610,9 +610,21 @@ entities under **PON -> GPON -> MIB**.
 
 `xpon-report` masks serial numbers and passwords. Check the file before you publish it.
 
-The trace of all PLOAM and OMCI messages requires the kernel module `kmod-xpon-diag`. It is
-not part of the default image, and the image has no package manager. To include it, build
-an image with `CONFIG_PACKAGE_kmod-xpon-diag=y`.
+The ONU records all PLOAM and OMCI messages in a buffer in RAM, from the start of the
+registration. When the buffer of 256 KiB is full, the oldest messages are removed. A
+restart clears it. A broadcast that the OLT repeats is recorded at the 1st, 2nd, 4th and 8th
+time and so on, with its count, for example `x8`.
+
+| Command | Output |
+| --- | --- |
+| `xpon-diag report` | Decoded messages, failures and the services that the OLT has configured |
+| `xpon-diag trace` | All messages with their contents, the changes of the activation state, T-CONTs and GEM ports |
+| `xpon-diag pcap <file>` | OMCI messages as a capture file for Wireshark |
+| `xpon-diag boot off` | Disables the recording from the next start |
+
+LuCI provides the same functions under **PON -> Diagnostics**. `xpon-diag report` and
+`xpon-diag trace` mask the values that can identify the subscriber. The capture file is not
+masked. Do not publish it.
 
 The kernel log shows each change of the activation state, for example `GPON O4 -> O5`.
 

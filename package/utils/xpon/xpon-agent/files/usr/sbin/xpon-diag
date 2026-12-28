@@ -9,6 +9,7 @@ MOD="xpon-diag"
 MOD_SYS="/sys/module/xpon_diag/parameters"
 DBG_DIR="/sys/kernel/debug/xpon-diag"
 BOOT_FILE="/etc/modules-boot.d/09-xpon-diag"
+MOD_FILE="/etc/modules.d/09-xpon-diag"
 
 usage() {
 	cat <<'EOF'
@@ -23,7 +24,7 @@ With the kernel module kmod-xpon-diag:
   report [-b] [--unmasked]  Decode the trace: every PLOAM and OMCI message,
                             failures, and the services the OLT has set up.
                             -b leaves out the single messages
-  boot on|off               Start the trace at boot, before the registration
+  boot on|off               Start the trace at boot, before the registration (default on)
   status                    Show module state, parameters, and counters
   start [opts]              Load xpon-diag.ko and apply options:
                               --monitor      Enable xponmon0 capture interface
@@ -115,9 +116,10 @@ cmd_boot() {
 	case "${1:-}" in
 	on)
 		modinfo "$MOD" >/dev/null 2>&1 || { echo "kmod-xpon-diag is not installed" >&2; return 1; }
-		echo "$MOD" > "$BOOT_FILE"
+		echo "$MOD" > "$MOD_FILE"
+		ln -sf "../modules.d/${MOD_FILE##*/}" "$BOOT_FILE"
 		;;
-	off) rm -f "$BOOT_FILE" ;;
+	off) rm -f "$BOOT_FILE" "$MOD_FILE" ;;
 	*) usage >&2; return 2 ;;
 	esac
 }

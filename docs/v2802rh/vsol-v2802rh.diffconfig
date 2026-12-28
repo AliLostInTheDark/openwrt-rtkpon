@@ -9,7 +9,6 @@ CONFIG_IMAGEOPT=y
 # CONFIG_PACKAGE_apk-mbedtls is not set
 # CONFIG_PACKAGE_ca-bundle is not set
 CONFIG_PACKAGE_cgi-io=y
-CONFIG_PACKAGE_kmod-xpon-diag=m
 CONFIG_PACKAGE_libiwinfo=y
 CONFIG_PACKAGE_libiwinfo-data=y
 CONFIG_PACKAGE_liblucihttp=y

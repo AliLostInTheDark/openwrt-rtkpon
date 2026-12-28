@@ -63,12 +63,14 @@ define KernelPackage/xpon-diag
   KCONFIG:=CONFIG_XPON_DIAG
   FILES:=$(LINUX_DIR)/net/xpon/xpon-diag.ko
   DEPENDS:=@TARGET_realtek_rtl9601 @KERNEL_DEBUG_FS
+  AUTOLOAD:=$(call AutoLoad,09,xpon-diag,1)
 endef
 
 define KernelPackage/xpon-diag/description
  Records the PLOAM and OMCI messages, the changes of the registration state
  and what the OLT or the ONU has refused in a buffer in debugfs. It can also
- pass the messages to a packet capture. It is not loaded by default.
+ pass the messages to a packet capture. It is loaded early at boot, so that
+ the trace covers the registration.
 endef
 
 $(eval $(call KernelPackage,xpon-diag))
