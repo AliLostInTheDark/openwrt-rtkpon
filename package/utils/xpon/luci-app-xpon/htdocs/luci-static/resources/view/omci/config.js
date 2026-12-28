@@ -1,8 +1,8 @@
 'use strict';
-'require omci.layout as layout';
 'require view';
 'require form';
 'require uci';
+'require omci.rpc as omci';
 'require xpon.widgets as widgets';
 
 /*
@@ -79,6 +79,12 @@ function hexLabel(value, text) {
 	return '0x%02X — %s'.format(value, text.replace(/\s*\(.*$/, ''));
 }
 
+/* The text under an option. @now is the value in use, which can differ from an empty field. */
+function describe(o, text, now) {
+	o.description = text;
+	o.now = now;
+}
+
 /*
  * What saving costs. A new serial number or vendor ID ranges the ONU again;
  * the password and every attribute the OLT reads from the MIB count from the
@@ -94,68 +100,52 @@ var applyCost = {
 	dba_status_reporting: 'next', onu_type: 'next', uni_count: 'next'
 };
 
+var onuTypes = [
+	[ _('Other'), 'other' ],
+	[ _('SFU, for one home, works as a bridge'), 'sfu' ],
+	[ _('HGU, for one home, works as a router'), 'hgu' ],
+	[ _('MDU, for a building with several homes'), 'mdu' ],
+	[ _('SBU, for one business'), 'sbu' ],
+	[ _('MTU, for a building with several businesses'), 'mtu' ],
+	[ _('CBU, for a mobile network site'), 'cbu' ]
+];
+
+var profiles = [
+	[ 'auto', _('Automatic') ], [ 'generic', _('Generic, no workarounds') ],
+	[ 'nokia-alcl', _('Nokia / Alcatel-Lucent') ], [ 'dasan', _('DASAN') ], [ 'huawei', _('Huawei') ],
+	[ 'fiberhome', _('FiberHome') ], [ 'zte', _('ZTE') ], [ 'genexis', _('Genexis') ]
+];
+
+var trafficOptions = [ _('Priority'), _('Rate'), _('Priority and rate') ];
+
 return view.extend({
 	load: function() {
-		return uci.load('omci');
+		return Promise.all([ uci.load('omci'), L.resolveDefault(omci.status(0), {}), widgets.style() ]);
 	},
 
 	render: function(data) {
-		var m, s, o;
+		var now = data[1] || {}, m, s, o;
+		var type = onuTypes.filter(function(t) { return t[1] == now.onu_type_name; })[0];
+		var profile = profiles.filter(function(p) { return p[0] == now.olt_profile_effective_name; })[0];
 
 		m = new form.Map('omci', _('GPON Settings'),
-			_('ITU-T G.988 OMCI control plane settings. Each option indicates when a saved change takes effect on the OLT. Leave identity fields empty to retain the current values.'));
+			_('How this ONU presents itself to the OLT, the device of your provider at the other end of the fibre. To replace the ONT of your provider, copy its values from the label or its web page. An empty field keeps the value in use now.'));
 
 		s = m.section(form.NamedSection, 'main', 'agent');
 		s.anonymous = true;
 		s.addremove = false;
-		s.tab('agent', _('Agent'));
-		s.tab('identity', _('ONU Identity'));
-		s.tab('capabilities', _('Advertised Capabilities'));
-
-		/* omci.agent applies only the options present in UCI, and a flag
-		 * left at its default would be removed: write them all. */
-		o = s.taboption('agent', form.Flag, 'enabled', _('Enable OMCI Agent'));
-		o.default = o.enabled;
-		o.rmempty = false;
-
-		o = s.taboption('agent', form.Flag, 'permissive', _('Permissive Mode'));
-		o.default = o.enabled;
-		o.rmempty = false;
-		o.description = _('Accept non-standard OLT OMCI behavior where a known ITU-T G.988 interoperability workaround exists.');
-
-		o = s.taboption('agent', form.Flag, 'fake_omci', _('Acknowledge Unsupported OMCI Messages'));
-		o.default = o.disabled;
-		o.rmempty = false;
-
-		o = s.taboption('agent', form.Flag, 'reboot', _('Allow OLT-Initiated Reboot'));
-		o.default = o.disabled;
-		o.rmempty = false;
-
-		o = s.taboption('agent', form.Flag, 'transmit', _('Optical Transmitter'));
-		o.default = o.enabled;
-		o.rmempty = false;
-		o.description = _('When disabled, the laser stays off and the ONU only receives.');
-
-		o = s.taboption('agent', form.ListValue, 'olt_profile', _('OLT Interoperability Profile'));
-		o.description = _('Workarounds for the vendor of the OLT. Auto follows the vendor that the OLT reports.');
-		[ ['auto', _('Auto')], ['generic', _('Generic')], ['nokia-alcl', _('Nokia / Alcatel-Lucent')],
-		  ['dasan', _('DASAN')], ['huawei', _('Huawei')], ['fiberhome', _('FiberHome')], ['zte', _('ZTE')], ['genexis', _('Genexis')] ].forEach(function(v) { o.value(v[0], v[1]); });
-		o.default = 'auto';
-		o.rmempty = false;
-		/* olt_profile_force wins over olt_profile: show it, and leave one setting behind. */
-		o.cfgvalue = function(section_id) {
-			var forced = uci.get('omci', section_id, 'olt_profile_force');
-
-			return forced && forced != 'unspecified' ? forced : uci.get('omci', section_id, 'olt_profile');
-		};
-		o.write = function(section_id, value) {
-			uci.set('omci', section_id, 'olt_profile', value);
-			uci.set('omci', section_id, 'olt_profile_force', 'unspecified');
-		};
+		s.tab('identity', _('Identity'),
+			_('The serial number decides whether the OLT accepts the ONU. Many OLTs also compare the other values with those of the ONT that your provider has registered.'));
+		s.tab('login', _('Login'),
+			_('Only needed if your provider uses a password in addition to the serial number. The provider usually calls it SLID, PLOAM password, registration ID or LOID.'));
+		s.tab('capabilities', _('Capabilities'),
+			_('What the ONU says it can do. The OLT chooses the service configuration by these values. Change them only if the ONU registers but gets no service, and take the values of the ONT that you replace.'));
+		s.tab('agent', _('Behaviour'),
+			_('How the ONU answers the OLT. The defaults suit normal use.'));
 
 		o = s.taboption('identity', form.Value, 'serial', _('GPON serial number'));
 		o.placeholder = 'ABCD12345678';
-		o.description = _('12 characters: 4 vendor characters followed by 8 hexadecimal digits, or all 16 hexadecimal digits. The limit follows the first 4 characters.');
+		describe(o, _('The number that the OLT uses to recognise this ONU. Without the right one, the ONU stays in state O3 and gets no service. Enter 4 letters and 8 hexadecimal digits, or all 16 hexadecimal digits.'), now.serial);
 		/* Only the vendor part can hold non-hex characters. */
 		limitLength(o, function(value) {
 			return /[^0-9a-f]/i.test(value.substr(0, 4)) ? 12 : 16;
@@ -163,38 +153,38 @@ return view.extend({
 		o.validate = function(section_id, value) {
 			if (!value || /^[\x21-\x7e]{4}[0-9a-f]{8}$/i.test(value) || /^[0-9a-f]{16}$/i.test(value))
 				return true;
-			return _('Expecting 4 characters and 8 hexadecimal digits, or 16 hexadecimal digits');
+			return _('Enter 4 characters and 8 hexadecimal digits, or 16 hexadecimal digits');
 		};
 
 		o = s.taboption('identity', form.Value, 'vendor_id', _('Vendor ID'));
 		o.placeholder = 'ABCD';
-		o.description = _('4 characters, or 8 hexadecimal digits.');
+		describe(o, _('The manufacturer as 4 letters, normally the first 4 letters of the serial number. Enter 4 characters or 8 hexadecimal digits.'), now.vendor_id);
 		limitLength(o, asciiOrHexLength(4, 8));
 		o.validate = function(section_id, value) {
 			if (!value || /^[\x20-\x7e]{4}$/.test(value) || /^[0-9a-f]{8}$/i.test(value))
 				return true;
-			return _('Expecting 4 characters or 8 hexadecimal digits');
+			return _('Enter 4 characters or 8 hexadecimal digits');
 		};
 
-		o = s.taboption('identity', form.Value, 'hardware_version', _('Hardware version'));
-		o.description = _('Up to 14 characters.');
-		asciiField(o, 14);
-
-		o = s.taboption('identity', form.Value, 'software_version_0', _('Software image 0 version'));
-		o.description = _('Up to 14 characters.');
-		asciiField(o, 14);
-
-		o = s.taboption('identity', form.Value, 'software_version_1', _('Software image 1 version'));
-		o.description = _('Up to 14 characters.');
-		asciiField(o, 14);
-
 		o = s.taboption('identity', form.Value, 'equipment_id', _('Equipment ID'));
-		o.description = _('Up to 20 characters.');
+		describe(o, _('The model name of the ONT. Some OLTs give no service to an unknown model. Up to 20 characters.'), now.equipment_id);
 		asciiField(o, 20);
 
-		o = s.taboption('identity', form.Value, 'password', _('SLID / GPON password'));
+		o = s.taboption('identity', form.Value, 'hardware_version', _('Hardware version'));
+		describe(o, _('The hardware version of the ONT. Up to 14 characters.'), now.hardware_version);
+		asciiField(o, 14);
+
+		o = s.taboption('identity', form.Value, 'software_version_0', _('Software version, image 0'));
+		describe(o, _('The firmware version in the first image. With an unexpected version, some OLTs try to update the firmware again and again. Up to 14 characters.'), now.software_version_0);
+		asciiField(o, 14);
+
+		o = s.taboption('identity', form.Value, 'software_version_1', _('Software version, image 1'));
+		describe(o, _('The firmware version in the second image. Up to 14 characters.'), now.software_version_1);
+		asciiField(o, 14);
+
+		o = s.taboption('login', form.Value, 'password', _('GPON password (SLID)'));
 		o.password = true;
-		o.description = _('Up to 10 characters, or 20 hexadecimal digits (optionally prefixed with <code>hex:</code>).');
+		describe(o, _('The ONU sends it when the OLT asks for a password during registration. Enter up to 10 characters, or 20 hexadecimal digits. Put <code>hex:</code> in front of hexadecimal digits to be clear.'));
 		limitLength(o, function(value) {
 			return /^hex:/i.test(value) ? 24 : asciiOrHexLength(10, 20)(value);
 		});
@@ -202,21 +192,40 @@ return view.extend({
 			if (!value || (/^[\x20-\x7e]{1,10}$/.test(value) && !/^hex:/i.test(value)) ||
 			    /^[0-9a-f]{20}$/i.test(hexDigits(value)))
 				return true;
-			return _('Expecting up to 10 characters or 20 hexadecimal digits');
+			return _('Enter up to 10 characters or 20 hexadecimal digits');
 		};
 
-		o = s.taboption('identity', form.Value, 'loid', _('LOID'));
-		o.description = _('Logical ONU ID, for OLTs that authenticate by LOID. Up to 24 characters.');
+		o = s.taboption('login', form.Value, 'loid', _('LOID'));
+		describe(o, _('The logical ONU ID is a user name, mostly used in China. The OLT reads it over OMCI after the registration. Up to 24 characters.'));
 		asciiField(o, 24);
 
-		o = s.taboption('identity', form.Value, 'loid_password', _('LOID password'));
+		o = s.taboption('login', form.Value, 'loid_password', _('LOID password'));
 		o.password = true;
-		o.description = _('Up to 12 characters.');
+		describe(o, _('The password for the LOID. Up to 12 characters.'));
 		asciiField(o, 12);
 
+		o = s.taboption('capabilities', form.ListValue, 'onu_type', _('ONU type'));
+		o.value('', _('Keep the current value'));
+		onuTypes.forEach(function(t, value) { o.value(String(value), t[0]); });
+		describe(o, _('The kind of device. With HGU, most OLTs attach the service to the virtual port (VEIP). With SFU, they attach it to the Ethernet ports. The wrong kind can leave the ONU without a service. This does not turn the ONU into a router.'), type && type[0]);
+
+		o = s.taboption('capabilities', form.ListValue, 'uni_count', _('Ethernet ports'));
+		numericList(o, _('Keep the current value'), Array.from({ length: 16 }, function(x, i) {
+			return [ i + 1, String(i + 1) ];
+		}));
+		describe(o, _('How many LAN ports (UNIs) the OLT sees. This can be more than the ONU really has.'), now.uni_count);
+
+		o = s.taboption('capabilities', form.ListValue, 'veip_slot', _('VEIP slot'));
+		o.value('', _('Automatic'));
+		o.value('3', _('Slot 3 (0x0301)'));
+		o.value('6', _('Slot 6 (0x0601)'));
+		o.value('10', _('Slot 10 (0x0A01)'));
+		o.default = '';
+		describe(o, _('The number of the virtual port that the OLT attaches router services to. Automatic starts with slot 6 and changes to the slot that the OLT uses. Set it only if the OLT provisions no service on the VEIP.'));
+
 		/* ITU-T G.988 9.1.2, ONU2-G OMCC version (Amd. 2, 2025) */
-		o = s.taboption('capabilities', form.ListValue, 'omcc_version', _('OMCC version'));
-		numericList(o, _('Keep current value'), [
+		o = s.taboption('capabilities', form.ListValue, 'omcc_version', _('OMCI version'));
+		numericList(o, _('Keep the current value'), [
 			[ 0x80, _('G.984.4 (06/04)') ],
 			[ 0x81, _('G.984.4 Amd.1 (06/05)') ],
 			[ 0x82, _('G.984.4 Amd.2 (03/06)') ],
@@ -236,50 +245,63 @@ return view.extend({
 			[ 0xB3, _('G.988 (2012), baseline and extended messages') ],
 			[ 0xB4, _('G.988 Amd.1 (2014), baseline and extended messages') ]
 		].map(function(c) { return [ c[0], hexLabel(c[0], c[1]) ]; }));
-		o.description = _('OMCI version the ONU reports to the OLT in ONU2-G. The agent default is 0xA0. Some OLTs expect the version of the ONT being replaced.');
+		describe(o, _('The edition of the OMCI standard that the ONU follows. Extended messages carry more data at once. Some OLTs give a service only to the version of the original ONT.'),
+			now.omcc_version == null ? null : '0x%02X'.format(now.omcc_version));
 
 		/* ITU-T G.988 9.1.1, ONU-G traffic management option */
-		o = s.taboption('capabilities', form.ListValue, 'traffic_management_option', _('Traffic Management Option'));
-		numericList(o, _('Keep Current Value'), [
-			[ 0, _('Priority Controlled') ],
-			[ 1, _('Rate Controlled') ],
-			[ 2, _('Priority and Rate Controlled') ]
-		]);
-		o.description = _('Upstream traffic management model advertised in ONU-G (ITU-T G.988 9.1.1). Priority control uses queues and schedulers; rate control advertises per-connection shaping. Default is Priority Controlled.');
+		o = s.taboption('capabilities', form.ListValue, 'traffic_management_option', _('Upstream traffic management'));
+		numericList(o, _('Keep the current value'), trafficOptions.map(function(name, value) { return [ value, name ]; }));
+		describe(o, _('How the ONU says it orders upstream traffic. Priority: a higher queue goes first. Rate: each connection has its own rate limit.'),
+			trafficOptions[now.traffic_management_option]);
 
-		o = s.taboption('capabilities', form.Flag, 'dba_status_reporting', _('DBA Status Reporting (SR Indication)'));
+		o = s.taboption('capabilities', form.Flag, 'dba_status_reporting', _('Report the queue length'));
 		o.default = o.enabled;
 		o.rmempty = false;
-		o.description = _('ANI-G SR indication. When enabled, the ONU sends DBRu queue occupancy reports to the OLT; when disabled, the OLT uses traffic-monitoring DBA.');
+		describe(o, _('The ONU tells the OLT how much data waits to be sent (DBRu reports), so that the OLT can grant upstream bandwidth on demand. When off, the OLT estimates the need from the traffic, and uploads can start more slowly.'));
 
-		o = s.taboption('capabilities', form.ListValue, 'onu_type', _('ONU Type'));
-		o.value('', _('Keep Current Value'));
-		[
-			_('Other'),
-			_('SFU, single family unit (bridge)'),
-			_('HGU, home gateway unit (router)'),
-			_('MDU, multi-dwelling unit'),
-			_('SBU, single business unit'),
-			_('MTU, multi-tenant unit'),
-			_('CBU, cellular backhaul unit')
-		].forEach(function(name, value) {
-			o.value(String(value), name);
-		});
-		o.description = _('The kind of ONU advertised to the OLT.');
+		/* omci.agent applies only the options present in UCI, and a flag
+		 * left at its default would be removed: write them all. */
+		o = s.taboption('agent', form.Flag, 'enabled', _('Answer the OLT (OMCI agent)'));
+		o.default = o.enabled;
+		o.rmempty = false;
+		describe(o, _('The OLT sets up the internet service over OMCI. When off, the ONU does not answer and gets no service.'));
 
-		o = s.taboption('capabilities', form.ListValue, 'uni_count', _('UNI Count'));
-		numericList(o, _('Keep Current Value'), Array.from({ length: 16 }, function(x, i) {
-			return [ i + 1, String(i + 1) ];
-		}));
-		o.description = _('Number of Ethernet User-Network Interfaces (UNIs) advertised to the OLT. Match the ONT whose identity is being emulated.');
+		o = s.taboption('agent', form.Flag, 'transmit', _('Laser'));
+		o.default = o.enabled;
+		o.rmempty = false;
+		describe(o, _('When off, the ONU only listens and cannot register. Use this to measure the received power without disturbing the line.'));
 
-		o = s.taboption('capabilities', form.ListValue, 'veip_slot', _('VEIP Slot'));
-		o.value('', _('Auto'));
-		o.value('3', _('Slot 3 (0x0301)'));
-		o.value('6', _('Slot 6 (0x0601)'));
-		o.value('10', _('Slot 10 (0x0A01)'));
-		o.default = '';
-		o.description = _('Virtual Ethernet Interface Point (VEIP) slot ID. Auto starts with slot 6 and follows the slot that the OLT provisions.');
+		o = s.taboption('agent', form.ListValue, 'olt_profile', _('OLT profile'));
+		profiles.forEach(function(p) { o.value(p[0], p[1]); });
+		describe(o, _('Turns on workarounds for the OLTs of one vendor. Automatic follows the vendor that the OLT reports. Select a vendor only if the detection is wrong.'),
+			profile && profile[1]);
+		o.default = 'auto';
+		o.rmempty = false;
+		/* olt_profile_force wins over olt_profile: show it, and leave one setting behind. */
+		o.cfgvalue = function(section_id) {
+			var forced = uci.get('omci', section_id, 'olt_profile_force');
+
+			return forced && forced != 'unspecified' ? forced : uci.get('omci', section_id, 'olt_profile');
+		};
+		o.write = function(section_id, value) {
+			uci.set('omci', section_id, 'olt_profile', value);
+			uci.set('omci', section_id, 'olt_profile_force', 'unspecified');
+		};
+
+		o = s.taboption('agent', form.Flag, 'permissive', _('Tolerate deviations from the standard'));
+		o.default = o.enabled;
+		o.rmempty = false;
+		describe(o, _('Accepts requests that G.988 does not allow but some OLTs send: a change to an object that does not exist creates it, and reading one returns zeros. When off, the ONU answers such requests with an error.'));
+
+		o = s.taboption('agent', form.Flag, 'fake_omci', _('Confirm unsupported requests'));
+		o.default = o.disabled;
+		o.rmempty = false;
+		describe(o, _('Answers "success" to requests that the ONU cannot carry out, except for those that carry traffic. Turn it on only if the OLT stops the setup after such an error, as it hides real problems. Some OLT profiles do this on their own.'));
+
+		o = s.taboption('agent', form.Flag, 'reboot', _('Let the OLT restart the ONU'));
+		o.default = o.disabled;
+		o.rmempty = false;
+		describe(o, _('When off, the ONU refuses a restart request from the OLT.'));
 
 		m.children.forEach(function(section) {
 			section.children.forEach(function(option) {
@@ -289,18 +311,12 @@ return view.extend({
 					option.rmempty = true;
 				}
 				if (applyCost[option.option])
-					widgets.annotate(option, applyCost[option.option]);
+					widgets.annotate(option, applyCost[option.option], option.now);
 			});
 		});
 
-		return m.render().then(function(node) {
-			var descr = node.querySelector('.cbi-map-descr');
-
-			widgets.style();
-			node.insertBefore(widgets.legend([ 'live', 'next', 'drop' ]),
-					  descr ? descr.nextSibling : node.firstChild);
-
-			return layout.apply(node);
+		return widgets.form(m, function(node) {
+			widgets.legend(node, [ 'live', 'next', 'drop' ]);
 		});
 	}
 });

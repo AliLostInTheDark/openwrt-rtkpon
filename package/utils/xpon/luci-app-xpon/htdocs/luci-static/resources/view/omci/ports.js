@@ -7,8 +7,104 @@
 'require dom';
 'require omci.rpc as omci';
 'require omci.mib as mib';
+'require xpon.widgets as widgets';
 
 var perPort = false, vlanMap;
+
+/*
+ * The modes of the service VLAN: name, what it is for, and what the router, the
+ * ONU and the OLT do with the tag. Automatic is stored as no mode at all.
+ */
+var modes = [
+	[ 'auto', _('Automatic'),
+	  _('Transparent, or Routed if a network interface of this device uses the PON. Suits most installations.') ],
+	[ 'transparent', _('Transparent'),
+	  _('For a router that can set the VLAN of the provider itself. Several services, such as internet and voice, can use different VLANs.'),
+	  [ _('Sends frames with the VLAN tag'), _('Passes them on unchanged'), _('Receives the tag of the router') ] ],
+	[ 'tagged', _('Tagged'),
+	  _('For a router or PC that cannot set a VLAN. Everything uses the one VLAN that you enter below.'),
+	  [ _('Sends plain frames'), _('Adds the VLAN tag, and removes it on the way back'), _('Receives the tag of the ONU') ] ],
+	[ 'olt', _('Control by OLT'),
+	  _('The ONU applies the VLAN rules of the OLT, including changes of the VLAN number. The rules decide whether your router has to send a tag.'),
+	  [ _('Sends what the rules of the OLT ask for'), _('Applies the rules of the OLT'), _('Receives the VLAN that it expects') ] ],
+	[ 'routed', _('Routed'),
+	  _('This device is the router and the PON is its WAN. The LAN ports are not connected to the fibre directly.'),
+	  [ _('Not needed'), _('Routes between LAN and PON'), _('Receives the traffic of the ONU') ] ]
+];
+
+/* IEEE 802.1Q traffic types */
+var priorities = [
+	_('0, best effort (default)'), _('1, background (lowest)'), _('2, excellent effort'),
+	_('3, critical applications'), _('4, video'), _('5, voice'),
+	_('6, internetwork control'), _('7, network control (highest)')
+];
+
+function tagPath(steps) {
+	return widgets.path([ [ _('Your router'), steps[0] ], [ _('This ONU'), steps[1] ], [ _('OLT'), steps[2] ] ]);
+}
+
+function choice(title, text) {
+	return E('span', {}, [ E('strong', {}, title), E('small', { 'class': 'xpon-note' }, text) ]);
+}
+
+function vlanList(vids) {
+	return vids.length == 1 ? _('VLAN %s').format(vids[0]) : _('VLANs %s').format(vids.join(', '));
+}
+
+/* What applies now, what the router has to do, and whether it fits the OLT. */
+function currentState(status, objects, ports) {
+	var vids = Object.keys(mib.provisionedVlans(objects)).map(Number).sort(function(a, b) { return a - b; });
+	var mode = modes.filter(function(m) { return m[0] == status.mode; })[0], out = [], text, wrong = false;
+
+	if (!status.mode)
+		return E('p', {}, _('The service that applies the VLAN settings (omci-vlan) is not running.'));
+
+	if (status.mode == 'bridge') {
+		text = _('Each port follows the VLAN table below.');
+		out.push(widgets.rows(ports.concat([ 'pon0' ]).map(function(port) {
+			var tagged = [], plain = [];
+
+			vlanRows().forEach(function(row) {
+				var how = portMode(row['.name'], port);
+
+				if (how != '-')
+					(how.charAt(0) == 't' ? tagged : plain).push(row.vlan);
+			});
+			return widgets.row(port == 'pon0' ? _('PON') : port.toUpperCase(), [
+				tagged.length ? _('%s with a tag').format(vlanList(tagged)) : '',
+				plain.length ? _('%s without a tag').format(vlanList(plain)) : ''
+			].filter(function(t) { return t; }).join('; ') || _('No VLAN'));
+		})));
+	} else {
+		out.push(tagPath(mode[3]));
+		if (status.error) {
+			wrong = true;
+			text = _('The setting cannot be applied: %s.').format(status.error);
+		} else if (status.source == 'pending') {
+			wrong = true;
+			text = _('Waiting for the OLT to send its VLAN rules.');
+		} else if (status.mode == 'transparent' || (status.mode == 'olt' && !status.vid)) {
+			text = vids.length ? (vids.length == 1 ?
+				_('Set your router to %s, which the OLT has set up for this ONU.') :
+				_('The OLT has set up %s. Set your router to the one that your provider uses for the internet; the others usually carry voice, IPTV or management.')
+			).format(vlanList(vids)) :
+				_('The OLT has not named a VLAN. Your router probably needs none.');
+		} else if (status.vid) {
+			wrong = vids.length > 0 && vids.indexOf(status.vid) < 0;
+			text = wrong ?
+				_('The ONU uses VLAN %d, but the OLT has set up %s. The service probably does not work.').format(status.vid, vlanList(vids)) :
+				_('Your router needs no VLAN. The ONU adds VLAN %d with priority %d.').format(status.vid, status.prio || 0);
+		} else {
+			text = _('The service uses no VLAN.');
+		}
+	}
+
+	return E([], [
+		E('div', { 'class': 'xpon-verdict ' + (wrong ? 'xpon-warn' : 'xpon-ok') }, [
+			E('strong', {}, status.mode == 'bridge' ? _('VLAN table') : mode[1]), E('p', {}, [ text ])
+		])
+	].concat(out));
+}
 
 /* Untagged, OLT-provisioned VLANs and the extra or full range. */
 function scanCandidates(objects, extra, all) {
@@ -67,7 +163,7 @@ function priorityText(objects, vid, answers, route) {
 
 function answerText(answers) {
 	if (!answers.length)
-		return _('No DHCPv4 or PPPoE reply. The service may use IPv6, a static address, VoIP, IPTV or management, or require a bound DHCP client.');
+		return _('No reply. The VLAN can still be in use, for example for IPv6, voice, IPTV or a static address.');
 
 	return answers.map(function(r) {
 		return (r.type == 'dhcp' ? _('DHCPv4: ') : _('PPPoE BRAS: ')) + r.detail;
@@ -85,32 +181,32 @@ function scanResults(results, count, vlans, objects, scanned) {
 
 	if (!vids.length)
 		return E('p', {}, scanned ?
-			_('No DHCPv4 or PPPoE reply on %d candidates, and the OLT has not provisioned any VLAN.').format(count) :
-			_('The OLT has not provisioned any VLAN yet.'));
+			_('No reply to %d probes, and the OLT has not set up any VLAN.').format(count) :
+			_('The OLT has not set up any VLAN yet.'));
+
+	var titles = [ _('VLAN'), _('Found in'), _('Path on the fibre'), _('Priority'), _('Reply to the scan') ];
 
 	return E('table', { 'class': 'table' }, [
-		E('tr', { 'class': 'tr table-titles' }, [
-			_('VLAN'), _('OLT rule'), _('GEM route'), _('Priority'), _('Service evidence'), ''
-		].map(function(t) { return E('th', { 'class': 'th left' }, t); }))
+		E('tr', { 'class': 'tr table-titles' }, titles.concat('').map(function(t) { return E('th', { 'class': 'th left' }, t); }))
 	].concat(vids.map(function(vid) {
 		var answers = results.filter(function(r) { return r.vid == vid; });
 		var entry = vlans[vid], route = entry && entry.route;
 
 		return E('tr', { 'class': 'tr' }, [
-			E('td', { 'class': 'td left' }, vid ? String(vid) : _('untagged')),
-			E('td', { 'class': 'td left' }, entry ? entry.sources.join(', ') : _('Not found in OMCI')),
-			E('td', { 'class': 'td left' }, entry ? mib.routeText(route) : '-'),
-			E('td', { 'class': 'td left' }, priorityText(objects, vid, answers, route)),
+			E('td', { 'class': 'td left', 'data-title': titles[0] }, vid ? String(vid) : _('untagged')),
+			E('td', { 'class': 'td left', 'data-title': titles[1] }, entry ? entry.sources.join(', ') : _('Scan only')),
+			E('td', { 'class': 'td left', 'data-title': titles[2] }, entry ? mib.routeText(route) : '-'),
+			E('td', { 'class': 'td left', 'data-title': titles[3] }, priorityText(objects, vid, answers, route)),
 			/* A reply's text comes from whichever server answered the probe. */
-			E('td', { 'class': 'td left' }, [ answers.length ?
-				_('Internet candidate: %s').format(answerText(answers)) :
-				scanned ? answerText(answers) : _('Provisioned; not probed yet') ]),
+			E('td', { 'class': 'td left', 'data-title': titles[4] }, [ answers.length ?
+				_('Answered: %s').format(answerText(answers)) :
+				scanned ? answerText(answers) : _('Not scanned yet') ]),
 			E('td', { 'class': 'td right' }, answers.length ? E('button', {
 				'class': 'cbi-button cbi-button-apply',
 				'data-vlan-apply': '',
 				'disabled': perPort,
 				'click': ui.createHandlerFn(this, applyScanResult, answers[0])
-			}, vid ? _('Use tagged') : _('Use transparent')) : '')
+			}, vid ? _('Use this VLAN') : _('Use no VLAN')) : '')
 		]);
 	})));
 }
@@ -212,7 +308,7 @@ function updateManagement(ports) {
 return view.extend({
 	load: function() {
 		return Promise.all([ uci.load('omci'), L.resolveDefault(uci.load('network'), null),
-			L.resolveDefault(omci.vlanStatus(), {}) ]);
+			L.resolveDefault(omci.vlanStatus(), {}), widgets.style() ]);
 	},
 
 	render: function(data) {
@@ -221,7 +317,7 @@ return view.extend({
 		var supported = !!(bridge && status.port_vlan && ports.length);
 		var reserved = status.reserved_vids || [];
 		var m = new form.Map('network', _('LAN VLANs'),
-			_('<em>Transparent</em>: the ONU passes the VLAN tag unchanged, so the router must tag this VLAN. <em>Tagged</em>: the ONU adds the VLAN towards the OLT and removes it towards the LAN, so the router uses no VLAN.'));
+			_('Internet providers often carry the service in a VLAN, which marks each frame with a number (a tag). This page decides who adds that tag: your router or this ONU.'));
 		var s, o, root;
 
 		vlanMap = m;
@@ -232,8 +328,16 @@ return view.extend({
 			});
 		};
 		m.chain('omci');
-		perPort = supported && uci.get('network', bridge['.name'], 'vlan_filtering') == '1' &&
-			!uci.get('network', 'omci_vlan');
+		function readControl() {
+			perPort = supported && uci.get('network', bridge['.name'], 'vlan_filtering') == '1' &&
+				!uci.get('network', 'omci_vlan');
+		}
+
+		m.reset = function() {
+			readControl();
+			return form.Map.prototype.reset.apply(this, arguments);
+		};
+		readControl();
 
 		function policySection(section, advanced) {
 			var render = section.render, parse = section.parse;
@@ -251,12 +355,14 @@ return view.extend({
 		}
 
 		if (supported) {
-			s = m.section(form.NamedSection, bridge['.name'], 'device', _('VLAN control'));
+			s = m.section(form.NamedSection, bridge['.name'], 'device', _('Who controls the VLANs'));
 			s.uciconfig = 'network';
 			s.addremove = false;
-			o = s.option(form.ListValue, 'vlan_filtering', _('Control mode'));
-			o.value('0', _('One service VLAN (simple)'));
-			o.value('1', _('VLAN table (per port)'));
+			o = s.option(form.ListValue, 'vlan_filtering', _('Control'));
+			o.widget = 'radio';
+			o.orientation = 'vertical';
+			o.value('0', choice(_('One mode for all LAN ports'), _('Simple. Right for one router behind the ONU.')));
+			o.value('1', choice(_('VLAN table'), _('Choose for each LAN port which VLANs it carries, for example internet on LAN1 and IPTV on LAN2.')));
 			o.default = '0';
 			o.rmempty = false;
 			o.forcewrite = true;
@@ -266,7 +372,7 @@ return view.extend({
 				if (value == '1' || !uci.get('network', 'omci_vlan'))
 					uci.set('network', section_id, 'vlan_filtering', value);
 			};
-			o.description = _('Only the selected control applies. The Tagged mode of the simple control replaces the VLANs of the table.');
+			o.description = _('Only the selected one applies. Saving the mode Tagged replaces the VLANs of the table.');
 			o.onchange = function(ev, section_id, value) {
 				perPort = value == '1';
 				root.querySelectorAll('[data-vlan-policy]').forEach(function(node) {
@@ -275,16 +381,14 @@ return view.extend({
 				root.querySelectorAll('[data-vlan-apply]').forEach(function(button) { button.disabled = perPort; });
 			};
 			(status.port_priority ? ports : []).forEach(function(port) {
-				o = s.option(form.ListValue, 'omci_pcp_' + port, _('%s upstream priority').format(port.toUpperCase()));
-				o.value('-1', _('Preserve packet priority'));
-				for (var p = 0; p < 8; p++)
-					o.value(String(p), String(p));
+				o = s.option(form.ListValue, 'omci_pcp_' + port, _('%s priority to the OLT').format(port.toUpperCase()));
+				o.value('-1', _('Keep the priority of the frame'));
+				priorities.forEach(function(name, p) { o.value(String(p), name); });
 				o.default = '-1';
 				o.rmempty = false;
 				o.retain = true;
 				o.depends('vlan_filtering', '1');
-				if (port == ports[ports.length - 1])
-					o.description = _('Optionally replace the 802.1p priority sent towards the OLT. Downstream priority is preserved.');
+				o.description = _('Gives everything from this port the same 802.1p priority in the upstream direction. The OLT may use it to prefer voice or video.');
 			});
 		}
 
@@ -292,35 +396,34 @@ return view.extend({
 		s.uciconfig = 'omci';
 		s.addremove = false;
 		o = s.option(form.ListValue, 'mode', _('Mode'));
-		o.value('', _('Automatic'));
-		o.value('routed', _('Routed (the PON is the WAN)'));
-		o.value('transparent', _('Transparent (router tags)'));
-		o.value('tagged', _('Tagged (router untagged)'));
-		o.value('olt', _('Control by OLT'));
-		o.description = _('<em>Automatic</em> is Routed when a network interface uses the PON, as on a home gateway, and Transparent otherwise. <em>Control by OLT</em> works like Tagged, using the VLAN that the OLT assigns to untagged traffic. To set each port on its own, use the VLAN table.');
+		o.widget = 'radio';
+		o.orientation = 'vertical';
+		modes.forEach(function(mode) { o.value(mode[0], choice(mode[1], mode[2])); });
+		o.rmempty = false;
+		o.cfgvalue = function(id) { return uci.get('omci', id, 'mode') || 'auto'; };
+		o.write = function(id, value) {
+			if (value == 'auto')
+				uci.unset('omci', id, 'mode');
+			else
+				uci.set('omci', id, 'mode', value);
+		};
 
 		o = s.option(form.Value, 'vid', _('VLAN ID'));
 		o.datatype = 'range(1,4094)';
 		o.depends('mode', 'tagged');
 		o.rmempty = false;
+		o.description = _('The VLAN of your internet service, from 1 to 4094. The table under VLAN scan shows the VLANs that the OLT has set up.');
 
-		/* IEEE 802.1Q traffic types */
 		o = s.option(form.ListValue, 'prio', _('VLAN priority'));
-		[
-			_('0 (Best effort, the default)'), _('1 (Background, lowest)'),
-			_('2 (Excellent effort)'), _('3 (Critical applications)'),
-			_('4 (Video)'), _('5 (Voice)'),
-			_('6 (Internetwork control)'), _('7 (Network control, highest)')
-		].forEach(function(name, value) {
-			o.value(String(value), name);
-		});
+		priorities.forEach(function(name, value) { o.value(String(value), name); });
+		o.description = _('The 802.1p priority in the tag. Leave it at 0 unless your provider names another one: some OLTs accept only one priority.');
 		o.default = '0';
 		o.depends('mode', 'tagged');
 
 		if (supported) {
 			s = policySection(m.section(form.GridSection, 'bridge-vlan', _('VLAN table')), true);
 			s.uciconfig = 'network';
-			s.description = _('For each VLAN, choose how each LAN port carries it. <em>Transparent</em>: the router must tag this VLAN. <em>Tagged</em>: the ONU adds and removes the VLAN, so the router sends plain frames; each port can do this on one VLAN only. To move it to another VLAN, first set the old one to Transparent or Not a member. <em>PON</em> carries the VLAN to the OLT. <em>ONU (CPU)</em> makes this page reachable in the VLAN, with or without a tag as set for the port. The ONU never answers on the PON side.');
+			s.description = _('Each row is a VLAN, and the columns say how each port takes part in it. A LAN port can be Transparent on several VLANs, where the router sends the tag. It can be Tagged on one VLAN only, where the router sends plain frames and the ONU adds the tag. PON carries the VLAN over the fibre to the OLT. ONU (CPU) makes this web page reachable in the VLAN, from the LAN side only.');
 			s.anonymous = true;
 			s.addremove = true;
 			s.sortable = true;
@@ -363,7 +466,7 @@ return view.extend({
 				option.value('-', port == 'pon0' ? _('Not carried') : _('Not a member'));
 				option.value('t', port == 'pon0' ? _('Carried') : _('Transparent (router tags)'));
 				if (port != 'pon0') {
-					option.value('u*', _('Tagged (router untagged)'));
+					option.value('u*', _('Tagged (ONU tags)'));
 					/* Asymmetric modes: offered only to keep an existing configuration. */
 					if (modes.indexOf('t*') >= 0)
 						option.value('t*', _('Transparent; plain frames also join'));
@@ -388,18 +491,18 @@ return view.extend({
 						return row['.name'] != id && row.device == 'br-lan' &&
 							(this.formvalue(row['.name']) || '').indexOf('*') >= 0;
 					}, this);
-					return duplicate ? _('A LAN port can be Tagged (router untagged) on one VLAN only. Set the other VLAN to Transparent or Not a member.') : true;
+					return duplicate ? _('A LAN port can be Tagged on one VLAN only. Set the other VLAN to Transparent or Not a member first.') : true;
 				};
 			});
 
 		}
 
-		s = m.section(form.NamedSection, 'main', 'agent', _('VLAN translation'));
+		s = m.section(form.NamedSection, 'main', 'agent', _('VLAN translation'), _('Only needed if the VLAN of the provider is already in use in your own network.'));
 		s.uciconfig = 'omci';
 		s.addremove = false;
-		o = s.option(form.DynamicList, 'vlan_translate', _('Network VLAN:LAN VLAN'));
+		o = s.option(form.DynamicList, 'vlan_translate', _('Provider VLAN:LAN VLAN'));
 		o.placeholder = '100:10';
-		o.description = _('Gives a VLAN of the network another ID on the LAN, in both directions, whatever the OLT asks for.');
+		o.description = _('Changes the VLAN number between the fibre and the LAN, in both directions. With 100:10, VLAN 100 of the provider appears as VLAN 10 on the LAN.');
 		o.validate = function(id, value) {
 			var match = /^([0-9]+):([0-9]+)$/.exec(value);
 			return !value || (match && [ match[1], match[2] ].every(function(vid) { return +vid >= 1 && +vid <= 4094; })) ?
@@ -409,18 +512,18 @@ return view.extend({
 		s = m.section(form.NamedSection, 'main', 'agent', _('VLAN scan'));
 		s.uciconfig = 'omci';
 		s.addremove = false;
-		s.description = _('Results can set the service VLAN directly. With the VLAN table, add the VLAN you found to the table yourself.');
+		s.description = _('Finds out which VLAN carries your internet service. The table lists the VLANs that the OLT has set up. The scan also asks for a DHCP or PPPoE server in each of them.');
 		o = s.option(form.Value, 'scan_vids', _('Extra VLAN IDs to scan'));
 		o.placeholder = '100 200';
-		o.description = _('The scan always tries untagged frames and every VLAN found in the OLT\'s rules, with their priorities.');
+		o.description = _('VLANs to try in addition to those that the OLT has set up. Separate them with spaces, and save before the scan.');
 
-		o = s.option(form.Flag, 'scan_all', _('Scan all VLAN IDs (1-4094)'));
-		o.description = _('Sends more than 8000 broadcast probes. Only services provisioned for this ONU can reply.');
+		o = s.option(form.Flag, 'scan_all', _('Scan all VLANs'));
+		o.description = _('Tries all VLANs from 1 to 4094 with more than 8000 broadcast frames. This rarely finds more, because the OLT drops VLANs that it has not set up.');
 
 		o = s.option(form.Button, '_scan', _('Scan'));
-		o.inputtitle = _('Start VLAN scan');
+		o.inputtitle = _('Start the scan');
 		o.inputstyle = 'action';
-		o.description = _('Sends PPPoE and DHCPv4 probes and lists every VLAN the OLT provisioned, including those that do not reply. A silent VLAN may still be in use, for example with IPv6 or a static address. Save extra VLAN IDs first. LAN traffic may be interrupted during the scan.');
+		o.description = _('Can interrupt the LAN traffic while it runs. With the VLAN table, add the VLAN that you have found to the table yourself.');
 		o.onclick = function(ev, section_id) {
 			return runScan('vlan');
 		};
@@ -433,49 +536,22 @@ return view.extend({
 
 		s.children.forEach(function(option) { option.ucisection = 'vlan'; });
 
-		return m.render().then(function(node) {
+		return widgets.form(m, function(node) {
+			var state = E('div', { 'class': 'cbi-section' }, E('em', { 'class': 'spinning' }, _('Loading…')));
+			var scan = node.querySelector('#omci-vlanscan-results'), bridged = [];
+
 			root = node;
 			node.classList.add('omci-vlan-page');
-			node.prepend(E('style', {}, `
-.omci-vlan-page .cbi-section-table { table-layout: auto; min-width: 62rem; width: 100%; }
-.omci-vlan-page .cbi-section-table { display: table; }
-.omci-vlan-page .cbi-section-table thead { display: table-header-group; }
-.omci-vlan-page .cbi-section-table tbody { display: table-row-group; }
-.omci-vlan-page .cbi-section-table tr { display: table-row; }
-.omci-vlan-page .cbi-section-table td,
-.omci-vlan-page .cbi-section-table th { display: table-cell; vertical-align: middle; }
-.omci-vlan-page .cbi-section-table td::before { display: none; }
-.omci-vlan-page .cbi-section-table .cbi-section-actions { white-space: nowrap; }
-.omci-vlan-page .cbi-section-table .cbi-section-actions > div { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: .375rem; }
-.omci-vlan-page .cbi-section-table .cbi-section-actions button { flex: 0 0 auto; width: auto; min-width: max-content; max-width: none; white-space: nowrap; overflow-wrap: normal; }
-.omci-vlan-page .cbi-section-table tbody td { padding-top: .5rem; padding-bottom: .5rem; }
-.omci-vlan-page .cbi-section-table th:nth-child(2),
-.omci-vlan-page .cbi-section-table td:nth-child(2) { text-align: center; }
-.omci-vlan-page .cbi-section-table select { text-overflow: clip; }
-.omci-vlan-page .cbi-section-table .cbi-input-select,
-.omci-vlan-page .cbi-section-table select { min-width: 11rem; width: 100%; max-width: none; }
-.omci-vlan-page .cbi-section-table input[type="text"] { min-width: 5rem; width: 6rem; }
-.omci-vlan-page .cbi-section-table .cbi-value-description { white-space: normal; overflow-wrap: anywhere; }
-.omci-vlan-page .cbi-value-field { min-width: 0; }
-.omci-vlan-page .cbi-value-field > select { max-width: 100%; }
-.omci-vlan-page .cbi-value-description { overflow-wrap: anywhere; }
-.omci-vlan-scroll { width: 100%; max-width: 100%; overflow-x: auto; padding-bottom: .75rem; }
-@media (max-width: 600px) {
- .omci-vlan-page .cbi-value:not(.hidden) { display: block; }
- .omci-vlan-page .cbi-value label.cbi-value-title { display: block; float: none; width: auto; text-align: left; padding: 0 0 .5rem; }
- .omci-vlan-page .cbi-value > .cbi-value-field { width: 100%; margin: 0; padding: 0; }
- .omci-vlan-page .cbi-value > .cbi-value-field select,
- .omci-vlan-page .cbi-value > .cbi-value-field input[type="text"],
- .omci-vlan-page .cbi-value > .cbi-value-field .cbi-dropdown { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
-}
-`));
+			node.insertBefore(state, node.querySelector('.cbi-map-descr').nextSibling);
 			node.querySelectorAll('.cbi-section-table').forEach(function(table) {
-				var scroll = E('div', { 'class': 'omci-vlan-scroll', 'tabindex': '0',
+				var scroll = E('div', { 'class': 'xpon-scroll', 'tabindex': '0',
 					'role': 'region', 'aria-label': _('VLAN table') });
 				table.parentNode.insertBefore(scroll, table);
 				scroll.appendChild(table);
 			});
-			var bridged = [];
+			/* The table needs the width of the page, not of a form field. */
+			scan.closest('.cbi-value').replaceWith(scan);
+
 			uci.sections('network', 'device', function(dev) {
 				L.toArray(dev.ports).forEach(function(port) {
 					if (/^pon0\.[0-9]+$/.test(port))
@@ -488,16 +564,10 @@ return view.extend({
 					E('p', {}, _('The bridge port %h tags traffic that the ONU already tags, so frames leave with two VLAN tags and the service stops working. Use <em>pon0</em> as bridge port and configure its service VLAN on this page instead.').format(bridged.join(', ')))
 				]), node.firstChild);
 
-			var scanRoot = node.querySelector('#omci-vlanscan-results');
-
-			if (scanRoot) {
-				dom.content(scanRoot, E('em', {}, _('Reading the VLANs provisioned by the OLT…')));
-				L.resolveDefault(omci.mibList(0), []).then(function(objects) {
-					dom.content(scanRoot, scanResults([], 0, mib.provisionedVlans(objects),
-								      objects, false));
-				});
-			}
-			return node;
+			L.resolveDefault(omci.mibList(0), []).then(function(objects) {
+				dom.content(state, [ E('h3', {}, _('In use now')), currentState(status, objects, ports) ]);
+				dom.content(scan, scanResults([], 0, mib.provisionedVlans(objects), objects, false));
+			});
 		});
 	}
 });

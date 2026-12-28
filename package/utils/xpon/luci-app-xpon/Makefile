@@ -3,12 +3,14 @@
 include $(TOPDIR)/rules.mk
 
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=14
+PKG_RELEASE:=15
 LUCI_TITLE:=Unified LuCI support for xPON (GPON OMCI + EPON OAM + PON Mode)
 LUCI_PKGARCH:=all
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 LUCI_DEPENDS:=@(TARGET_realtek_rtl9601||TARGET_taurus) +luci-base +xpon-agent +xpon-report
+# csstidy drops @container and applies its rules everywhere
+LUCI_MINIFY_CSS:=0
 
 define Package/luci-app-xpon/extra
   PROVIDES:=luci-app-omci luci-app-epon

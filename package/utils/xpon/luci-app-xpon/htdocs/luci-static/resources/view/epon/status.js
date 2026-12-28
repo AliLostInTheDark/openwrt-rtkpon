@@ -95,18 +95,20 @@ function stage(s, hw) {
 function line(s, hw, ddm, limits) {
 	var st = stage(s, hw);
 
-	return E('div', { 'class': 'xpon-grid' }, [
+	return E([], [
 		widgets.panel(_('Bring-up'), widgets.stages(bringUp, st[0], st[1], st[2])),
-		widgets.panel(null, widgets.gauge({
-			title: _('Receive'), value: widgets.dbm(ddm.rx_nw), limits: limits.rx,
-			min: -35, max: -5, lo: -27, hi: -3, loName: _('sensitivity'), hiName: _('overload'), near: 2,
-			note: _('PX20+ receive window, -27 to -3 dBm'), empty: _('No light'), emptyBad: true
-		})),
-		widgets.panel(null, widgets.gauge({
-			title: _('Transmit'), value: widgets.dbm(ddm.tx_nw), limits: limits.tx,
-			min: -4, max: 6, lo: -1, hi: 4, loName: _('minimum'), hiName: _('maximum'), near: 0.5,
-			note: _('PX20 launch power, -1 to 4 dBm'), empty: _('Laser off')
-		}))
+		E('div', { 'class': 'xpon-grid' }, [
+			widgets.panel(null, widgets.gauge({
+				title: _('Receive'), value: widgets.dbm(ddm.rx_nw), limits: limits.rx,
+				min: -35, max: -5, lo: -27, hi: -3, loName: _('sensitivity'), hiName: _('overload'), near: 2,
+				note: _('PX20+ receive window, -27 to -3 dBm'), empty: _('No light'), emptyBad: true
+			})),
+			widgets.panel(null, widgets.gauge({
+				title: _('Transmit'), value: widgets.dbm(ddm.tx_nw), limits: limits.tx,
+				min: -4, max: 6, lo: -1, hi: 4, loName: _('minimum'), hiName: _('maximum'), near: 0.5,
+				note: _('PX20 launch power, -1 to 4 dBm'), empty: _('Laser off')
+			}))
+		])
 	]);
 }
 
@@ -127,7 +129,8 @@ return view.extend({
 			L.resolveDefault(fs.read(DEV + 'allow_tx'), null),
 			L.resolveDefault(fs.read(DEV + 'tx_hold'), null),	/* 5 */
 			L.resolveDefault(fs.stat(ROGUE), null),
-			widgets.limits()
+			widgets.limits(),
+			widgets.style()
 		]);
 	},
 
@@ -190,7 +193,6 @@ return view.extend({
 	},
 
 	render: function(data) {
-		widgets.style();
 		var node = E('div', { 'class': 'cbi-section' }, this.renderTable(data));
 
 		poll.add(L.bind(function() {
@@ -199,7 +201,7 @@ return view.extend({
 			}, this));
 		}, this), 10);
 
-		return E([], [
+		return widgets.page([
 			E('h2', {}, _('EPON Status')),
 			E('div', { 'class': 'cbi-map-descr' }, _('IEEE 802.3ah MPCP registration runs in hardware; OAM discovery and CTC LOID authentication then bring up the data service.')),
 			node,

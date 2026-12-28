@@ -1,0 +1,172 @@
+/*
+ * The PON pages. Text, lines and surfaces are shades of the text colour that
+ * the theme sets, and each status colour is mixed with it, so that they keep
+ * their contrast on a light and on a dark background in any theme.
+ */
+:root {
+	--xpon-ok: #16a34a;
+	--xpon-warn: #d97706;
+	--xpon-bad: #dc2626;
+	--xpon-info: #2563eb;
+	--xpon-accent: var(--primary-color-medium, var(--main-color, #1976d2));
+	--xpon-muted: color-mix(in srgb, currentColor 76%, transparent);
+	--xpon-line: color-mix(in srgb, currentColor 18%, transparent);
+	--xpon-fill: color-mix(in srgb, currentColor 5%, transparent);
+}
+
+.xpon-page { container: xpon-page / inline-size; }
+:where(.xpon-page) p { margin: 0 0 10px; }
+.xpon-page:not(.cbi-map) > h2 { margin-bottom: 10px; }
+.xpon-page h4, .xpon-page h5 { margin: 16px 0 6px; padding: 0; border: 0; }
+
+/* The pages are read-outs: an arrow, not the text I-beam, except where one types. */
+body[data-page^="admin-pon"] #maincontent { cursor: default; }
+body[data-page^="admin-pon"] #maincontent :is(input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset]), textarea) { cursor: text; }
+body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, label[for], .cbi-button, .btn) { cursor: pointer; }
+
+/* Status colours */
+.xpon-ok, .xpon-cost-live, .xpon-stage.done { --xpon-tone: var(--xpon-ok); }
+.xpon-warn, .xpon-cost-drop, .omci-origin-local { --xpon-tone: var(--xpon-warn); }
+.xpon-bad, .xpon-stage.fail { --xpon-tone: var(--xpon-bad); }
+.xpon-cost-next, .omci-origin-olt, .omci-origin-olt_written { --xpon-tone: var(--xpon-info); }
+.xpon-pill, .xpon-cost, .xpon-stage, .xpon-verdict { background: color-mix(in srgb, var(--xpon-tone, currentColor) 13%, transparent); }
+.xpon-pill, .xpon-cost, .xpon-stage, .xpon-verdict > strong { color: color-mix(in srgb, var(--xpon-tone, currentColor) 55%, currentColor); }
+
+.xpon-pill, .xpon-cost { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.xpon-pill::before, .xpon-cost::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* Text */
+.xpon-note, .xpon-row small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; line-height: 1.45; color: var(--xpon-muted); }
+.xpon-lead { margin: 0 0 12px; overflow-wrap: anywhere; }
+.xpon-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; }
+.xpon-head > h2 { margin-bottom: 0; padding: 0; border: 0; }
+.xpon-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+
+/* Cards */
+.xpon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 16px 0; }
+.xpon-panel { min-width: 0; padding: 16px 18px; border: 1px solid var(--xpon-line); border-radius: 10px; background: var(--xpon-fill); }
+.xpon-panel > h4 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.xpon-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 16px; padding: 16px 18px; border-radius: 10px; }
+.xpon-verdict > strong { font-size: 22px; line-height: 1.2; }
+.xpon-verdict > p { flex: 1 1 320px; margin: 0; }
+
+/* A reading on its scale */
+.xpon-gauge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.xpon-gauge-title { font-weight: 600; }
+.xpon-gauge-value { margin: 6px 0 12px; font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.xpon-gauge-value small { margin-left: 6px; font-size: 14px; font-weight: 500; color: var(--xpon-muted); }
+.xpon-gauge-bar { position: relative; height: 10px; border-radius: 999px; background: var(--xpon-line); }
+.xpon-gauge-window { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: color-mix(in srgb, var(--xpon-ok) 45%, transparent); }
+.xpon-gauge-alarm { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--xpon-bad); }
+.xpon-gauge-mark { position: absolute; top: -4px; width: 4px; height: 18px; margin-left: -2px; border-radius: 2px; background: currentColor; }
+.xpon-gauge-scale { position: relative; height: 16px; margin-top: 6px; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
+.xpon-gauge > .xpon-note { margin-top: 8px; }
+.xpon-gauge-scale span { position: absolute; transform: translateX(-50%); }
+.xpon-gauge-scale span:first-child { transform: none; }
+.xpon-gauge-scale span:last-child { transform: translateX(-100%); }
+
+/* The steps of the registration */
+.xpon-stages { display: flex; gap: 4px; margin: 0 0 12px; }
+.xpon-stage { flex: 1 1 0; min-width: 0; padding: 7px 4px; border-radius: 6px; text-align: center; font-size: 12px; font-weight: 600; line-height: 1.3; }
+.xpon-stage span { display: block; overflow: hidden; font-size: 11px; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; }
+.xpon-stage.current { background: #15803d; color: #fff; }
+.xpon-stage-text { margin: 0; }
+
+/* What saving a setting costs */
+.xpon-legend { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 10px; align-items: center; margin: 0 0 16px; font-size: 12px; }
+.xpon-legend .xpon-cost { justify-self: start; }
+.xpon-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+
+/* Names with an explanation on the left, their values on the right */
+.xpon-rows { margin: 0; }
+.xpon-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-content: start; gap: 2px 24px; padding: 9px 0; border-top: 1px solid var(--xpon-line); }
+.xpon-row:first-child { border-top: 0; }
+.xpon-row > dt { margin: 0; font-weight: 500; color: inherit; }
+.xpon-row > dd { margin: 0; overflow-wrap: anywhere; }
+.xpon-row > dd { font-weight: 600; }
+
+/* The way of a service, one step after the other */
+.xpon-path { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 30px; margin: 0 0 12px; padding: 0; list-style: none; }
+.xpon-path > li { position: relative; min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--xpon-line); border-radius: 8px; background: var(--xpon-fill); line-height: 1.4; color: inherit; }
+.xpon-path > li + li::before { content: "\2194"; position: absolute; left: -31px; width: 30px; top: 50%; transform: translateY(-50%); text-align: center; font-size: 18px; line-height: 1; color: var(--xpon-muted); }
+.xpon-path strong { display: block; overflow-wrap: anywhere; }
+
+/*
+ * Where a theme goes its own way: faded or grey descriptions, a monospace font
+ * for all that is in a field, and centred tables.
+ */
+.xpon-page .cbi-value-description { opacity: 1; }
+.xpon-page :is(.cbi-map-descr, .cbi-section-descr) { color: inherit; }
+.xpon-page :is(.cbi-value-description, .cbi-radio > span) :not(code) { font-family: var(--fs-font-sans, inherit); }
+.xpon-page .table :is(.th, .td):where(:not(.right)) { text-align: left; }
+
+/*
+ * Themes fold tables at different widths, and some then lose the column names.
+ * Keep them as tables here; the narrow layout below folds them with the names.
+ */
+.xpon-page .table:not(.cbi-section-table) { display: table; width: 100%; font-size: inherit !important; }
+.xpon-page .table:not(.cbi-section-table) .tr { display: table-row; }
+.xpon-page .table:not(.cbi-section-table) :is(.th, .td) { display: table-cell; vertical-align: top; overflow-wrap: break-word; }
+.xpon-page .table:not(.cbi-section-table) .td::before { display: none; }
+
+/* Form fields */
+.xpon-page :is(.cbi-value-field, .control-group > input) { min-width: 0; }
+.xpon-page :is(input, select, textarea, .cbi-dynlist, .control-group) { box-sizing: border-box; max-width: 100%; }
+.xpon-page :is(.cbi-value-title, .cbi-value-description, .cbi-map-descr, .cbi-section-descr) { overflow-wrap: anywhere; }
+.xpon-page .cbi-value-field > .cbi-dropdown:not(.btn, .cbi-button) { min-width: min(280px, 100%); max-width: 100%; width: auto; }
+.xpon-page pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.xpon-page pre.xpon-output { max-height: 32em; overflow: auto; white-space: pre; }
+details.cbi-section[open] > summary { margin-bottom: 14px; }
+.xpon-scroll { max-width: 100%; overflow-x: auto; padding-bottom: 12px; }
+
+.omci-edit-fields { max-height: 50vh; overflow-y: auto; }
+
+/* LAN VLANs */
+.xpon-page .cbi-value-field .cbi-radio { display: flex; height: auto; align-items: flex-start; gap: 8px; margin: 0 0 8px; }
+.xpon-page .cbi-radio + br, .xpon-page .cbi-radio > label { display: none; }
+.xpon-page .cbi-radio > input { flex: none; margin: 3px 0 0; }
+.xpon-page .cbi-radio > span { cursor: pointer; }
+.omci-vlan-page .cbi-section-table { display: table; table-layout: auto; min-width: 56rem; width: 100%; }
+.omci-vlan-page .cbi-section-table thead { display: table-header-group; }
+.omci-vlan-page .cbi-section-table tbody { display: table-row-group; }
+.omci-vlan-page .cbi-section-table tr { display: table-row; }
+.omci-vlan-page .cbi-section-table :is(td, th) { display: table-cell; vertical-align: middle; }
+.omci-vlan-page .cbi-section-table :is(td, th):nth-child(2) { text-align: center; }
+.omci-vlan-page .cbi-section-table td::before { display: none; }
+.omci-vlan-page .cbi-section-table .cbi-section-actions > div { display: flex; justify-content: flex-end; gap: 6px; }
+.omci-vlan-page .cbi-section-table .cbi-section-actions button { flex: none; width: auto; max-width: none; white-space: nowrap; }
+.omci-vlan-page .cbi-section-table select { min-width: 11rem; width: 100%; max-width: none; }
+.omci-vlan-page .cbi-section-table input[type="text"] { min-width: 5rem; width: 6rem; }
+
+@container xpon-page (min-width: 960px) {
+	.xpon-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+	.xpon-row:nth-child(2) { border-top: 0; }
+}
+@container xpon-page (min-width: 1160px) {
+	.xpon-grid:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container xpon-page (max-width: 700px) {
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table) { display: block; margin-inline: 0; }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table) .tr { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 6px; border-bottom: 1px solid var(--xpon-line); }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table) .table-titles { display: none; }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table) .td { display: block; flex: 1 1 40%; min-width: 0; width: auto; padding: 0; border: 0; }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table) .td:empty { display: none; }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table) .td[data-title]::before { content: attr(data-title); display: block; font-weight: 600; }
+	.xpon-path { grid-auto-flow: row; gap: 26px; }
+	.xpon-path > li + li::before { content: "\2195"; left: 0; right: 0; top: -14px; width: auto; }
+}
+@container xpon-page (max-width: 560px) {
+	.xpon-grid { grid-template-columns: minmax(0, 1fr); }
+	.xpon-panel { padding: 14px; }
+	.xpon-stage span { display: none; }
+	.xpon-legend { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* The themes ask for the width of the device: use their layout in a narrow window too. */
+@media screen and (max-width: 600px) {
+	.xpon-page .cbi-value:not(.hidden) { display: block; }
+	.xpon-page .cbi-value-title { width: auto; text-align: left; }
+	.xpon-page .cbi-value-field { width: 100%; margin: 0; }
+	.xpon-page :is(select, input[type="text"], input[type="password"], .control-group, .cbi-dynlist) { width: 100%; }
+	.xpon-page input.cbi-input-password { width: calc(100% - 25px); }
+}

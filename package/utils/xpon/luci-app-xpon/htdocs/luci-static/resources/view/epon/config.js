@@ -39,7 +39,7 @@ function hexField(o, digits) {
 
 return view.extend({
 	load: function() {
-		return uci.load('epon');
+		return Promise.all([ uci.load('epon'), widgets.style() ]);
 	},
 
 	render: function() {
@@ -122,13 +122,8 @@ return view.extend({
 			});
 		});
 
-		return m.render().then(function(node) {
-			var descr = node.querySelector('.cbi-map-descr');
-
-			widgets.style();
-			node.insertBefore(widgets.legend([ 'next', 'drop' ]),
-					  descr ? descr.nextSibling : node.firstChild);
-			return node;
+		return widgets.form(m, function(node) {
+			widgets.legend(node, [ 'next', 'drop' ]);
 		});
 	}
 });

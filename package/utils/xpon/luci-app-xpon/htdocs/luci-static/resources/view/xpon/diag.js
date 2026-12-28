@@ -71,7 +71,7 @@ function rejectRow(r) {
 	if (r.failed)
 		why.push(E('div', {}, [ _('Attributes failed: %s').format(r.failed) ]));
 	if (r.hint)
-		why.push(E('div', { 'class': 'cbi-value-description' }, [ r.hint ]));
+		why.push(E('div', { 'class': 'xpon-note' }, [ r.hint ]));
 
 	return [
 		E('span', { 'class': 'xpon-pill ' + (r.by == 'olt' ? 'xpon-bad' : 'xpon-warn') },
@@ -86,14 +86,14 @@ function rejectRow(r) {
 
 return view.extend({
 	load: function() {
-		return load();
+		return Promise.all([ load(), widgets.style() ]);
 	},
 
 	render: function(data) {
 		var readonly = !L.hasViewPermission() || null;
 		var table = E('table', { 'class': 'table' }, [
 			E('tr', { 'class': 'tr table-titles' }, [
-				E('th', { 'class': 'th' }, [ _('Refused by') ]),
+				E('th', { 'class': 'th' }, [ _('By') ]),
 				E('th', { 'class': 'th' }, [ _('Layer') ]),
 				E('th', { 'class': 'th' }, [ _('What') ]),
 				E('th', { 'class': 'th' }, [ _('Why') ]),
@@ -102,7 +102,7 @@ return view.extend({
 			])
 		]);
 		var tracer = E('div');
-		var output = E('pre', { 'style': 'max-height:32em;overflow:auto;white-space:pre', 'tabindex': 0,
+		var output = E('pre', { 'class': 'xpon-output', 'tabindex': 0,
 					'aria-label': _('Output') },
 			[ _('Choose what to show.') ]);
 		var shown = null, loaded = false;
@@ -158,7 +158,7 @@ return view.extend({
 						status.omci_tx || 0, status.trace_bytes || 0, status.trace_cap || 0) :
 					status.available == '1' ? '' : _('Install the package kmod-xpon-diag to record the messages.')
 				]),
-				status.available != '1' ? '' : E('div', { 'class': 'xpon-report-actions' }, [
+				status.available != '1' ? '' : E('div', { 'class': 'xpon-actions' }, [
 					loaded ? action(_('Stop'), [ 'stop' ], 'negative')
 					       : action(_('Start'), [ 'start' ], 'action'),
 					action(_('Clear'), [ 'clear' ], 'neutral', !loaded),
@@ -201,17 +201,16 @@ return view.extend({
 			}
 		}, [ _('Download as text') ]);
 
-		widgets.style();
-		update(data);
+		update(data[0]);
 		poll.add(refresh, 10);
 
-		return E([], [
+		return widgets.page([
 			E('h2', {}, [ _('PON diagnostics') ]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, [ _('Refused messages and settings') ]),
 				E('p', {}, [ _('What the OLT did not accept from this ONU, and what this ONU did not accept from the OLT, since the start of the device. The newest comes first.') ]),
 				table,
-				E('div', { 'class': 'xpon-report-actions' }, [
+				E('div', { 'class': 'xpon-actions' }, [
 					action(_('Clear'), [ 'rejects', 'clear' ], 'neutral')
 				])
 			]),
@@ -223,7 +222,7 @@ return view.extend({
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, [ _('Details') ]),
 				E('p', {}, [ _('Serial numbers, passwords and other values that may name the subscriber are masked.') ]),
-				E('div', { 'class': 'xpon-report-actions' }, buttons.concat(save)),
+				E('div', { 'class': 'xpon-actions' }, buttons.concat(save)),
 				output
 			]),
 			widgets.report()

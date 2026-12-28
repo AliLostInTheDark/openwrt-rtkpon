@@ -364,14 +364,14 @@ The GPON settings are under **PON -> GPON -> Settings**, the settings of the LAN
 If no serial number is set, the ONU uses the identity from the `factory` partition: serial
 number, vendor ID, equipment ID, PLOAM password and versions.
 
-To use another identity, enter it under **Settings -> ONU Identity**. If a serial number is
+To use another identity, enter it under **Settings -> Identity**. If a serial number is
 set, the values from the `factory` partition are ignored. Use only an identity that the
 network operator has authorized.
 
 | Setting | Meaning | Required if |
 | --- | --- | --- |
 | GPON serial number | Identifies the ONU to the OLT | The operator registered another serial number |
-| SLID / GPON password | PLOAM password | The operator authenticates by password |
+| GPON password (SLID) | PLOAM password | The operator authenticates by password |
 | LOID, LOID password | Logical ONU ID in the ONU-G entity | The operator authenticates by LOID |
 | Vendor ID, equipment ID, hardware and software versions | Reported in OMCI | The OLT checks these values |
 
@@ -384,15 +384,15 @@ VLAN rules of the OLT, which `omcictl mib show 171` displays.
 | Mode of a LAN port | Function of the ONU | Frames on the LAN port |
 | --- | --- | --- |
 | **Transparent (router tags)** | Passes the VLAN tag unchanged | Tagged |
-| **Tagged (router untagged)** | Adds the VLAN tag upstream and removes it downstream | Untagged |
+| **Tagged (ONU tags)** | Adds the VLAN tag upstream and removes it downstream | Untagged |
 
 Only one device may add the tag. If the router also adds it on a port in Tagged mode, the
 frames have two tags and do not match the service.
 
-**LAN VLANs -> VLAN control -> Control mode** selects one of two methods. Only the selected
-method is active.
+**LAN VLANs -> Who controls the VLANs** selects one of two methods. Only the selected method
+is active. The top of the page shows the mode in use and the VLAN that the router needs.
 
-| | One service VLAN (simple) | VLAN table (per port) |
+| | One mode for all LAN ports | VLAN table |
 | --- | --- | --- |
 | Purpose | One service on both ports | Several services, or different VLANs per port |
 | Access to the ONU | Untagged on the LAN ports | In each VLAN with **ONU (CPU)** selected |
@@ -400,7 +400,7 @@ method is active.
 Both methods forward in the switch. An incorrect VLAN table can make the ONU unreachable
 over the network. The serial console remains available.
 
-### One service VLAN
+### One mode for all LAN ports
 
 | Mode | Setting on the ONU | Setting on the router |
 | --- | --- | --- |
@@ -427,7 +427,7 @@ Each row defines one VLAN. The table uses the VLAN filtering of the Linux bridge
 | PON | Carried, Not carried | Defines whether the VLAN is forwarded to the OLT |
 | LAN1, LAN2 | Not a member | The port does not carry the VLAN |
 | | Transparent (router tags) | The port carries the VLAN tagged. Several VLANs per port are possible |
-| | Tagged (router untagged) | The port carries the VLAN untagged. One VLAN per port is possible |
+| | Tagged (ONU tags) | The port carries the VLAN untagged. One VLAN per port is possible |
 | ONU (CPU) | Selected | The ONU is reachable in this VLAN. At least one VLAN must have it selected |
 
 Example: VLAN 10 is untagged on LAN1 and tagged on LAN2.
@@ -449,8 +449,8 @@ saved. If LuCI cannot reach the ONU after a change, it restores the previous set
 
 | Setting | Meaning |
 | --- | --- |
-| LAN1, LAN2 upstream priority | Replaces the 802.1p priority of the frames that the port sends to the OLT |
-| Network VLAN:LAN VLAN | Uses another VLAN ID on the LAN ports. `10:20` presents VLAN 10 of the network as VLAN 20 |
+| LAN1, LAN2 priority to the OLT | Replaces the 802.1p priority of the frames that the port sends to the OLT |
+| Provider VLAN:LAN VLAN | Uses another VLAN ID on the LAN ports. `10:20` presents VLAN 10 of the provider as VLAN 20 |
 
 Untagged frames have priority 0.
 
@@ -464,36 +464,36 @@ Untagged frames have priority 0.
 
 PPPoE, DHCP or a static address is configured on the interface named in the table.
 
-To reach the ONU from a router with the method **One service VLAN**, assign an address in
-the subnet of the ONU to the WAN port itself, not to its VLAN interface. With the VLAN table,
-use a VLAN that has **ONU (CPU)** selected.
+To reach the ONU from a router with the method **One mode for all LAN ports**, assign an
+address in the subnet of the ONU to the WAN port itself, not to its VLAN interface. With the
+VLAN table, use a VLAN that has **ONU (CPU)** selected.
 
-### Agent
+### Behaviour
 
-These settings are under **Settings -> Agent**.
+These settings are under **Settings -> Behaviour**.
 
 | Setting | Meaning |
 | --- | --- |
-| Enable OMCI Agent | Starts `omcid`. Without it the OLT cannot configure services |
-| Permissive Mode | Accepts requests of the OLT that deviate from ITU-T G.988. On by default |
-| Acknowledge Unsupported OMCI Messages | Reports success for requests that are not supported. Off by default |
-| Allow OLT-Initiated Reboot | Allows the OLT to restart the ONU. Off by default |
-| Optical Transmitter | Off disables the laser. The ONU then only receives |
-| OLT Interoperability Profile | Selects the behaviour for the vendor of the OLT. Auto uses the vendor that the OLT reports |
+| Answer the OLT (OMCI agent) | Starts `omcid`. Without it the OLT cannot configure services |
+| Tolerate deviations from the standard | Accepts requests of the OLT that deviate from ITU-T G.988. On by default |
+| Confirm unsupported requests | Reports success for requests that are not supported. Off by default |
+| Let the OLT restart the ONU | Allows the OLT to restart the ONU. Off by default |
+| Laser | Off disables the laser. The ONU then only receives |
+| OLT profile | Selects the behaviour for the vendor of the OLT. Automatic uses the vendor that the OLT reports |
 
-### Advertised capabilities
+### Capabilities
 
-These settings are under **Settings -> Advertised Capabilities**. They change the values that
+These settings are under **Settings -> Capabilities**. They change the values that
 the ONU reports to the OLT. They do not change the function of the hardware.
 
 | Setting | Meaning |
 | --- | --- |
-| OMCC version | Version of the OMCI protocol in the ONU2-G entity |
-| Traffic Management Option | Priority control, rate control, or both |
-| DBA Status Reporting | Sends queue status reports (DBRu) for the upstream bandwidth allocation |
-| ONU Type | Type of the ONU, for example SFU or HGU |
-| UNI Count | Number of Ethernet ports reported to the OLT |
-| VEIP Slot | Auto starts with slot 6 and then uses the slot that the OLT refers to |
+| OMCI version | Version of the OMCI protocol in the ONU2-G entity |
+| Upstream traffic management | Priority control, rate control, or both |
+| Report the queue length | Sends queue status reports (DBRu) for the upstream bandwidth allocation |
+| ONU type | Type of the ONU, for example SFU or HGU |
+| Ethernet ports | Number of Ethernet ports reported to the OLT |
+| VEIP slot | Automatic starts with slot 6 and then uses the slot that the OLT refers to |
 
 ### Time synchronization
 

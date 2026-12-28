@@ -1,5 +1,4 @@
 'use strict';
-'require omci.layout as layout';
 'require view';
 'require poll';
 'require dom';
@@ -34,12 +33,22 @@ function onuTypeText(name) {
 
 function trafficMgmtText(value) {
 	switch (Number(value)) {
-	case 0: return _('Priority Controlled (0)');
-	case 1: return _('Rate Controlled (1)');
-	case 2: return _('Priority and Rate Controlled (2)');
+	case 0: return _('Priority');
+	case 1: return _('Rate');
+	case 2: return _('Priority and rate');
 	default: return text(value);
 	}
 }
+
+/* What each workaround of an OLT profile does. */
+var quirkTexts = {
+	'allow-set-create': _('A change to an object that does not exist creates it'),
+	'fake-unsupported-success': _('Unsupported requests are confirmed'),
+	'ignore-unsupported-uni': _('Unknown LAN ports are ignored'),
+	'sanitize-version': _('Unreadable OLT version texts are cleaned up'),
+	'zte-vlan-tag-mode': _('VLAN rules are read the way ZTE writes them'),
+	'dasan-multicast-ani': _('Multicast is set up the way DASAN does it')
+};
 
 function loidStatusText(name) {
 	if (name == null || name === '' || String(name).toLowerCase() == 'initial')
@@ -65,9 +74,9 @@ function fec(value) {
 
 /* OPTICAL_FRONTEND_ALARM_* bits */
 var opticalAlarms = [
-	[ 0, _('1310nm (TX) power low') ], [ 1, _('1310nm (TX) power high') ],
+	[ 0, _('transmitted power low') ], [ 1, _('transmitted power high') ],
 	[ 2, _('Bias low') ], [ 3, _('Bias high') ],
-	[ 4, _('1490nm (RX) power low') ], [ 5, _('1490nm (RX) power high') ],
+	[ 4, _('received power low') ], [ 5, _('received power high') ],
 	[ 6, _('Voltage low') ], [ 7, _('Voltage high') ],
 	[ 8, _('Temperature low') ], [ 9, _('Temperature high') ]
 ];
@@ -92,7 +101,7 @@ function vlanText(vlan) {
 		return _('The omci-vlan service is not running.');
 
 	if (vlan.mode == 'bridge')
-		return _('Set per port in the VLAN table (%s)').format(vlan.port || '-');
+		return _('Set for each port in the VLAN table');
 
 	var mode = { routed: _('Routed'), transparent: _('Transparent'), tagged: _('Tagged'), olt: _('Control by OLT') }[vlan.mode] || vlan.mode;
 	var detail;
@@ -104,9 +113,9 @@ function vlanText(vlan) {
 	else if (vlan.vid)
 		detail = _('VLAN %d, priority %d').format(vlan.vid, vlan.prio || 0);
 	else
-		detail = _('untagged');
+		return mode;
 
-	return '%s: %s (%s)'.format(mode, detail, vlan.port || '-');
+	return '%s, %s'.format(mode, detail);
 }
 
 function updateVlan(vlan) {
@@ -115,19 +124,13 @@ function updateVlan(vlan) {
 		dom.content(node, [ vlanText(vlan) ]);
 }
 
-/* Identity and OLT text can come from the OLT: a string given to E() or
- * dom.content() alone would be parsed as HTML, one in an array stays text. */
-function row(label, value, id) {
-	return E('tr', { 'class': 'tr' }, [
-		E('td', { 'class': 'td left', 'width': '42%' }, label),
-		E('td', { 'class': 'td left', 'id': 'omci-status-' + id }, [ text(value) ])
-	]);
+function row(label, value, id, help) {
+	return widgets.row(label, text(value), help, 'omci-status-' + id);
 }
 
-function section(title, rows) {
+function section(title, rows, lead) {
 	return E('div', { 'class': 'cbi-section' }, [
-		E('h3', {}, title),
-		E('table', { 'class': 'table' }, rows)
+		E('h3', {}, title), lead ? E('p', {}, lead) : '', widgets.rows(rows)
 	]);
 }
 
@@ -167,27 +170,25 @@ function line(status) {
 
 	/* The limits of the module are not in its calibration: these are its ratings. */
 	return E([], [
+		widgets.stages(items, current, status.state >= 6),
 		E('div', { 'class': 'xpon-grid' }, [
-			widgets.panel(_('Activation'), widgets.stages(items, current, status.state >= 6, stateText(status))),
 			widgets.panel(null, widgets.gauge({
-				title: _('1490nm (RX)'), value: widgets.dbm(status.bosa_rx_power_nw), limits: limits.rx,
+				title: _('Received power'), wavelength: '1490 nm', value: widgets.dbm(status.bosa_rx_power_nw), limits: limits.rx,
 				min: -35, max: -5, lo: -27, hi: -8, near: 2, loName: _('sensitivity'), hiName: _('overload'),
 				note: _('Rated receive window, -27 to -8 dBm'), empty: _('No light'), emptyBad: true
 			})),
 			widgets.panel(null, widgets.gauge({
-				title: _('1310nm (TX)'), value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,
+				title: _('Transmitted power'), wavelength: '1310 nm', value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,
 				min: -2, max: 6, lo: 0, hi: 4, near: 0.5, loName: _('minimum'), hiName: _('maximum'),
 				note: _('Rated launch power, 0 to 4 dBm'), empty: _('Laser off')
-			}))
-		]),
-		E('div', { 'class': 'xpon-grid' }, [
+			})),
 			widgets.panel(null, widgets.gauge({
-				title: _('BOSA temperature'), value: reading(status.bosa_temperature_mc, 1e3), unit: '°C', digits: 1,
+				title: _('Optics temperature'), value: reading(status.bosa_temperature_mc, 1e3), unit: '°C', digits: 1,
 				min: -50, max: 100, lo: -40, hi: 95, near: 10, loName: _('minimum'), hiName: _('maximum'),
 				note: _('Operating range, -40 to 95 °C'), empty: _('No reading')
 			})),
 			widgets.panel(null, widgets.gauge({
-				title: _('BOSA supply voltage'), value: reading(status.bosa_voltage_uv, 1e6), unit: 'V',
+				title: _('Optics voltage'), value: reading(status.bosa_voltage_uv, 1e6), unit: 'V',
 				min: 2.8, max: 3.8, lo: 2.97, hi: 3.63, near: 0.1, loName: _('minimum'), hiName: _('maximum'),
 				note: _('Operating range, 2.97 to 3.63 V'), empty: _('No reading')
 			}))
@@ -195,55 +196,50 @@ function line(status) {
 	]);
 }
 
-/* What the OLT provisioned, in sentences, from the MIB objects it created or configured. */
+function mibLink(label, class_id, entity_id) {
+	return E('a', { 'href': '%s#%d/%d'.format(L.url('admin/pon/omci/mib/read'), class_id, entity_id) }, [ label ]);
+}
+
+/* The services that the OLT has set up, each as its way from the LAN to the OLT. */
 function provisioned(objects, vlan) {
-	var allocs = mib.allocIds(objects), gems = mib.gemPorts(objects);
-	var vlans = mib.provisionedVlans(objects), paths = mib.dataPaths(objects), lead = [];
-	var vids = Object.keys(vlans).map(Number).sort(function(a, b) { return a - b; });
-	var pathByVid = {}, pathByGem = {};
+	var vlans = mib.provisionedVlans(objects), paths = mib.dataPaths(objects);
+	var multicast = mib.oltServices(objects).multicast_gems, settings = [], lead;
 
 	if (!(objects || []).some(mib.oltProvisioned))
-		return E('p', { 'class': 'xpon-lead' },
-			_('The OLT has not provisioned anything yet. Its services appear here once the ONU is registered and the OLT has sent its configuration.'));
+		lead = _('The OLT has not set up anything yet. The services appear here once the ONU is registered and the OLT has sent its configuration.');
+	else if (!paths.length)
+		lead = _('The OLT has set up objects, but no GEM port. No traffic can pass.');
+	else
+		lead = _('The way of each service between your network and the OLT.');
 
-	lead.push(allocs.length ?
-		_('The OLT grants upstream bandwidth on Alloc-ID %s and carries its services on GEM port %s.').format(allocs.join(', '), gems.join(', ') || '-') :
-		_('The OLT has not bound a T-CONT yet, so nothing can be sent upstream.'));
-	lead.push(vids.length ? _('Its services use VLAN %s.').format(vids.join(', ')) :
-		_('It set no VLAN rule: the service runs untagged.'));
-	lead.push(_('Towards the LAN: %s.').format(vlanText(vlan)));
+	Object.keys(vlans).forEach(function(vid) {
+		var rule = mib.oltPriority(objects, +vid);
 
-	paths.forEach(function(p) {
-		pathByGem[p.gem] = p;
-		p.filterVids.forEach(function(v) {
-			if (!pathByVid[v])
-				pathByVid[v] = p;
-		});
+		if (rule)
+			settings.push(widgets.row(_('Rule for VLAN %d').format(vid), rule, _('What the OLT accepts from the LAN in this VLAN, and what it does with the priority.')));
 	});
 
-	return E([], [
-		E('p', { 'class': 'xpon-lead' }, [ lead.join(' ') ]),
-		vids.length ? E('div', { 'class': 'xpon-cards' }, vids.map(function(vid) {
-			var entry = vlans[vid], route = entry.route;
-			var path = pathByVid[vid] || (route && Object.keys(route.gems).length ?
-				pathByGem[Object.keys(route.gems)[0]] : null);
-			var routeLine = route ? mib.routeText(route) : _('No GEM port found for it');
-			var lines = [ _('VLAN %d').format(vid) ];
+	settings.push(row(_('LAN VLAN mode'), vlanText(vlan), 'lan_vlan',
+		_('Who adds the VLAN tag of the provider: your router or this ONU. Set on the LAN VLANs page.')));
 
-			if (path) {
-				var extra = [];
-				if (path.direction)
-					extra.push(path.direction);
-				if (path.mappers.length)
-					extra.push(_('802.1p Mapper %s').format(path.mappers.join(', ')));
-				if (extra.length)
-					routeLine += ' (' + extra.join(', ') + ')';
-			}
-			lines.push(routeLine);
-			lines.push(mib.oltPriority(objects, vid) || mib.mapperPriority(route) || _('No priority rule'));
-			return widgets.card(lines);
-		})) : ''
-	]);
+	return E([], [ E('p', { 'class': 'xpon-lead' }, lead) ].concat(paths.map(function(p) {
+		var gem = (objects || []).filter(function(o) {
+			return o.class_id == 268 && mib.be16(mib.hexBytes(o.data), 0) == p.gem;
+		})[0];
+		var isMulticast = multicast.indexOf(p.gem) >= 0;
+		var steps = [ [ _('LAN'), vlanText(vlan) ] ];
+
+		steps.push([ p.filterVids.length ? _('VLAN %s').format(p.filterVids.join(', ')) : _('No VLAN filter'),
+			     isMulticast ? _('Multicast, such as IPTV') :
+			     !p.prios.length ? _('No priority is sent here') :
+			     p.prios.length == 8 ? _('All priorities') : _('Priority %s').format(p.prios.join(', ')) ]);
+		steps.push([ gem ? mibLink(_('GEM port %d').format(p.gem), 268, gem.entity_id) : _('GEM port %d').format(p.gem),
+			     _('The channel on the fibre, %s').format(p.direction.toLowerCase()) ]);
+		steps.push([ p.alloc == null ? _('No Alloc-ID') : mibLink(_('Alloc-ID %d').format(p.alloc), 262, p.tcontEntity),
+			     p.alloc == null ? _('Cannot send upstream') : _('The OLT grants upstream bandwidth to it') ]);
+		steps.push([ _('OLT'), _('Your provider') ]);
+		return widgets.path(steps);
+	})).concat(widgets.rows(settings)));
 }
 
 function oltVendorText(olt) {
@@ -253,41 +249,45 @@ function oltVendorText(olt) {
 	return text(id);
 }
 
-function summary(status) {
-	var cards = [
-		[ _('OMCI agent'), status.agent_operational ? _('Operational') : _('Not operational') ],
-		[ _('OLT vendor'), oltVendorText(status.olt) ],
-		[ _('MIB objects'), text(status.mib_objects, '0') ],
-		[ _('OMCI alarms'), omciAlarmCount(status.omci_alarms, status.channel_up) ]
-	];
+/* The state of the line in one sentence, and what to do about it. */
+function verdict(status) {
+	var alarms = 0, rx = widgets.dbm(status.bosa_rx_power_nw), cls = 'xpon-bad', title, detail = stateText(status);
 
-	return E('div', { 'class': 'omci-summary' }, cards.map(function(card) {
-		return E('div', { 'class': 'omci-card' }, [
-			E('div', { 'class': 'omci-card-label' }, card[0]),
-			E('div', { 'class': 'omci-card-value' }, [ card[1] ])
-		]);
-	}));
-}
+	(status.omci_alarms || []).forEach(function(a) {
+		/* A LAN port without a cable is no fault of the line */
+		if (a['class'] == 263)
+			alarms += (a.alarms || []).length;
+	});
 
-function injectStyle() {
-	widgets.style();
-	if (document.getElementById('omci-style'))
-		return;
+	if (status.state == 5 && status.agent_operational) {
+		title = alarms ? _('Online, with alarms') : _('Online');
+		cls = alarms ? 'xpon-warn' : 'xpon-ok';
+		if (alarms)
+			detail += ' ' + _('The ONU reports a problem with the optical line. See Alarms below.');
+	} else if (status.state == 5 || status.state == 4 || status.state == 3) {
+		title = _('Registering');
+		cls = 'xpon-warn';
+	} else if (status.state == 7) {
+		title = _('Blocked by the OLT');
+	} else {
+		title = rx == null ? _('No signal') : _('Offline');
+		if (rx == null)
+			detail += ' ' + _('Check the fibre connector: no light arrives.');
+	}
 
-	document.head.appendChild(E('style', { 'id': 'omci-style' }, [
-		'.omci-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:0 0 18px}',
-		'.omci-card{border:1px solid var(--border-color-medium,#ccc);border-radius:6px;padding:12px 14px;background:var(--background-color-high,#fff)}',
-		'.omci-card-label{font-size:12px;opacity:.72;margin-bottom:5px}',
-		'.omci-card-value{font-size:18px;font-weight:600;overflow-wrap:anywhere}'
-	].join('')));
+	return E('div', { 'class': 'xpon-verdict ' + cls, 'role': 'status' }, [ E('strong', {}, title), E('p', {}, [ detail ]) ]);
 }
 
 /* Alarm names from omcid's status */
 var omciAlarmNames = {
-	'low-rx-power': _('Low 1490nm (RX) power'), 'high-rx-power': _('High 1490nm (RX) power'),
-	'sf': _('Signal fail'), 'sd': _('Signal degrade'),
-	'low-tx-power': _('Low 1310nm (TX) power'), 'high-tx-power': _('High 1310nm (TX) power'),
-	'laser-bias': _('Laser bias'), 'lan-los': _('LAN LOS')
+	'low-rx-power': [ _('Low received power'), _('Too little light arrives. Common causes are a dirty or loose connector or a bent fibre.') ],
+	'high-rx-power': [ _('High received power'), _('Too much light arrives and can overload the receiver. An attenuator helps.') ],
+	'sf': [ _('Signal fail'), _('So many bit errors that the line is not usable.') ],
+	'sd': [ _('Signal degrade'), _('More bit errors than normal. The line still works.') ],
+	'low-tx-power': [ _('Low transmitted power'), _('The laser is too weak. The OLT may lose the ONU.') ],
+	'high-tx-power': [ _('High transmitted power'), _('The laser is too strong and can disturb the line.') ],
+	'laser-bias': [ _('Laser bias'), _('The laser needs more current than it should, which happens when it ages.') ],
+	'lan-los': [ _('No link on LAN port 1'), _('No device is connected to the first LAN port, or it is off.') ]
 };
 
 /* Every alarm the agent can raise: ANI-G (class 263) and PPTP Ethernet UNI 1 (class 11) */
@@ -296,10 +296,6 @@ var omciAlarmRows = [
 	[ 263, 'low-tx-power' ], [ 263, 'high-tx-power' ], [ 263, 'laser-bias' ],
 	[ 11, 'lan-los' ]
 ];
-
-function omciAlarmLabel(row) {
-	return '%s: %s'.format(row[0] == 263 ? 'ANI-G' : 'UNI 1', omciAlarmNames[row[1]]);
-}
 
 function omciAlarmState(list, row, channelUp) {
 	var entry;
@@ -313,21 +309,10 @@ function omciAlarmState(list, row, channelUp) {
 		       (a.alarms || []).indexOf(row[1]) >= 0;
 	})[0];
 	if (!entry)
-		return _('Clear');
+		return E('span', { 'class': 'xpon-pill xpon-ok' }, _('Clear'));
 
-	return entry.reported ? _('Active, reported') : _('Active, held by ARC');
-}
-
-function omciAlarmCount(list, channelUp) {
-	var count = 0;
-
-	if (channelUp != null && !channelUp)
-		return _('Unavailable');
-	if (!Array.isArray(list))
-		return '-';
-	list.forEach(function(a) { count += (a.alarms || []).length; });
-
-	return count ? _('%d active').format(count) : _('None');
+	return E('span', { 'class': 'xpon-pill xpon-bad' },
+		entry.reported ? _('Active, the OLT was told') : _('Active, held back by the OLT'));
 }
 
 function values(status) {
@@ -347,7 +332,8 @@ function values(status) {
 		traffic_management_option: status.traffic_management_option == null ? '-' : trafficMgmtText(status.traffic_management_option),
 		uapi: '%s / client %s (%s)'.format(text(status.uapi_version), text(status.client_uapi_version), status.uapi_compatible ? _('Compatible') : _('Mismatch')),
 		profile_effective: profileNameText(status.olt_profile_effective_name),
-		quirks: (status.olt_profile_quirk_names || []).join(', ') || _('None'),
+		quirks: (status.olt_profile_quirk_names || []).map(function(q) { return quirkTexts[q] || q; }).join('; ') || _('None'),
+		olt_profile: '%s'.format(profileNameText(status.olt_profile_configured_name)),
 		mib_sync: text(status.mib_sync),
 		mib_objects: text(status.mib_objects),
 		rx_packets: text(status.rx_packets), rx_bytes: text(status.rx_bytes), rx_dropped: text(status.rx_dropped),
@@ -381,9 +367,9 @@ function update(status) {
 			dom.content(node, [ v[key] ]);
 	});
 
-	var summaryNode = document.getElementById('omci-summary-root');
-	if (summaryNode)
-		dom.content(summaryNode, summary(status));
+	var verdictNode = document.getElementById('omci-verdict-root');
+	if (verdictNode)
+		dom.content(verdictNode, verdict(status));
 
 	var lineNode = document.getElementById('omci-line-root');
 	if (lineNode)
@@ -398,22 +384,22 @@ function renderEvents(events) {
 
 	if (!events.length) {
 		rows.push(E('tr', { 'class': 'tr placeholder' }, [
-			E('td', { 'class': 'td left', 'colspan': '3' }, E('em', {}, _('No OMCI or PLOAM events recorded yet.')))
+			E('td', { 'class': 'td left', 'colspan': '3' }, E('em', {}, _('Nothing has happened yet.')))
 		]));
 	} else {
 		rows = events.slice(0, 30).map(function(ev) {
 			var ts = ev.time ? new Date(ev.time * 1000).toLocaleTimeString() : '-';
 			return E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td left', 'style': 'white-space:nowrap' }, [ '%s (%s)'.format(ts, ev.uptime || '-') ]),
-				E('td', { 'class': 'td left', 'style': 'white-space:nowrap' }, [ String(ev.kind || '-') ]),
-				E('td', { 'class': 'td left' }, [ String(ev.message || '-') ])
+				E('td', { 'class': 'td left', 'data-title': _('Time (since start)') }, [ '%s (%s)'.format(ts, ev.uptime || '-') ]),
+				E('td', { 'class': 'td left', 'data-title': _('Type') }, [ String(ev.kind || '-') ]),
+				E('td', { 'class': 'td left', 'data-title': _('Event') }, [ String(ev.message || '-') ])
 			]);
 		});
 	}
 
 	return E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr table-titles' }, [
-			E('th', { 'class': 'th left', 'width': '20%' }, _('Time (Uptime)')),
+			E('th', { 'class': 'th left', 'width': '20%' }, _('Time (since start)')),
 			E('th', { 'class': 'th left', 'width': '12%' }, _('Type')),
 			E('th', { 'class': 'th left' }, _('Event'))
 		])
@@ -423,11 +409,11 @@ function renderEvents(events) {
 function fmtEnum(val) {
 	if (val == null || val === '')
 		return '-';
-	return String(val).replace(/^(\d+)\s*\((.+)\)$/, '$1, $2');
+	return String(val).replace(/^\d+\s*\((.+)\)$/, '$1');
 }
 
 function simpleTable(titles, rows) {
-	return E('table', { 'class': 'table' }, [
+	return E('div', { 'class': 'xpon-scroll' }, E('table', { 'class': 'table' }, [
 		E('tr', { 'class': 'tr table-titles' }, titles.map(function(t) {
 			return E('th', { 'class': 'th left' }, t);
 		}))
@@ -435,7 +421,7 @@ function simpleTable(titles, rows) {
 		return E('tr', { 'class': 'tr' }, cols.map(function(c, i) {
 			return E('td', { 'class': 'td left', 'data-title': titles[i] }, [ text(c) ]);
 		}));
-	})));
+	}))));
 }
 
 function renderOltDetails(objects) {
@@ -448,33 +434,34 @@ function renderOltDetails(objects) {
 	if (qos.anig || qos.max_gem_payload != null || qos.tconts.length) {
 		var qosRows = [];
 		if (qos.anig) {
-			qosRows.push([ _('SR-DBA indication'), yesno(qos.anig.sr_indication) ]);
+			qosRows.push([ _('Queue length reports'), yesno(qos.anig.sr_indication), _('Whether the ONU tells the OLT how much data waits, so that the OLT grants bandwidth on demand.') ]);
 			if (qos.anig.sf_threshold != null || qos.anig.sd_threshold != null)
-				qosRows.push([ _('Signal fail / degrade BER'), '1e-%s / 1e-%s'.format(
-					text(qos.anig.sf_threshold), text(qos.anig.sd_threshold)) ]);
+				qosRows.push([ _('Bit error limits'), '1e-%s / 1e-%s'.format(
+					text(qos.anig.sf_threshold), text(qos.anig.sd_threshold)), _('From these error rates on, the ONU reports signal fail and signal degrade.') ]);
 			if (qos.anig.gem_block_length != null)
-				qosRows.push([ _('GEM block length'), '%d B'.format(qos.anig.gem_block_length) ]);
+				qosRows.push([ _('Report unit'), '%d B'.format(qos.anig.gem_block_length), _('The ONU counts the waiting data in blocks of this size.') ]);
 			if (qos.anig.response_time != null)
-				qosRows.push([ _('ONU response time'), '%d ns'.format(qos.anig.response_time) ]);
+				qosRows.push([ _('Response time'), '%d ns'.format(qos.anig.response_time), _('How long the ONU needs to answer the OLT.') ]);
 			if (qos.anig.tconts != null)
-				qosRows.push([ _('Total T-CONTs supported'), String(qos.anig.tconts) ]);
+				qosRows.push([ _('T-CONTs available'), String(qos.anig.tconts), _('How many upstream containers the OLT can use.') ]);
 		}
 		if (qos.max_gem_payload != null)
-			qosRows.push([ _('Max GEM payload (GAL ME 272)'), '%d B'.format(qos.max_gem_payload) ]);
+			qosRows.push([ _('GEM payload'), '%d B'.format(qos.max_gem_payload), _('The largest piece of a frame on the fibre, as the OLT has set it.') ]);
 		qos.tconts.forEach(function(t) {
-			qosRows.push([ _('Bound T-CONT %s').format(t.entity),
-				_('Alloc-ID %d · Policy %s').format(t.alloc_id, fmtEnum(t.policy)) ]);
+			qosRows.push([ _('T-CONT %s').format(t.entity),
+				_('Alloc-ID %d, %s').format(t.alloc_id, fmtEnum(t.policy)), _('An upstream container in use, and how its queues share the bandwidth.') ]);
 		});
-		sections.push(section(_('OLT-to-ONU Link & QoS Parameters'), qosRows.map(function(r, i) {
-			return row(r[0], r[1], 'qos_' + i);
+		sections.push(section(_('Bandwidth and line settings'), qosRows.map(function(r, i) {
+			return row(r[0], r[1], 'qos_' + i, r[2]);
 		})));
 	}
 
 	if (ports.length) {
 		sections.push(E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('Physical UNI & VEIP Ports (OLT View)')),
+			E('h3', {}, _('Ports as the OLT sees them')),
+			E('p', {}, _('Follows the ONU type and the number of ports in the settings, and can differ from the real ports. A locked port carries no traffic.')),
 			simpleTable(
-				[ _('Port'), _('Entity'), _('Type'), _('Admin state'), _('Oper state'), _('OLT written'), _('Details') ],
+				[ _('Port'), _('Entity'), _('Type'), _('Set to'), _('State'), _('Changed by the OLT'), _('Details') ],
 				ports.map(function(p) {
 					return [ p.kind, p.entity, fmtEnum(p.type), fmtEnum(p.admin), fmtEnum(p.oper), yesno(p.olt_written), p.details ];
 				})
@@ -485,30 +472,31 @@ function renderOltDetails(objects) {
 	if (svcs.multicast.length || svcs.multicast_gems.length || svcs.ip_hosts.length || svcs.tr069.length) {
 		var svcRows = [];
 		if (svcs.multicast_gems.length)
-			svcRows.push([ _('Multicast GEM port (ME 281)'), svcs.multicast_gems.join(', ') ]);
+			svcRows.push([ _('Multicast GEM port'), svcs.multicast_gems.join(', ') ]);
 		svcs.multicast.forEach(function(m) {
-			svcRows.push([ _('Multicast profile %s (ME 309)').format(m.entity),
-				_('%s · Immediate leave: %s · Upstream IGMP: %s').format(
+			svcRows.push([ _('Multicast profile %s').format(m.entity),
+				_('%s, immediate leave: %s, upstream IGMP: %s').format(
 					fmtEnum(m.igmp_version), yesno(m.immediate_leave), m.upstream_tci) ]);
 		});
 		svcs.ip_hosts.forEach(function(h) {
-			svcRows.push([ _('IP host %s (ME 134)').format(h.entity),
+			svcRows.push([ _('IP host %s').format(h.entity),
 				h.configured ?
-					_('IP %s · GW %s · DNS %s').format(h.ip, h.gateway, h.dns) :
+					_('IP %s, gateway %s, DNS %s').format(h.ip, h.gateway, h.dns) :
 					_('Not configured by OLT') ]);
 		});
 		svcs.tr069.forEach(function(t) {
-			svcRows.push([ _('TR-069 server %s (ME 340)').format(t.entity),
+			svcRows.push([ _('TR-069 server %s').format(t.entity),
 				t.acs ? _('ACS %s (%s)').format(t.acs, fmtEnum(t.admin)) : _('Not configured (%s)').format(fmtEnum(t.admin)) ]);
 		});
-		sections.push(section(_('OLT-Provisioned Multicast & Remote Management'), svcRows.map(function(r, i) {
+		sections.push(section(_('Multicast and remote management'), svcRows.map(function(r, i) {
 			return row(r[0], r[1], 'oltsvc_' + i);
 		})));
 	}
 
 	if (imgs.length) {
 		sections.push(E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('Dual-Bank Software Images (OLT View)')),
+			E('h3', {}, _('Firmware images as the OLT sees them')),
+			E('p', {}, _('The versions come from the settings, and are not the version of OpenWrt.')),
 			simpleTable(
 				[ _('Bank'), _('Version'), _('Active'), _('Committed'), _('Valid') ],
 				imgs.map(function(im) {
@@ -575,12 +563,12 @@ return view.extend({
 			omci.status(0),
 			L.resolveDefault(omci.vlanStatus(), null),
 			widgets.limits(),
-			L.resolveDefault(omci.events(0), [])
+			L.resolveDefault(omci.events(0), []),
+			widgets.style()
 		]);
 	},
 
 	render: function(data) {
-		injectStyle();
 		var status = data[0] || {};
 		var v;
 
@@ -617,17 +605,17 @@ return view.extend({
 		}, 10);
 		window.setTimeout(function() { loadProvisioned(vlan); }, 0);
 
-		return layout.apply(E([], [
-			E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px' }, [
-				E('h2', { 'style': 'margin:0' }, _('GPON Overview')),
+		return widgets.page([
+			E('div', { 'class': 'xpon-head' }, [
+				E('h2', {}, _('GPON Overview')),
 				E('button', {
 					'class': 'cbi-button cbi-button-reset',
 					'type': 'button',
 					'click': ui.createHandlerFn(this, function() {
-						if (!window.confirm(_('Re-registering the PON drops upstream/downstream fibre traffic for a few seconds while the ONU re-ranges (O1->O5). Continue?')))
+						if (!window.confirm(_('The ONU logs off and registers with the OLT again. The internet service stops for some seconds. Continue?')))
 							return;
 						return omci.reRegister(0).then(function() {
-							ui.addNotification(null, E('p', _('PON re-registration triggered. Refreshing live state…')), 'info');
+							ui.addNotification(null, E('p', _('The ONU registers again.')), 'info');
 							return Promise.all([ omci.status(0), loadEvents() ]).then(function(res) {
 								if (res[0]) {
 									Object.assign(status, res[0]);
@@ -635,68 +623,78 @@ return view.extend({
 								}
 							});
 						}).catch(function(e) {
-							ui.addNotification(null, E('p', _('Re-registration failed: %s').format(e.message || e)), 'error');
+							ui.addNotification(null, E('p', _('Cannot register again: %s').format(e.message || e)), 'error');
 						});
 					})
-				}, _('Re-register PON'))
+				}, _('Register again'))
 			]),
-			E('p', {}, _('Line, services and identity of this ONU. Readings refresh every 10 seconds.')),
+			E('p', {}, _('The state of the fibre line and of the services that the OLT, the device of your provider, has set up. Updated every 10 seconds.')),
+			E('div', { 'id': 'omci-verdict-root' }, verdict(status)),
 			E('div', { 'id': 'omci-line-root' }, line(status)),
-			E('div', { 'id': 'omci-summary-root' }, summary(status)),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('OLT-Provisioned Services')),
-				E('div', { 'id': 'omci-provisioned-root' }, E('em', {}, _('Reading the MIB…')))
+				E('h3', {}, _('Services')),
+				E('div', { 'id': 'omci-provisioned-root' }, E('em', { 'class': 'spinning' }, _('Loading…')))
 			]),
-			section(_('ONU Identity'), [
-				row(_('Serial Number'), v.serial, 'serial'), row(_('Vendor ID'), v.vendor_id, 'vendor_id'),
-				row(_('Equipment ID'), v.equipment_id, 'equipment_id'),
-				row(_('Hardware Version'), v.hardware_version, 'hardware_version'),
-				row(_('Software Image 0 Version'), v.software_version_0, 'software_version_0'),
-				row(_('Software Image 1 Version'), v.software_version_1, 'software_version_1'),
-				row(_('ONU Type'), v.onu_type, 'onu_type'), row(_('UNI Ports'), v.uni_count, 'uni_count'),
-				row(_('LOID Authentication'), v.loid_status, 'loid_status')
-			].concat(status.onu_type === 2 ? [] : [
-				row(_('LAN VLAN Mode'), vlanText(data[1]), 'lan_vlan')
+			section(_('Alarms'), omciAlarmRows.map(function(alarm, i) {
+				return widgets.row(omciAlarmNames[alarm[1]][0], v['omci_alarm_' + i], omciAlarmNames[alarm[1]][1], 'omci-status-omci_alarm_' + i);
+			}).concat(status.bosa_alarms == null ? [] : [
+				row(_('Warnings of the optics'), v.bosa_alarms, 'bosa_alarms', _('What the optical module itself reports.'))
 			])),
-			section(_('OLT'), [
-				row(_('Vendor'), v.olt_vendor, 'olt_vendor'), row(_('Equipment ID'), v.olt_equipment, 'olt_equipment'),
-				row(_('Version'), v.olt_version, 'olt_version'),
-				row(_('Interoperability Profile'), v.profile_effective, 'profile_effective'),
-				row(_('Applied Workarounds'), v.quirks, 'quirks')
-			]),
 			section(_('Optics'), [
-				row(_('Laser Bias Current'), v.bosa_bias, 'bosa_bias'),
-				row(_('Downstream FEC'), v.fec_downstream, 'fec_downstream'), row(_('Upstream FEC'), v.fec_upstream, 'fec_upstream')
-			].concat(status.bosa_alarms == null ? [] : [
-				row(_('BOSA Alarms'), v.bosa_alarms, 'bosa_alarms')
-			])),
+				row(_('Laser current'), v.bosa_bias, 'bosa_bias', _('The current through the laser. It rises slowly as the laser ages.')),
+				row(_('Error correction, downstream'), v.fec_downstream, 'fec_downstream', _('Forward error correction (FEC) repairs bit errors from the OLT to the ONU. The OLT decides whether it is on.')),
+				row(_('Error correction, upstream'), v.fec_upstream, 'fec_upstream', _('The same from the ONU to the OLT.'))
+			]),
+			section(_('This ONU'), [
+				row(_('Serial number'), v.serial, 'serial', _('The OLT recognises the ONU by it.')),
+				row(_('Vendor ID'), v.vendor_id, 'vendor_id', _('The manufacturer as 4 letters.')),
+				row(_('Equipment ID'), v.equipment_id, 'equipment_id', _('The model name.')),
+				row(_('Hardware version'), v.hardware_version, 'hardware_version'),
+				row(_('Software version, image 0'), v.software_version_0, 'software_version_0', _('The version that the OLT sees, not the version of OpenWrt.')),
+				row(_('Software version, image 1'), v.software_version_1, 'software_version_1'),
+				row(_('ONU type'), v.onu_type, 'onu_type', _('The kind of device. SFU: a bridge. HGU: a router.')),
+				row(_('Ethernet ports'), v.uni_count, 'uni_count', _('How many LAN ports the OLT sees.')),
+				row(_('LOID login'), v.loid_status, 'loid_status', _('The answer of the OLT to the LOID. Empty if the OLT does not use one.'))
+			], _('How the ONU presents itself to the OLT. Change it on the Settings page.')),
+			section(_('OLT'), [
+				row(_('Vendor'), v.olt_vendor, 'olt_vendor', _('The manufacturer of the OLT, as the OLT reports it.')),
+				row(_('Equipment ID'), v.olt_equipment, 'olt_equipment', _('The model. Many OLTs do not send it.')),
+				row(_('Version'), v.olt_version, 'olt_version'),
+				row(_('Profile in use'), v.profile_effective, 'profile_effective', _('The set of workarounds for this OLT.')),
+				row(_('Profile setting'), v.olt_profile, 'olt_profile'),
+				row(_('Workarounds'), v.quirks, 'quirks', _('Deviations from the standard that help with this OLT.'))
+			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Recent Events')),
+				E('h3', {}, _('Recent events')),
 				E('div', { 'id': 'omci-events-root' }, renderEvents(cachedEvents))
 			]),
 			E('details', { 'class': 'cbi-section' }, [
 				E('summary', {}, E('strong', {}, _('Protocol details'))),
-				section(_('OMCI Channel and Agent'), [
-					row(_('ONU ID'), v.onu_id, 'onu_id'), row(_('Default GEM Port'), v.gem_port, 'gem_port'),
-					row(_('OMCI Channel Up'), v.channel_up, 'channel_up'), row(_('Agent Enabled'), v.agent_enabled, 'agent_enabled'),
-					row(_('Agent Operational'), v.agent_operational, 'agent_operational'), row(_('Permissive Mode'), v.permissive, 'permissive'),
-					row(_('Acknowledge Unsupported OMCI'), v.fake_omci, 'fake_omci'),
-					row(_('Allow OLT-Initiated Reboot'), v.reboot, 'reboot'),
-					row(_('OMCC Version'), v.omcc_version, 'omcc_version'),
-					row(_('Traffic Management Option'), v.traffic_management_option, 'traffic_management_option'),
-					row(_('UAPI'), v.uapi, 'uapi')
+				section(_('Management channel (OMCI)'), [
+					row(_('ONU ID'), v.onu_id, 'onu_id', _('The number that the OLT has given to this ONU on the fibre.')),
+					row(_('Management GEM port'), v.gem_port, 'gem_port', _('The channel on the fibre that carries the OMCI messages.')),
+					row(_('Channel open'), v.channel_up, 'channel_up', _('Whether OMCI messages can pass.')),
+					row(_('Agent enabled'), v.agent_enabled, 'agent_enabled', _('Whether this ONU answers OMCI messages.')),
+					row(_('Service set up'), v.agent_operational, 'agent_operational', _('Whether the OLT has finished the setup.')),
+					row(_('Deviations tolerated'), v.permissive, 'permissive'),
+					row(_('Unsupported requests confirmed'), v.fake_omci, 'fake_omci'),
+					row(_('Restart by the OLT allowed'), v.reboot, 'reboot'),
+					row(_('OMCI version'), v.omcc_version, 'omcc_version', _('The edition of the standard that the ONU reports.')),
+					row(_('Upstream traffic management'), v.traffic_management_option, 'traffic_management_option'),
+					row(_('Driver interface'), v.uapi, 'uapi', _('The versions of the interface between the kernel and the OMCI service. They have to match.'))
 				]),
-				section(_('MIB and OMCI Traffic'), [
-					row(_('MIB Data Sync'), v.mib_sync, 'mib_sync'), row(_('MIB Objects'), v.mib_objects, 'mib_objects'),
-					row(_('RX Packets'), v.rx_packets, 'rx_packets'), row(_('RX Bytes'), v.rx_bytes, 'rx_bytes'),
-					row(_('RX Dropped'), v.rx_dropped, 'rx_dropped'), row(_('TX Packets'), v.tx_packets, 'tx_packets'),
-					row(_('TX Bytes'), v.tx_bytes, 'tx_bytes'), row(_('TX Errors'), v.tx_errors, 'tx_errors'),
-					row(_('Agent Responses'), v.responses, 'responses'), row(_('Duplicates'), v.duplicates, 'duplicates'),
-					row(_('Unsupported Requests'), v.unsupported, 'unsupported'), row(_('Acknowledged Unsupported'), v.fake_responses, 'fake_responses')
+				section(_('Message counters'), [
+					row(_('MIB data sync'), v.mib_sync, 'mib_sync', _('Goes up with each change by the OLT. The OLT compares it with its own count to find differences.')),
+					row(_('MIB objects'), v.mib_objects, 'mib_objects', _('How many settings the OLT and the ONU share. See the MIB Browser.')),
+					row(_('Messages received'), v.rx_packets, 'rx_packets'), row(_('Bytes received'), v.rx_bytes, 'rx_bytes'),
+					row(_('Messages dropped'), v.rx_dropped, 'rx_dropped', _('Lost inside the ONU. Normally 0.')),
+					row(_('Messages sent'), v.tx_packets, 'tx_packets'), row(_('Bytes sent'), v.tx_bytes, 'tx_bytes'),
+					row(_('Send errors'), v.tx_errors, 'tx_errors', _('Normally 0.')),
+					row(_('Requests answered'), v.responses, 'responses'),
+					row(_('Repeated requests'), v.duplicates, 'duplicates', _('The OLT asks again when it gets no answer in time.')),
+					row(_('Unsupported requests'), v.unsupported, 'unsupported', _('Requests that this ONU cannot carry out. The Diagnostics page shows them.')),
+					row(_('Unsupported but confirmed'), v.fake_responses, 'fake_responses', _('Those that were still answered with "success".'))
 				]),
-				section(_('OMCI Alarms'), omciAlarmRows.map(function(alarm, i) {
-					return row(omciAlarmLabel(alarm), v['omci_alarm_' + i], 'omci_alarm_' + i);
-				})),
 				E('div', { 'id': 'omci-olt-details-root' })
 			]),
 			widgets.report({
@@ -704,7 +702,7 @@ return view.extend({
 					return maskSnapshot(status, vlan, cachedEvents);
 				}
 			})
-		]));
+		]);
 	},
 
 	handleSaveApply: null,

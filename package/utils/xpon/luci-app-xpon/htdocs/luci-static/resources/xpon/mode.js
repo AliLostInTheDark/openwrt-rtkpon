@@ -66,16 +66,16 @@ return baseclass.extend({
 
 	/* What an inactive mode's pages show instead of their content. */
 	inactiveNotice: function(mode) {
-		return E([], [
+		return [
 			E('h2', {}, names[mode]),
 			E('div', { 'class': 'cbi-map-descr' },
 				_('The PON port runs in %s mode, so %s is off.').format(names[mode == 'gpon' ? 'epon' : 'gpon'], names[mode])),
-			E('div', { 'class': 'cbi-page-actions' }, [
+			E('div', { 'class': 'xpon-actions' }, [
 				E('button', {
 					'class': 'btn cbi-button-action important',
 					'click': L.bind(function() { this.confirmSwitch(mode); }, this)
 				}, _('Switch to %s').format(names[mode]))
 			])
-		]);
+		];
 	}
 });

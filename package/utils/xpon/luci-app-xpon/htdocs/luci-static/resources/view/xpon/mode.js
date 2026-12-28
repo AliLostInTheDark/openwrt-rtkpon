@@ -8,11 +8,10 @@
 
 return view.extend({
 	load: function() {
-		return uci.load('xpon');
+		return Promise.all([ uci.load('xpon'), widgets.style() ]);
 	},
 
 	render: function() {
-		widgets.style();
 		var m, s, o;
 
 		m = new form.Map('xpon', _('PON Mode'),
@@ -24,7 +23,7 @@ return view.extend({
 		o.value('epon', _('EPON'));
 		o.default = 'gpon';
 		this.map = m;
-		return m.render();
+		return widgets.form(m);
 	},
 
 	handleSave: null,
