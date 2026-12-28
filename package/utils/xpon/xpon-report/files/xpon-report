@@ -100,7 +100,8 @@ build_mask() {
 	{
 		{
 			for k in omci.main.password omci.main.loid omci.main.loid_password \
-				epon.main.loid epon.main.loid_password omci.main.serial \
+				epon.main.loid epon.main.loid_password epon.main.interauth_secret \
+				omci.main.serial \
 				cwmp.main.password cwmp.main.connection_request_password \
 				cwmp.device.serial; do
 				uci -q get "$k"
@@ -134,7 +135,8 @@ build_mask() {
 		printf '%s\n' 's/\(^\|[^A-Za-z0-9]\)\([A-Z]\{4\}\)[0-9A-F]\{8\}\($\|[^A-Za-z0-9]\)/\1\2[masked]\3/g'
 		# key=value, key='value' and "key": "value"
 		printf '%s\n' 's/\(sn=\)\([[:xdigit:]]\{2\} \)\{7\}[[:xdigit:]]\{2\}/\1[masked]/g'
-		for k in serial serial_number serial-number sn loid LOID password Password loid_password; do
+		for k in serial serial_number serial-number sn loid LOID password Password loid_password \
+			interauth_secret; do
 			printf '%s\n' "/\.serial: /!s/\($k['\"]\{0,1\}[=:] *['\"]\{0,1\}\)[^' ,}\"]\{1,\}/\1[masked]/g"
 		done
 	} > "$1"
