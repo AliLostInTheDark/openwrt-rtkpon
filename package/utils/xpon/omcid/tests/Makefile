@@ -61,6 +61,7 @@ test: check-sync
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-filter-01.txt generic
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-filter-02.txt generic
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-filter-uni-01.txt generic
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-default-rows.txt generic
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/vlan-default-drop.txt generic
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-replay sessions/mapper-default.txt generic
 

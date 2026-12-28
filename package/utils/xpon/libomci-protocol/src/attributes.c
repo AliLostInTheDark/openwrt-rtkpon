@@ -281,15 +281,30 @@ int omci_attr_vlan_operation(struct omci_extended_vlan *vlan, __u16 entity_id,
 	return omci_attr_vlan_rule_update(vlan, raw, sizeof(raw));
 }
 
+/*
+ * G.988 9.3.13: a new table has three default rows, for the frames without a
+ * tag, with one and with two. They pass the frame on unchanged. The OLT can
+ * replace or delete them like its own.
+ */
 int omci_attr_extended_vlan_create(struct omci_extended_vlan *vlan,
 				   const __u8 *content, size_t len)
 {
+	static const __u8 defaults[][OMCI_EXT_VLAN_RULE_LEN] = {
+		{ 0xf8, 0, 0, 0, 0xf8, 0, 0, 0, 0, 0x0f, 0, 0, 0, 0x0f, 0, 0 },
+		{ 0xf8, 0, 0, 0, 0xe8, 0, 0, 0, 0, 0x0f, 0, 0, 0, 0x0f, 0, 0 },
+		{ 0xe8, 0, 0, 0, 0xe8, 0, 0, 0, 0, 0x0f, 0, 0, 0, 0x0f, 0, 0 },
+	};
+	unsigned int i;
+
 	if (!vlan || !content || len < 26)
 		return -EINVAL;
 
 	vlan->association_type = content[0];
 	vlan->associated_me = omci_attr_be16(content + 24);
 	vlan->max_table_size = OMCI_EXT_VLAN_MAX_RULES;
+	vlan->rule_count = sizeof(defaults) / sizeof(defaults[0]);
+	for (i = 0; i < vlan->rule_count; i++)
+		omci_ext_vlan_parse_rule(&vlan->rules[i], defaults[i]);
 	vlan->valid = true;
 
 	return 0;

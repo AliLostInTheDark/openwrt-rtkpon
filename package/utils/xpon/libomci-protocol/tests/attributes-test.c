@@ -104,6 +104,18 @@ static void extended_vlan(void)
 	CHECK(!omci_attr_extended_vlan_create(&vlan, input, 26));
 	CHECK(vlan.association_type == 0x12 && vlan.associated_me == 0x1212);
 	CHECK(vlan.valid && vlan.max_table_size == OMCI_EXT_VLAN_MAX_RULES);
+	/* The default rows of G.988 9.3.13. The OLT can delete them. */
+	CHECK(vlan.rule_count == 3 && vlan.rules[2].filter_outer_pbit == 14);
+	for (bit = 0; bit < 3; bit++) {
+		rule = &vlan.rules[bit];
+		CHECK(rule->filter_inner_pbit == (bit ? 14 : 15));
+		CHECK(rule->filter_outer_vid == 4096 && rule->filter_inner_vid == 4096);
+		CHECK(!rule->tags_to_remove && rule->treat_outer_pbit == 15 &&
+		      rule->treat_inner_pbit == 15);
+	}
+	memcpy(input, vlan.rules[0].raw, 8);
+	memset(input + 8, 0xff, 8);
+	CHECK(!omci_attr_vlan_rule_update(&vlan, input, 16) && vlan.rule_count == 2);
 	memset(&vlan, 0, sizeof(vlan));
 	be32(input, (15U << 28) | (100U << 15) | (6U << 12));
 	be32(input + 4, (3U << 28) | (660U << 15) | (5U << 12) | 4);

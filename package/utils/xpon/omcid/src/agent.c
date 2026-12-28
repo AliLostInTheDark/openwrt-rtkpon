@@ -4051,6 +4051,8 @@ static u8 omci_agent_mapper_untagged_pbit(const struct omci_mib_object *mapper)
  *  * one for each entry of a tagging filter;
  *  * one for each row of a VLAN operation table. Rows that the OLT wrote win
  *    over the default ones;
+ *  * one for the untagged and one for the tagged frames that no row changes,
+ *    if the table has a row that passes them on;
  *  * without a table, one for the untagged frames if the others do not include
  *    them;
  *  * without a table and a filter, one that takes all frames.
@@ -4074,9 +4076,9 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 	bool pcp_valid = mapper;
 	u16 selector = pcp_valid ? 0x100 | pcp : 0;
 	u8 untagged_pcp = mapper ? omci_agent_mapper_untagged_pbit(mapper) : 0;
-	bool installed = false;
 	bool has_filter = false;
 	bool has_rules = false;
+	bool pass_untagged = true, pass_tagged = true;
 	bool olt_treatment = false;
 	int ret;
 
@@ -4124,6 +4126,7 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 
 	xa_for_each(&agent->mib, index, object) {
 		struct omci_service_vlan entry = vlan;
+		bool untagged_row, tagged_row, discard;
 		unsigned int i;
 
 		if (!omci_mib_object_active(agent, object) ||
@@ -4158,7 +4161,6 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 					continue;
 				if (ret)
 					return ret;
-				installed = true;
 			}
 		} else {
 			if (untagged_only ||
@@ -4168,15 +4170,28 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 			entry.upstream_only =
 				object->class_id == OMCI_CLASS_VLAN_TAGGING_OPERATION &&
 				object->extended_vlan.downstream_mode;
+			untagged_row = false;
+			tagged_row = false;
+			discard = false;
 			for (i = 0; i < object->extended_vlan.rule_count; i++) {
-				if (omci_agent_vlan_rule_transparent(
-						&object->extended_vlan.rules[i]))
+				const struct omci_extended_vlan_rule *rule =
+					&object->extended_vlan.rules[i];
+				bool untagged = rule->filter_outer_pbit == 15 &&
+						rule->filter_inner_pbit == 15;
+
+				if (omci_agent_vlan_rule_transparent(rule)) {
+					untagged_row |= untagged;
+					tagged_row |= !untagged &&
+						      rule->filter_outer_pbit == 15;
 					continue;
+				}
 				has_rules = true;
 				/* G.988 9.3.13: 3 discards the frame */
-				if (object->extended_vlan.rules[i].tags_to_remove == 3)
+				if (rule->tags_to_remove == 3) {
+					discard |= !untagged;
 					continue;
-				entry.rule = &object->extended_vlan.rules[i];
+				}
+				entry.rule = rule;
 				ret = omci_agent_stage_service_rule_locked(
 					odev, services, lan_port->entity_id,
 					uni_entity, gem_iwtp_entity, pcp, pcp_valid,
@@ -4186,20 +4201,31 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 					continue;
 				if (ret)
 					return ret;
-				installed = true;
+			}
+			if (object->extended_vlan.rule_count) {
+				pass_untagged &= untagged_row;
+				pass_tagged &= tagged_row && !discard;
 			}
 		}
 	}
 
-	if (has_rules)
-		return 0;
+	/*
+	 * Beside the rows that change a tag, only the frames that every table
+	 * passes on are left. The backend has no rule that drops, so a table that
+	 * discards some tagged frames does not pass the others.
+	 */
+	if (has_rules) {
+		forward.untagged &= pass_untagged;
+		if (!pass_tagged)
+			forward.field = OMCI_VLAN_FILTER_NONE;
+	}
 
 	/*
-	 * Without a table, the frames keep the tag they have. The frames without
-	 * one need a service of their own if the others do not take them too.
+	 * These frames keep the tag they have. The frames without one need a
+	 * service of their own if the others do not take them too.
 	 */
 	if (forward.untagged && pcp == untagged_pcp &&
-	    (pcp || forward.field != OMCI_VLAN_FILTER_ANY)) {
+	    (pcp || has_rules || forward.field != OMCI_VLAN_FILTER_ANY)) {
 		vlan.uni_mode = OMCI_UNI_VLAN_NEVER_TAGGED;
 		ret = omci_agent_stage_service_rule_locked(
 			odev, services, lan_port->entity_id, uni_entity, gem_iwtp_entity,
@@ -4210,11 +4236,11 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 	}
 
 	/* A filtered path carries only what its filter allows: no wildcard. */
-	if (installed || has_filter || forward.field != OMCI_VLAN_FILTER_ANY)
+	if (has_filter || forward.field != OMCI_VLAN_FILTER_ANY)
 		return 0;
 
 	/* The service of priority 0 also takes untagged frames, unless it is told */
-	vlan.uni_mode = !forward.untagged || (!pcp && untagged_pcp) ?
+	vlan.uni_mode = has_rules || !forward.untagged || (!pcp && untagged_pcp) ?
 			OMCI_UNI_VLAN_ANY_TAGGED : OMCI_UNI_VLAN_SAME;
 	return omci_agent_stage_service_rule_locked(
 		odev, services, lan_port->entity_id, uni_entity, gem_iwtp_entity,
