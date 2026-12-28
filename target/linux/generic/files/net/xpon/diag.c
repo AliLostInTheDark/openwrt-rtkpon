@@ -16,6 +16,7 @@
 #include <linux/debugfs.h>
 #include <linux/etherdevice.h>
 #include <linux/kernel.h>
+#include <linux/log2.h>
 #include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -33,6 +34,7 @@
 #define XPON_DIAG_SNAP_SIZE	(32 * 1024)
 #define XPON_DIAG_RTT_SLOTS	64
 #define XPON_DIAG_ERR_SLOTS	32
+#define XPON_DIAG_REPEAT_SLOTS	32
 
 /* Synthetic MAC addresses for OLT and ONU on xponmon0 */
 static const u8 xpon_mon_mac_olt[ETH_ALEN] = { 0x02, 0x00, 0x00, 0x00, 0x00, 0x01 };
@@ -87,6 +89,13 @@ struct diag_rtt_slot {
 	bool valid;
 };
 
+/* The last broadcast of a type, and how often the OLT has sent it. */
+struct diag_repeat_slot {
+	u8 content[GPON_PLOAM_CONTENT_LEN];
+	u8 state;
+	u32 count;
+};
+
 struct diag_err_slot {
 	u16 class_id;
 	u8 rc;
@@ -105,6 +114,7 @@ static u64 omci_rtt_count;
 static u64 omci_rtt_sum_us;
 static u64 omci_rtt_max_us;
 static struct diag_err_slot err_slots[XPON_DIAG_ERR_SLOTS];
+static struct diag_repeat_slot repeat_slots[XPON_DIAG_REPEAT_SLOTS];
 
 static atomic_t cnt_ploam_rx, cnt_ploam_tx, cnt_omci_rx, cnt_omci_tx;
 static atomic_t cnt_omci_err, cnt_omci_fake, cnt_tcont, cnt_gem;
@@ -547,24 +557,62 @@ static bool diag_ploam_budget(u32 n, u32 id)
 	return false;
 }
 
+/*
+ * The OLT repeats some broadcasts about once a second, which would push the
+ * registration out of the ring buffer. Returns how often the OLT has sent
+ * this one in this state.
+ */
+static u32 diag_ploam_repeats(u8 state, const struct gpon_ploam_msg *msg)
+{
+	struct diag_repeat_slot *slot;
+	unsigned long flags;
+	u32 count;
+
+	if (msg->onu_id != GPON_PLOAM_ONU_BCAST ||
+	    msg->msg_id >= XPON_DIAG_REPEAT_SLOTS)
+		return 1;
+
+	slot = &repeat_slots[msg->msg_id];
+	spin_lock_irqsave(&diag_buf_lock, flags);
+	if (slot->state != state ||
+	    memcmp(slot->content, msg->content, sizeof(slot->content))) {
+		slot->state = state;
+		memcpy(slot->content, msg->content, sizeof(slot->content));
+		slot->count = 0;
+	}
+	count = ++slot->count;
+	spin_unlock_irqrestore(&diag_buf_lock, flags);
+
+	return count;
+}
+
 static void diag_ploam_rx(struct xpon_device *xpon, u8 state,
 			  const struct gpon_ploam_msg *msg)
 {
 	const char *name = gpon_ploam_down_name(msg->msg_id);
+	u32 repeats = diag_ploam_repeats(state, msg);
+	char repeat_str[16] = "";
 
 	if (!diag_ploam_budget(atomic_inc_return(&cnt_ploam_rx), xpon->id))
 		return;
+
+	/* Trace the 1st, 2nd, 4th, 8th and so on */
+	if (!is_power_of_2(repeats))
+		return;
+	if (repeats > 1)
+		scnprintf(repeat_str, sizeof(repeat_str), " x%u", repeats);
 
 	/* These contain a serial number */
 	if (mask && (msg->msg_id == GPON_PLOAM_DOWN_ASSIGN_ONU_ID ||
 		     msg->msg_id == GPON_PLOAM_DOWN_DISABLE_SN ||
 		     msg->msg_id == GPON_PLOAM_DOWN_DISABLE_SN_VENDOR))
-		diag_append("pon%u PLOAM_RX O%u onu=%u %s(0x%02x) data=[masked]\n",
-			    xpon->id, state, msg->onu_id, name, msg->msg_id);
-	else
-		diag_append("pon%u PLOAM_RX O%u onu=%u %s(0x%02x) data=%*phN\n",
+		diag_append("pon%u PLOAM_RX O%u onu=%u %s(0x%02x)%s data=[masked]\n",
 			    xpon->id, state, msg->onu_id, name, msg->msg_id,
-			    GPON_PLOAM_CONTENT_LEN, msg->content);
+			    repeat_str);
+	else
+		diag_append("pon%u PLOAM_RX O%u onu=%u %s(0x%02x)%s data=%*phN\n",
+			    xpon->id, state, msg->onu_id, name, msg->msg_id,
+			    repeat_str, GPON_PLOAM_CONTENT_LEN, msg->content);
 }
 
 static void diag_ploam_tx(struct xpon_device *xpon,
@@ -893,6 +941,7 @@ static ssize_t diag_trace_write(struct file *f, const char __user *ubuf,
 	omci_rtt_sum_us = 0;
 	omci_rtt_max_us = 0;
 	memset(err_slots, 0, sizeof(err_slots));
+	memset(repeat_slots, 0, sizeof(repeat_slots));
 	spin_unlock_irqrestore(&diag_buf_lock, flags);
 
 	atomic_set(&cnt_ploam_rx, 0);
