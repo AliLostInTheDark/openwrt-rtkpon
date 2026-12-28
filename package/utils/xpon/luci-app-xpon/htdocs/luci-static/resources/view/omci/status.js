@@ -143,9 +143,9 @@ function device(icon, name, detail) {
 	]);
 }
 
-/* @tone: ok, warn, bad or off. @flow: down or up, for a direction of the fibre that is in use. */
-function cable(label, tone, flow) {
-	return E('span', { 'class': 'xpon-cable xpon-%s%s'.format(tone, flow ? ' xpon-flow-' + flow : '') }, E('span', {}, label));
+/* @tone: ok, warn, bad or off. */
+function cable(label, tone) {
+	return E('span', { 'class': 'xpon-cable xpon-' + tone }, label);
 }
 
 function lanCable(name, link) {
@@ -171,19 +171,18 @@ function linkPicture(status, vlan, devices) {
 		}) : cable(_('LAN'), 'off')),
 		device('onu', _('This ONU'), text(status.equipment_id)),
 		E('div', { 'class': 'xpon-cables' }, [
-			synced ? cable(_('2.5 Gbps down'), 'ok', 'down') : cable(_('No signal from the OLT'), 'bad'),
-			online ? cable(_('1.25 Gbps up'), 'ok', 'up') : registering ? cable(_('Registering'), 'warn', 'up') : cable(_('Not sending'), 'off')
+			synced ? cable(_('2.5 Gbps down'), 'ok') : cable(_('No signal from the OLT'), 'bad'),
+			online ? cable(_('1.25 Gbps up'), 'ok') : registering ? cable(_('Registering'), 'warn') : cable(_('Not sending'), 'off')
 		]),
 		device('olt', _('OLT'), oltVendorText(status.olt))
 	]);
 }
 
 function updateLink(status, vlan, devices) {
-	var node = document.getElementById('omci-link-root'), next = linkPicture(status, vlan, devices);
+	var node = document.getElementById('omci-link-root');
 
-	/* Replacing it would start the motion over. */
-	if (node && !next.isEqualNode(node.firstChild))
-		dom.content(node, next);
+	if (node)
+		dom.content(node, linkPicture(status, vlan, devices));
 }
 
 /* A row without a value is hidden until there is one. */
@@ -235,7 +234,7 @@ function stateText(status) {
 /* The optical module's warning and alarm levels, read once per page. */
 var limits = {};
 
-function line(status) {
+function steps(status) {
 	var items = activation.slice(), current = status.state >= 1 && status.state <= 5 ? status.state - 1 : -1;
 
 	if (status.state == 6 || status.state == 7) {
@@ -243,31 +242,32 @@ function line(status) {
 		current = items.length - 1;
 	}
 
+	return widgets.stages(items, current, status.state >= 6);
+}
+
+function optics(status) {
 	/* The limits of the module are not in its calibration: these are its ratings. */
-	return E([], [
-		widgets.stages(items, current, status.state >= 6),
-		E('div', { 'class': 'xpon-grid' }, [
-			widgets.panel(widgets.gauge({
-				title: _('Received power'), wavelength: '1490 nm', value: widgets.dbm(status.bosa_rx_power_nw), limits: limits.rx,
-				min: -35, max: -5, lo: -27, hi: -8, near: 2, loName: _('sensitivity'), hiName: _('overload'),
-				note: _('Rated receive window, -27 to -8 dBm'), empty: _('No light'), emptyBad: true
-			})),
-			widgets.panel(widgets.gauge({
-				title: _('Transmitted power'), wavelength: '1310 nm', value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,
-				min: -2, max: 6, lo: 0, hi: 4, near: 0.5, loName: _('minimum'), hiName: _('maximum'),
-				note: _('Rated launch power, 0 to 4 dBm'), empty: _('Laser off')
-			})),
-			widgets.panel(widgets.gauge({
-				title: _('Optics temperature'), value: reading(status.bosa_temperature_mc, 1e3), unit: '°C', digits: 1,
-				min: -50, max: 100, lo: -40, hi: 95, near: 10, loName: _('minimum'), hiName: _('maximum'),
-				note: _('Operating range, -40 to 95 °C'), empty: _('No reading')
-			})),
-			widgets.panel(widgets.gauge({
-				title: _('Optics voltage'), value: reading(status.bosa_voltage_uv, 1e6), unit: 'V',
-				min: 2.8, max: 3.8, lo: 2.97, hi: 3.63, near: 0.1, loName: _('minimum'), hiName: _('maximum'),
-				note: _('Operating range, 2.97 to 3.63 V'), empty: _('No reading')
-			}))
-		])
+	return E('div', { 'class': 'xpon-grid' }, [
+		widgets.panel(widgets.gauge({
+			title: _('Received power'), wavelength: '1490 nm', value: widgets.dbm(status.bosa_rx_power_nw), limits: limits.rx,
+			min: -35, max: -5, lo: -27, hi: -8, near: 2, loName: _('sensitivity'), hiName: _('overload'),
+			note: _('Rated receive window, -27 to -8 dBm'), empty: _('No light'), emptyBad: true
+		})),
+		widgets.panel(widgets.gauge({
+			title: _('Transmitted power'), wavelength: '1310 nm', value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,
+			min: -2, max: 6, lo: 0, hi: 4, near: 0.5, loName: _('minimum'), hiName: _('maximum'),
+			note: _('Rated launch power, 0 to 4 dBm'), empty: _('Laser off')
+		})),
+		widgets.panel(widgets.gauge({
+			title: _('Optics temperature'), value: reading(status.bosa_temperature_mc, 1e3), unit: '°C', digits: 1,
+			min: -50, max: 100, lo: -40, hi: 95, near: 10, loName: _('minimum'), hiName: _('maximum'),
+			note: _('Operating range, -40 to 95 °C'), empty: _('No reading')
+		})),
+		widgets.panel(widgets.gauge({
+			title: _('Optics voltage'), value: reading(status.bosa_voltage_uv, 1e6), unit: 'V',
+			min: 2.8, max: 3.8, lo: 2.97, hi: 3.63, near: 0.1, loName: _('minimum'), hiName: _('maximum'),
+			note: _('Operating range, 2.97 to 3.63 V'), empty: _('No reading')
+		}))
 	]);
 }
 
@@ -442,9 +442,11 @@ function update(status) {
 	if (verdictNode && !next.isEqualNode(verdictNode.firstChild))
 		dom.content(verdictNode, next);
 
-	var lineNode = document.getElementById('omci-line-root');
-	if (lineNode)
-		dom.content(lineNode, line(status));
+	var stepsNode = document.getElementById('omci-steps-root'), opticsNode = document.getElementById('omci-optics-root');
+	if (stepsNode) {
+		dom.content(stepsNode, steps(status));
+		dom.content(opticsNode, optics(status));
+	}
 }
 
 /* The MIB list is large: read it after rendering, and again only when the MIB changes. */
@@ -703,9 +705,12 @@ return view.extend({
 				}, _('Register again'))
 			]),
 			E('p', {}, _('The state of the fibre line and of the services that the OLT, the device of your provider, has set up. Updated every 10 seconds.')),
-			E('div', { 'id': 'omci-verdict-root', 'role': 'status' }, verdict(status)),
-			E('div', { 'id': 'omci-link-root' }, linkPicture(status, vlan, data[4])),
-			E('div', { 'id': 'omci-line-root' }, line(status)),
+			E('div', { 'class': 'xpon-panel xpon-state' }, [
+				E('div', { 'id': 'omci-verdict-root', 'role': 'status' }, verdict(status)),
+				E('div', { 'id': 'omci-link-root' }, linkPicture(status, vlan, data[4])),
+				E('div', { 'id': 'omci-steps-root' }, steps(status))
+			]),
+			E('div', { 'id': 'omci-optics-root' }, optics(status)),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Services')),
 				E('div', { 'id': 'omci-provisioned-root' }, E('em', { 'class': 'spinning' }, _('Loading…')))
