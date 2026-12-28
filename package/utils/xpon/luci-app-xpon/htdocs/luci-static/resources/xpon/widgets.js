@@ -158,11 +158,11 @@ return baseclass.extend({
 		]);
 	},
 
-	/* @items: [ label, title ] pairs; stages before @current are done. */
+	/* @items: [ label, title ] pairs; stages before @current are done, and so is the last one. */
 	stages: function(items, current, failed, text) {
 		return E([], [
 			E('div', { 'class': 'xpon-stages' }, items.map(function(item, i) {
-				var cls = i < current ? ' done' : i == current ? (failed ? ' fail' : ' current') : '';
+				var cls = i < current ? ' done' : i == current ? (failed ? ' fail' : i == items.length - 1 ? ' current done' : ' current') : '';
 
 				return E('div', { 'class': 'xpon-stage' + cls, 'title': item[1],
 						  'aria-current': i == current ? 'step' : null }, [ item[0], E('span', {}, item[1]) ]);
