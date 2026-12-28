@@ -45,7 +45,7 @@ function uptime_str() {
 function record_event(device, kind, message) {
 	let list = event_log[`${device}`] || (event_log[`${device}`] = []);
 	unshift(list, {
-		time: time(),
+		mono: clock(true)[0],
 		uptime: uptime_str(),
 		kind: kind,
 		message: message
@@ -917,7 +917,12 @@ const methods = {
 	events: {
 		args: { device: 0 },
 		call: function(request) {
-			return { events: event_log[`${device_arg(request)}`] || [] };
+			/* The clock may be set after an event: count back from now. */
+			let boot = time() - clock(true)[0];
+
+			return { events: map(event_log[`${device_arg(request)}`] || [], (e) => ({
+				time: boot + e.mono, uptime: e.uptime, kind: e.kind, message: e.message
+			})) };
 		}
 	},
 
