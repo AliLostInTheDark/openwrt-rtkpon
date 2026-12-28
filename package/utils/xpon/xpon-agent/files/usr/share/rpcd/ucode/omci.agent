@@ -8,7 +8,7 @@
  */
 
 import * as omci from 'omci';
-import { decode as decode_fields } from 'omci.mib';
+import { decode as decode_fields, attributes } from 'omci.mib';
 import { vendor_of } from 'omci.g988';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
@@ -789,9 +789,11 @@ const methods = {
 	class_get: {
 		args: { device: 0, class_id: 0 },
 		call: function(request) {
-			let item = omci.class_get(device_arg(request), request.args.class_id);
+			let device = device_arg(request);
+			let item = omci.class_get(device, request.args.class_id);
 			if (item == null)
 				return native_error(request, 'class_get');
+			item.attributes = attributes(item.class_id, effective_profile(device));
 			return { class: decorate_class(item) };
 		}
 	},

@@ -527,6 +527,48 @@ function decode_from_g988(class_id, data, profile) {
 	return length(fields) ? fields : null;
 }
 
+/* How an editor shows a format of g988.uc; an enum object keeps its names. */
+const g988_formats = { str: 'str', secret: 'str', mac: 'mac', sn: 'serial', ip: 'ip', hex: 'code' };
+
+function attribute(name, offset, size, format, names) {
+	/* A longer number has no exact value in JavaScript or ucode */
+	if ((!format || format == 'code') && size > 4)
+		format = 'raw';
+
+	let out = { name, offset, size, format: format ?? 'number' };
+
+	if (names)
+		out.names = names;
+	return out;
+}
+
+/*
+ * Where each attribute of a class is in the data of its objects, for an editor:
+ * [ { name, offset, size, format, names } ], or null for an unknown class.
+ * Tables are left out, as the agent keeps them apart from the data.
+ */
+export function attributes(class_id, profile) {
+	let variant = variant_for(class_id, profile), offset = 0, out = [];
+
+	if (layouts[class_id] && !variant)
+		return map(layouts[class_id], (a) => attribute(a[0], a[1], a[2], a[3], a[4]));
+
+	let attrs = variant?.attrs ?? g988_classes[class_id]?.[1];
+
+	if (!attrs)
+		return null;
+	for (let a in attrs) {
+		let size = a[1], fmt = a[3];
+
+		if (index(a[2] ?? '', 't') >= 0 || !size)
+			continue;
+		push(out, type(fmt) == 'object' ? attribute(a[0], offset, size, 'enum', fmt) :
+						  attribute(a[0], offset, size, g988_formats[fmt]));
+		offset += size;
+	}
+	return length(out) ? out : null;
+}
+
 export function decode(item, profile) {
 	let layout = layouts[item.class_id];
 	let data = item.data;
