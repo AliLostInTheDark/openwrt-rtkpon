@@ -136,6 +136,45 @@ int main(void)
 		omci_agent_cleanup(&odev);
 	}
 
+	/* The Huawei and ZTE profiles seed what these OLTs read. */
+	for (profile = OMCI_OLT_PROFILE_GENERIC; profile <= OMCI_OLT_PROFILE_GENEXIS; profile++) {
+		struct omci_mib_object object;
+		bool huawei = profile == OMCI_OLT_PROFILE_HUAWEI;
+
+		if (!huawei && profile != OMCI_OLT_PROFILE_ZTE)
+			continue;
+		memset(&odev.agent, 0, sizeof(odev.agent));
+		odev.channel_up = false;
+		CHECK(!omci_agent_init(&odev));
+		CHECK(!omci_agent_config_set_source(&odev, OMCI_CONFIG_OLT_PROFILE_FORCE, &profile,
+						    1, OMCI_CONFIG_SOURCE_NETLINK));
+		odev.channel_up = true;
+		omci_agent_channel_changed(&odev, true);
+		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_ZTE_EXT_ONU_G, 0, &object) ==
+		      (huawei ? -ENOENT : 0));
+		if (!huawei)
+			CHECK(object.data_len == 60);
+		CHECK(omci_agent_mib_get(&odev, OMCI_CLASS_HUAWEI_FLOW_MAPPING, 0, &object) ==
+		      (huawei ? 0 : -ENOENT));
+		if (huawei) {
+			u8 create[44] = { 0x80, 0x03, 0x44, 0x0a, 0xff, 0x32 };
+			u8 set[44] = { 0x80, 0x04, 0x48, 0x0a, 0xff, 0x32, 0, 0, 0xf0, 0,
+				       1, 1, 1, 1 };
+
+			CHECK(get_unaligned_be32(object.data + 6) == 300);
+			CHECK(get_unaligned_be32(object.data + 26) == 0x01040104);
+			CHECK(!memcmp(object.data + 30, "\x9b\x94\0\x9b\x94\0", 6));
+			CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_HUAWEI_373, 0, &object));
+			CHECK(object.attr_mask & BIT(2));
+			CHECK(!omci_native_receive(&odev, create, sizeof(create)));
+			CHECK(!omci_native_receive(&odev, set, sizeof(set)));
+			CHECK(!omci_agent_mib_get(&odev, 65330, 0, &object));
+			CHECK(get_unaligned_be32(object.data) == 0x01010101);
+		}
+		omci_agent_cleanup(&odev);
+	}
+	profile = OMCI_OLT_PROFILE_NOKIA_ALCL;
+
 	/* The same OLT profile must not invent services on another provider. */
 	realtek_resources = true;
 	services = 0;

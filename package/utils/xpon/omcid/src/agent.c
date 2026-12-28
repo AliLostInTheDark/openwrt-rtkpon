@@ -877,13 +877,19 @@ static int omci_mib_add_default(struct omci_agent *agent, u16 class_id,
 static int
 omci_agent_seed_huawei_locked(struct omci_device *odev, u8 profile)
 {
+	/* The values of a Huawei HG8010H and HG8321R */
+	static const u8 management[37] = {
+		[1] = 0x02, [2] = 0x01, [3] = 0x02, [8] = 0x01, [9] = 0x2c,
+		[10] = 0x01, [26] = 0x01, 0x04, 0x01, 0x04,
+		[30] = 0x9b, 0x94, 0x00, 0x9b, 0x94, 0x00,
+	};
 	struct omci_agent *agent = &odev->agent;
 	u8 data[OMCI_MAX_ATTR_DATA] = {};
 	int ret;
 
 	ret = omci_mib_add_default_profile_mask(agent, profile,
 			OMCI_CLASS_HUAWEI_FLOW_MAPPING, 0, GENMASK(15, 0),
-			data, sizeof(data));
+			management, sizeof(management));
 	if (ret)
 		return ret;
 
@@ -906,7 +912,7 @@ omci_agent_seed_huawei_locked(struct omci_device *odev, u8 profile)
 	if (ret)
 		return ret;
 	ret = omci_mib_add_default_profile_mask(agent, profile,
-			OMCI_CLASS_HUAWEI_373, 0, GENMASK(15, 3),
+			OMCI_CLASS_HUAWEI_373, 0, GENMASK(15, 2),
 			data, sizeof(data));
 	if (ret)
 		return ret;
@@ -918,6 +924,21 @@ omci_agent_seed_huawei_locked(struct omci_device *odev, u8 profile)
 
 	return omci_mib_add_default_profile_mask(agent, profile,
 			OMCI_CLASS_HUAWEI_MULTICAST_65425, 0, GENMASK(15, 9),
+			data, sizeof(data));
+}
+
+/* The vendor MEs that the ZTE profile adds to the MIB */
+static int
+omci_agent_seed_zte_locked(struct omci_device *odev, u8 profile)
+{
+	struct omci_agent *agent = &odev->agent;
+	u8 data[OMCI_MAX_ATTR_DATA] = {};
+
+	memcpy(data + 2, agent->config.version,
+	       min_t(size_t, 14, sizeof(agent->config.version)));
+
+	return omci_mib_add_default_profile_mask(agent, profile,
+			OMCI_CLASS_ZTE_EXT_ONU_G, 0, GENMASK(15, 0),
 			data, sizeof(data));
 }
 
@@ -975,6 +996,8 @@ omci_agent_seed_profile_locked(struct omci_device *odev, u8 profile)
 		return omci_agent_seed_huawei_locked(odev, profile);
 	case OMCI_OLT_PROFILE_NOKIA_ALCL:
 		return omci_agent_seed_nokia_locked(odev, profile);
+	case OMCI_OLT_PROFILE_ZTE:
+		return omci_agent_seed_zte_locked(odev, profile);
 	default:
 		return 0;
 	}

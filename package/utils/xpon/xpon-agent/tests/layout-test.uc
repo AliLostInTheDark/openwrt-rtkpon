@@ -24,6 +24,8 @@ function sizes(class_id, profile) {
 
 check('Huawei 350', sizes(350, 5), '1 1 1 1 2 4 1 4 4 2 2 1 2 4 6 1');
 check('ZTE 350', sizes(350, 7), '1 1 1 1 2 4 1 4 4 1 1 1 1 4 8 1');
+check('Huawei 65330', sizes(65330, 5), '1 1 1 1');
+check('ZTE 65330', sizes(65330, 7), '1 2 2 1 2 2 1 2 4 4 4 4');
 check('Nokia 65283', sizes(65283, 3), '4 4 4 4 4 4 4 4');
 check('ZTE 65283', sizes(65283, 7), '1 1');
 check('CTC 65321', sizes(65321, 1), '1 2 2 2 2 2');

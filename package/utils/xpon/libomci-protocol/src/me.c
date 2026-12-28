@@ -840,6 +840,7 @@ static const struct omci_attr_desc omci_huawei_373_attrs[] = {
 	OMCI_ATTR(5, 12, 2, OMCI_R),
 	OMCI_ATTR(4, 14, 2, OMCI_R),
 	OMCI_ATTR(3, 16, 1, OMCI_R),
+	OMCI_ATTR(2, 17, 1, OMCI_R),
 };
 
 /* Huawei class 375, Ethernet bundle. The names of the parameters are not known. */
@@ -3037,6 +3038,33 @@ static const struct omci_attr_desc omci_huawei_247_attrs[] = {
 	OMCI_ATTR(0, 26, 1, OMCI_RW),
 };
 
+/* Huawei classes 65330 and 65346, as Huawei OLTs create them */
+static const struct omci_attr_desc omci_huawei_65330_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 1, OMCI_RW_SC),
+};
+
+static const struct omci_attr_desc omci_huawei_65346_attrs[] = {
+	OMCI_ATTR(15, 0, 1, OMCI_RW_SC),
+	OMCI_ATTR(14, 1, 1, OMCI_RW_SC),
+	OMCI_ATTR(13, 2, 1, OMCI_RW_SC),
+	OMCI_ATTR(12, 3, 1, OMCI_RW_SC),
+	OMCI_ATTR(11, 4, 1, OMCI_RW_SC),
+	OMCI_ATTR(10, 5, 1, OMCI_RW_SC),
+	OMCI_ATTR(9, 6, 1, OMCI_RW_SC),
+	OMCI_ATTR(8, 7, 1, OMCI_RW_SC),
+	OMCI_ATTR(7, 8, 1, OMCI_RW_SC),
+	OMCI_ATTR(6, 9, 1, OMCI_RW_SC),
+	OMCI_ATTR(5, 10, 1, OMCI_RW_SC),
+	OMCI_ATTR(4, 11, 1, OMCI_RW_SC),
+	OMCI_ATTR(3, 12, 1, OMCI_RW_SC),
+	OMCI_ATTR(2, 13, 1, OMCI_RW_SC),
+	OMCI_ATTR(1, 14, 1, OMCI_RW_SC),
+	OMCI_ATTR(0, 15, 1, OMCI_RW_SC),
+};
+
 static const struct omci_attr_desc omci_huawei_253_attrs[] = {
 	OMCI_ATTR(15, 0, 2, OMCI_RW),
 	OMCI_ATTR(14, 2, 1, OMCI_RW),
@@ -5016,7 +5044,7 @@ static const struct omci_me_desc omci_me_descs[] = {
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_373,
 		    "Huawei ME 373", OMCI_OLT_PROFILE_HUAWEI,
 		    OMCI_ME_ACTION_GET, OMCI_ME_F_ONU_CREATED,
-		    OMCI_GENMASK(15, 3), OMCI_GENMASK(15, 3), 17,
+		    OMCI_GENMASK(15, 2), OMCI_GENMASK(15, 3), 18,
 		    OMCI_CLASS_CATEGORY_VENDOR, OMCI_CLASS_SUPPORT_SHADOW,
 		    omci_huawei_373_attrs),
 	VENDOR_DESC(OMCI_CLASS_HUAWEI_ETH_BUNDLE,
@@ -5616,6 +5644,12 @@ static const struct omci_me_desc omci_me_descs[] = {
 		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
 		    OMCI_GENMASK(15, 0), OMCI_GENMASK(15, 0), 27,
 		    omci_huawei_247_attrs),
+	LAYOUT_DESC(65330, "Huawei ME 65330", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, OMCI_ME_F_NO_MIB_UPLOAD,
+		    OMCI_GENMASK(15, 12), 0, 4, omci_huawei_65330_attrs),
+	LAYOUT_DESC(65346, "Huawei ME 65346", OMCI_OLT_PROFILE_HUAWEI,
+		    OLT_CREATED_ACTIONS, OMCI_ME_F_NO_MIB_UPLOAD,
+		    OMCI_GENMASK(15, 0), 0, 16, omci_huawei_65346_attrs),
 	LAYOUT_DESC(253, "Huawei ME 253", OMCI_OLT_PROFILE_HUAWEI,
 		    STANDARD_ACTIONS, OMCI_ME_F_ONU_CREATED,
 		    OMCI_GENMASK(15, 14), OMCI_GENMASK(15, 14), 3,
