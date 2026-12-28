@@ -275,7 +275,7 @@ function verdict(status) {
 			detail += ' ' + _('Check the fibre connector: no light arrives.');
 	}
 
-	return E('div', { 'class': 'xpon-verdict ' + cls, 'role': 'status' }, [ E('strong', {}, title), E('p', {}, [ detail ]) ]);
+	return E('div', { 'class': 'xpon-verdict ' + cls }, [ E('strong', {}, title), E('p', {}, [ detail ]) ]);
 }
 
 /* Alarm names from omcid's status */
@@ -367,9 +367,10 @@ function update(status) {
 			dom.content(node, [ v[key] ]);
 	});
 
-	var verdictNode = document.getElementById('omci-verdict-root');
-	if (verdictNode)
-		dom.content(verdictNode, verdict(status));
+	/* A screen reader reads the verdict out each time that it is replaced. */
+	var verdictNode = document.getElementById('omci-verdict-root'), next = verdict(status);
+	if (verdictNode && !next.isEqualNode(verdictNode.firstChild))
+		dom.content(verdictNode, next);
 
 	var lineNode = document.getElementById('omci-line-root');
 	if (lineNode)
@@ -629,7 +630,7 @@ return view.extend({
 				}, _('Register again'))
 			]),
 			E('p', {}, _('The state of the fibre line and of the services that the OLT, the device of your provider, has set up. Updated every 10 seconds.')),
-			E('div', { 'id': 'omci-verdict-root' }, verdict(status)),
+			E('div', { 'id': 'omci-verdict-root', 'role': 'status' }, verdict(status)),
 			E('div', { 'id': 'omci-line-root' }, line(status)),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Services')),
