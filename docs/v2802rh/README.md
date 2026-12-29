@@ -65,10 +65,12 @@ another unit.
 | OLT profiles | Automatic, generic, Nokia/ALCL, Huawei, ZTE, FiberHome, Dasan and Genexis |
 | Switching | LAN and PON ports are ports of a DSA switch and forward in hardware |
 | Throughput | Full GPON rate downstream and upstream on LAN2. LAN1 is limited to 1 Gbit/s |
-| VLAN | One 802.1Q tag: pass, add, remove or translate, for all ports or per port |
+| VLAN | One 802.1Q tag: pass, add, remove or translate, for all ports or per port. An S-tag can be added before it |
+| Upstream scheduling | Four queues per T-CONT with strict priority or weights, and a rate limit per queue, as set by the OLT |
+| Multicast | IGMP snooping with access lists, group limit and immediate leave, as set by the OLT |
 | Upstream mapping | By VLAN ID and 802.1p priority to GEM ports, up to 96 classifier rows |
 | Loop detection | Blocks a looped LAN port until 30 seconds after the loop is removed |
-| Storm control | Broadcast and DHCP frames, 256 frames per second and port each |
+| Storm control | Broadcast and DHCP frames, 256 frames per second and port each. The OLT can set limits for broadcast, multicast and unknown unicast frames |
 | Optics | Calibrated from the data of the unit. The transmitter can be switched off |
 | Monitoring | Temperature of the SoC and the optical module, received and transmitted power |
 | Dying gasp | Sent by the hardware on loss of power |
@@ -79,25 +81,30 @@ another unit.
 
 | Function | State |
 | --- | --- |
-| QinQ | Not supported. Rules with two tags are refused and listed by `xpon-diag rejects` |
-| Multicast | Flooded to both LAN ports. Access lists and multicast tags from OMCI are stored, not applied |
+| QinQ | The ONU can add an S-tag with TPID `0x88a8`, also together with a C-tag. Rules that match two tags or use another outer TPID are refused and listed by `xpon-diag rejects` |
+| Multicast | IPv4 only. One multicast profile applies to both LAN ports. IGMP proxy, preview and bandwidth limits, source addresses in access lists and downstream tag adding are not supported. An access list is applied if it has up to 8 entries |
+| Rate limits | Downstream limits and burst sizes of GEM ports are not applied. GEM ports that share a queue share the sum of their upstream limits |
 | Vendor-specific OMCI entities | Stored and readable, not applied |
-| Performance counters | The counters for broadcast, undersize, oversize and frame sizes read 0 |
+| Performance counters | Transmitted undersize and oversize frames, SQE errors and filtered PPPoE frames read 0 |
+| Cable test | LAN1 only |
 | SoC temperature | The scale of the sensor is not calibrated |
 | EPON | Not supported by the driver |
-| OMCI software download | Not supported |
+| OMCI software download | Acknowledged, but the image is discarded. The ONU keeps its firmware and the version that it reports |
 | VoIP | Not supported on the ONU. Voice traffic passes in its VLAN |
 | Routing, firewall, IPv6, TR-069 | Not included in the image |
 
 These functions are implemented but not verified:
 
 - Interoperability with OLTs other than Nokia/ALCL
-- **Control by OLT** mode, VLAN translation and the upstream priority per LAN port
+- **OLT managed** mode, VLAN translation and the upstream priority per LAN port
 - Mapping of 802.1p priorities to separate GEM ports
 - VEIP slots other than `0x0601`
 - Rate limits, MAC address limits and MAC ageing set by the OLT
-- The DHCP part of storm control, and dying gasp as seen by the OLT
-- Multicast services
+- Storm control limits set by the OLT, the DHCP part of storm control, and dying gasp as seen by the OLT
+- Multicast services, access lists and group limits set by the OLT
+- S-tags, and priority queues of a T-CONT
+- Performance counters of the switch and OMCI software download with an OLT
+- The distance to a fault in the cable test
 - Restoring the stock firmware
 
 ## Architecture
@@ -138,7 +145,7 @@ The stock columns apply to the versions V1.1.8 and V1.2.0.
 | Update | Vendor image | `sysupgrade`, keeps the settings |
 | Identity | Serial number, PLOAM password, LOID, versions | The same, from the `factory` partition or the settings |
 | VLAN | VLAN and port mapping pages | One VLAN for all ports, or a table per port |
-| Multicast | IGMP proxy, MLD | Flooded. IGMP snooping is available and off by default |
+| Multicast | IGMP proxy, MLD | IGMP snooping as set by the OLT. Flooded without a multicast profile |
 | OMCI tools | `omcicli` | `omcictl`, `xpon-diag`, `xpon-report`, LuCI |
 
 Default values of OMCI entities that the ONU creates:
@@ -359,19 +366,19 @@ of the ONU. A computer or router needs an address in the same subnet to reach th
 The GPON settings are under **PON -> GPON -> Settings**, the settings of the LAN ports under
 **PON -> GPON -> LAN VLANs**.
 
-### Identity
+### Identification
 
 If no serial number is set, the ONU uses the identity from the `factory` partition: serial
 number, vendor ID, equipment ID, PLOAM password and versions.
 
-To use another identity, enter it under **Settings -> Identity**. If a serial number is
+To use another identity, enter it under **Settings -> Identification**. If a serial number is
 set, the values from the `factory` partition are ignored. Use only an identity that the
 network operator has authorized.
 
 | Setting | Meaning | Required if |
 | --- | --- | --- |
 | GPON serial number | Identifies the ONU to the OLT | The operator registered another serial number |
-| GPON password (SLID) | PLOAM password | The operator authenticates by password |
+| PLOAM password | Also known as SLID or registration ID | The operator authenticates by password |
 | LOID, LOID password | Logical ONU ID in the ONU-G entity | The operator authenticates by LOID |
 | Vendor ID, equipment ID, hardware and software versions | Reported in OMCI | The OLT checks these values |
 
@@ -383,13 +390,13 @@ VLAN rules of the OLT, which `omcictl mib show 171` displays.
 
 | Mode of a LAN port | Function of the ONU | Frames on the LAN port |
 | --- | --- | --- |
-| **Transparent (router tags)** | Passes the VLAN tag unchanged | Tagged |
-| **Tagged (ONU tags)** | Adds the VLAN tag upstream and removes it downstream | Untagged |
+| **Transparent (tagged by the router)** | Passes the VLAN tag unchanged | Tagged |
+| **Tagged (by the ONU)** | Adds the VLAN tag upstream and removes it downstream | Untagged |
 
 Only one device may add the tag. If the router also adds it on a port in Tagged mode, the
 frames have two tags and do not match the service.
 
-**LAN VLANs -> Who controls the VLANs** selects one of two methods. Only the selected method
+**LAN VLANs -> VLAN control** selects one of two methods. Only the selected method
 is active. The top of the page shows the mode in use and the VLAN that the router needs.
 
 | | One mode for all LAN ports | VLAN table |
@@ -406,12 +413,12 @@ over the network. The serial console remains available.
 | --- | --- | --- |
 | **Transparent** | None | VLAN interface on the WAN port |
 | **Tagged** | VLAN ID, and the priority if the operator requires one | WAN port without a VLAN |
-| **Control by OLT** | None | Depends on the rules of the OLT |
+| **OLT managed** | None | Depends on the rules of the OLT |
 
 - **Automatic** selects Transparent on this device.
 - **Tagged** uses the VLAN untagged on both LAN ports. It replaces the rows of the VLAN
   table. Tagged frames of other VLANs are not forwarded.
-- **Control by OLT** applies the rules of the OLT (OMCI entity 171), including VLAN
+- **OLT managed** applies the rules of the OLT (OMCI entity 171), including VLAN
   translation. If the OLT has rules for tagged frames only, the ONU passes the tags
   unchanged, and the router must add the tag.
 - **VLAN scan** searches for replies to DHCP and PPPoE requests. It does not find services
@@ -426,8 +433,8 @@ Each row defines one VLAN. The table uses the VLAN filtering of the Linux bridge
 | --- | --- | --- |
 | PON | Carried, Not carried | Defines whether the VLAN is forwarded to the OLT |
 | LAN1, LAN2 | Not a member | The port does not carry the VLAN |
-| | Transparent (router tags) | The port carries the VLAN tagged. Several VLANs per port are possible |
-| | Tagged (ONU tags) | The port carries the VLAN untagged. One VLAN per port is possible |
+| | Transparent (tagged by the router) | The port carries the VLAN tagged. Several VLANs per port are possible |
+| | Tagged (by the ONU) | The port carries the VLAN untagged. One VLAN per port is possible |
 | ONU (CPU) | Selected | The ONU is reachable in this VLAN. At least one VLAN must have it selected |
 
 Example: VLAN 10 is untagged on LAN1 and tagged on LAN2.
@@ -449,7 +456,7 @@ saved. If LuCI cannot reach the ONU after a change, it restores the previous set
 
 | Setting | Meaning |
 | --- | --- |
-| LAN1, LAN2 priority to the OLT | Replaces the 802.1p priority of the frames that the port sends to the OLT |
+| LAN1, LAN2 upstream priority | Replaces the 802.1p priority of the frames that the port sends to the OLT |
 | Provider VLAN:LAN VLAN | Uses another VLAN ID on the LAN ports. `10:20` presents VLAN 10 of the provider as VLAN 20 |
 
 Untagged frames have priority 0.
@@ -470,15 +477,15 @@ VLAN table, use a VLAN that has **ONU (CPU)** selected.
 
 ### Behaviour
 
-These settings are under **Settings -> Behaviour**.
+These settings are under **Settings -> OMCI behaviour**.
 
 | Setting | Meaning |
 | --- | --- |
-| Answer the OLT (OMCI agent) | Starts `omcid`. Without it the OLT cannot configure services |
-| Tolerate deviations from the standard | Accepts requests of the OLT that deviate from ITU-T G.988. On by default |
-| Confirm unsupported requests | Reports success for requests that are not supported. Off by default |
-| Let the OLT restart the ONU | Allows the OLT to restart the ONU. Off by default |
-| Laser | Off disables the laser. The ONU then only receives |
+| OMCI processing | Starts `omcid`. Without it the OLT cannot configure services |
+| Permissive OMCI processing | Accepts requests of the OLT that deviate from ITU-T G.988. On by default |
+| Acknowledge unsupported requests | Reports success for requests that are not supported. Off by default |
+| Accept OMCI Reboot | Allows the OLT to restart the ONU. Off by default |
+| Optical transmitter | Off disables the laser. The ONU then only receives |
 | OLT profile | Selects the behaviour for the vendor of the OLT. Automatic uses the vendor that the OLT reports |
 
 ### Capabilities
@@ -488,11 +495,11 @@ the ONU reports to the OLT. They do not change the function of the hardware.
 
 | Setting | Meaning |
 | --- | --- |
-| OMCI version | Version of the OMCI protocol in the ONU2-G entity |
+| OMCC version | Version of the OMCC protocol in the ONU2-G entity |
 | Upstream traffic management | Priority control, rate control, or both |
-| Report the queue length | Sends queue status reports (DBRu) for the upstream bandwidth allocation |
+| Status reporting DBA | Sends queue status reports (DBRu) for the upstream bandwidth allocation |
 | ONU type | Type of the ONU, for example SFU or HGU |
-| Ethernet ports | Number of Ethernet ports reported to the OLT |
+| Number of Ethernet UNIs | Number of Ethernet UNIs reported to the OLT |
 | VEIP slot | Automatic starts with slot 6 and then uses the slot that the OLT refers to |
 
 ### Time synchronization
@@ -609,8 +616,12 @@ still in RAM and can be written again.
 | `omcictl mib show 171` | Instances of an OMCI entity, here the VLAN rules |
 | `xpon-report` | One file with all diagnostic data, for a bug report |
 
-LuCI shows the state and the refused requests under **PON -> Diagnostics**, and the OMCI
-entities under **PON -> GPON -> MIB**, with an explanation of each entity and attribute.
+The command `cable-test lan1` tests the four wire pairs of the cable on LAN1 and gives the
+distance to a fault in centimetres. The link is down for some seconds during the test.
+
+LuCI shows the port counters, the cable test, the state and the refused requests under
+**PON -> Diagnostics**, and the OMCI entities under **PON -> GPON -> MIB**, with an
+explanation of each entity and attribute.
 
 `xpon-report` masks serial numbers and passwords. Check the file before you publish it.
 
