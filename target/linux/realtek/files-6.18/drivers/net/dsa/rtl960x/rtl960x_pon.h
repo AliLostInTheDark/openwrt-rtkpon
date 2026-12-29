@@ -53,7 +53,8 @@
  * @rule_id: rule of the xPON core it belongs to
  * @match: value of the compared fields
  * @care: mask of the compared fields
- * @action: change of the tag
+ * @action: change of the C-tag
+ * @stag: change of the S-tag
  * @priority: priority of the rule, a row with a higher one comes first
  * @gem_port: GEM port of an upstream frame
  * @shared_vid: VLAN whose stations are to be found in the bridge, or 0
@@ -65,6 +66,7 @@ struct rtl960x_pon_row {
 	u32 match;
 	u32 care;
 	u32 action;
+	u32 stag;
 	u16 priority;
 	u16 gem_port;
 	u16 shared_vid;

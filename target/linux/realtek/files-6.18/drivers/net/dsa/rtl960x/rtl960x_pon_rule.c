@@ -29,9 +29,18 @@
 #define CF_FIRST_ROW			32
 #define CF_TABLE_ROWS			256
 
+/* One bit for each row selects which of the two templates it uses */
+#define SW_CF_TEMPLATE_SEL(row)		(0x16010 + (row) / 32 * 4)
+#define SW_CF_TEMPLATE(x)		(0x16030 + (x) * 4)
+#define   SW_CF_TEMPLATE_STAG		0x55	/* VID and PCP of the S-tag */
+
 #define SW_CF_ACTION_EN(row)		(0x16038 + (row) * 4)
 #define   SW_CF_ACTION_EN_ALL		GENMASK(5, 0)
 #define   SW_CF_ACTION_EN_STREAM	BIT(5)
+
+#define SW_SVLAN_UPLINK			0x230c4
+#define SW_SVLAN_TPID			0x230cc
+#define   SW_SVLAN_TPID_FIRST		GENMASK(15, 0)
 
 /* First word of a rule, and of its mask */
 #define CF_MATCH_DS			BIT(31)
@@ -46,6 +55,13 @@
 /* First word of an upstream action */
 #define CF_ACTION_STREAM		GENMASK(30, 24)
 #define CF_ACTION_STREAM_EN		BIT(23)
+#define CF_ACTION_US_SVID_SRC		GENMASK(22, 21)
+#define CF_ACTION_SPCP_SRC		GENMASK(20, 18)
+#define CF_ACTION_SPCP			GENMASK(17, 15)
+#define CF_ACTION_SVID			GENMASK(14, 3)
+#define CF_ACTION_STAG			GENMASK(2, 0)
+#define   CF_ACTION_STAG_SET		1	/* add or replace */
+#define   CF_ACTION_STAG_REMOVE		3
 /* Second word of an action */
 #define CF_ACTION_PCP_SRC		GENMASK(23, 21)
 #define CF_ACTION_VID_SRC		GENMASK(20, 18)
@@ -56,6 +72,7 @@
 #define CF_ACTION_CTAG			GENMASK(2, 1)
 #define   CF_ACTION_CTAG_SET		1	/* add or replace */
 #define   CF_ACTION_CTAG_REMOVE		2
+#define   CF_ACTION_CTAG_KEEP		3
 
 /* Untagged and priority-tagged upstream frames, and the downstream frames */
 #define MAX_ROWS_PER_RULE		3
@@ -63,6 +80,33 @@
 /* For the rows of one port, which come before those of the OLT */
 #define PORT_PRIORITY			BIT(15)
 #define MAX_PORT_ROWS			(3 * RTL9601D_PORT_PON)
+
+/*
+ * Select the tag whose VID a row compares. The switch knows an S-tag by its TPID
+ * and only on the ports of the provider network.
+ */
+static int rtl960x_pon_select_tag(struct rtl960x_pon *pon, unsigned int idx,
+				  bool stag)
+{
+	int ret;
+
+	if (stag) {
+		ret = regmap_write(pon->swcore, SW_CF_TEMPLATE(1),
+				   SW_CF_TEMPLATE_STAG);
+		if (!ret)
+			ret = regmap_update_bits(pon->swcore, SW_SVLAN_TPID,
+						 SW_SVLAN_TPID_FIRST,
+						 ETH_P_8021AD);
+		if (!ret)
+			ret = regmap_set_bits(pon->swcore, SW_SVLAN_UPLINK,
+					      BIT(RTL9601D_PORT_PON));
+		if (ret)
+			return ret;
+	}
+
+	return regmap_assign_bits(pon->swcore, SW_CF_TEMPLATE_SEL(idx),
+				  BIT(idx % 32), stag);
+}
 
 /*
  * Write a row of the software table to the classifier, or clear it if the
@@ -88,15 +132,18 @@ static int rtl960x_pon_write_row(struct rtl960x_pon *pon, unsigned int i)
 		action[0] = FIELD_PREP(CF_ACTION_STREAM, flow) |
 			    CF_ACTION_STREAM_EN;
 	}
+	action[0] |= row->stag;
 	action[1] = row->action;
 	mask[0] = row->care & ~row->match;
 	rule[0] = row->match;
 	rule[1] = CF_RULE_VALID;
 
+	ret = rtl960x_pon_select_tag(pon, idx, row->match & CF_MATCH_STAG);
 	/* The VLAN table decides about the tag, unless the row changes it */
-	ret = regmap_write(pon->swcore, SW_CF_ACTION_EN(idx),
-			   row->action ? SW_CF_ACTION_EN_ALL :
-					 SW_CF_ACTION_EN_STREAM);
+	if (!ret)
+		ret = regmap_write(pon->swcore, SW_CF_ACTION_EN(idx),
+				   row->action ? SW_CF_ACTION_EN_ALL :
+						 SW_CF_ACTION_EN_STREAM);
 	if (!ret)
 		ret = otto_table_write(RTL9601D_TBL_CF_MASK, idx, &mask);
 	if (!ret)
@@ -138,6 +185,8 @@ static int rtl960x_pon_share_rule(struct rtl960x_pon *pon,
 		return 0;
 
 	ret = rtl960x_pon_share_vid(pon, rule->action.new_outer_vid);
+	if (!ret && rule->action.push_inner)
+		ret = rtl960x_pon_share_vid(pon, rule->action.new_inner_vid);
 	if (ret || rule->match.outer_vid == 0xffff)
 		return ret;
 
@@ -163,15 +212,71 @@ static u32 rtl960x_pon_set_tag(u16 vid, u8 pcp)
 	       FIELD_PREP(CF_ACTION_PCP, keep ? 0 : pcp);
 }
 
+/* Action that adds an S-tag. It cannot take the priority of another tag. */
+static u32 rtl960x_pon_set_stag(u16 vid, u8 pcp)
+{
+	return FIELD_PREP(CF_ACTION_STAG, CF_ACTION_STAG_SET) |
+	       FIELD_PREP(CF_ACTION_US_SVID_SRC, CF_ACTION_SRC_VALUE) |
+	       FIELD_PREP(CF_ACTION_SVID, vid) |
+	       FIELD_PREP(CF_ACTION_SPCP_SRC, CF_ACTION_SRC_VALUE) |
+	       FIELD_PREP(CF_ACTION_SPCP, pcp);
+}
+
+/**
+ * struct rtl960x_pon_tag - tag that a rule adds or replaces
+ * @set: the rule has such a tag
+ */
+struct rtl960x_pon_tag {
+	bool set;
+	__be16 tpid;
+	u16 vid;
+	u8 pcp;
+};
+
+/* Sort the tags that a rule adds by their kind. The S-tag is the outer one. */
+static void rtl960x_pon_get_tags(const struct xpon_vlan_action *action,
+				 struct rtl960x_pon_tag *stag,
+				 struct rtl960x_pon_tag *ctag)
+{
+	const struct rtl960x_pon_tag outer = {
+		.set = action->push_outer,
+		.tpid = action->new_outer_tpid,
+		.vid = action->new_outer_vid,
+		.pcp = action->new_outer_pcp,
+	};
+	const struct rtl960x_pon_tag inner = {
+		.set = action->push_inner,
+		.tpid = action->new_inner_tpid,
+		.vid = action->new_inner_vid,
+		.pcp = action->new_inner_pcp,
+	};
+
+	if (outer.set && outer.tpid == htons(ETH_P_8021AD)) {
+		*stag = outer;
+		*ctag = inner;
+	} else {
+		*stag = (struct rtl960x_pon_tag) {};
+		*ctag = outer;
+	}
+}
+
+static bool rtl960x_pon_tag_is_supported(const struct rtl960x_pon_tag *tag)
+{
+	return !tag->set || (tag->vid && tag->vid < RTL960X_BRIDGE_VID_MIN &&
+			     (tag->pcp <= 7 || tag->pcp == XPON_RULE_PCP_KEEP));
+}
+
 /*
- * The classifier compares and changes one 802.1Q tag. The match and the action
- * of a rule describe the upstream frame, also if the rule is a downstream one.
+ * The classifier compares one 802.1Q tag. It can change this tag, and add an
+ * 802.1ad tag before it. The match and the action of a rule describe the
+ * upstream frame, also if the rule is a downstream one.
  */
 static bool rtl960x_pon_rule_is_supported(const struct xpon_rule *rule)
 {
 	const struct xpon_vlan_match *match = &rule->match;
 	const struct xpon_vlan_action *action = &rule->action;
 	bool untagged = match->tag_count == 0;
+	struct rtl960x_pon_tag stag, ctag;
 
 	if ((match->tag_count > 1 && match->tag_count != 0xff) ||
 	    !rtl960x_pon_is_8021q(match->outer_tpid) ||
@@ -182,22 +287,21 @@ static bool rtl960x_pon_rule_is_supported(const struct xpon_rule *rule)
 	if (untagged && (match->outer_vid != 0xffff || match->outer_pcp != 0xff))
 		return false;
 
-	if (action->drop || action->push_inner)
+	rtl960x_pon_get_tags(action, &stag, &ctag);
+	if (action->drop || (action->push_inner && !stag.set))
 		return false;
 
-	if (!action->push_outer)
-		return !action->pop_tags;
+	if (!ctag.set)
+		return !action->pop_tags && rtl960x_pon_tag_is_supported(&stag);
 
 	/* Undoing a new VLAN ID takes the old one */
 	if (action->pop_tags != !untagged ||
 	    (!untagged && match->outer_vid >= RTL960X_BRIDGE_VID_MIN))
 		return false;
 
-	return rtl960x_pon_is_8021q(action->new_outer_tpid) &&
-	       action->new_outer_vid &&
-	       action->new_outer_vid < RTL960X_BRIDGE_VID_MIN &&
-	       (action->new_outer_pcp <= 7 ||
-		action->new_outer_pcp == XPON_RULE_PCP_KEEP);
+	return rtl960x_pon_is_8021q(ctag.tpid) &&
+	       rtl960x_pon_tag_is_supported(&ctag) &&
+	       rtl960x_pon_tag_is_supported(&stag);
 }
 
 /*
@@ -249,8 +353,8 @@ static int rtl960x_pon_rule_to_rows(struct rtl960x_pon *pon,
 				    struct rtl960x_pon_row *rows)
 {
 	const struct xpon_vlan_match *match = &rule->match;
-	const struct xpon_vlan_action *action = &rule->action;
 	bool untagged = match->tag_count == 0;
+	struct rtl960x_pon_tag stag, ctag;
 	struct rtl960x_pon_row row = {
 		.rule_id = rule->id,
 		.priority = rule->priority,
@@ -265,19 +369,32 @@ static int rtl960x_pon_rule_to_rows(struct rtl960x_pon *pon,
 	if (!rtl960x_pon_rule_is_supported(rule))
 		return -EOPNOTSUPP;
 
-	if ((rule->dir & XPON_UAPI_RULE_DOWNSTREAM) && action->push_outer) {
+	rtl960x_pon_get_tags(&rule->action, &stag, &ctag);
+
+	if ((rule->dir & XPON_UAPI_RULE_DOWNSTREAM) && (stag.set || ctag.set)) {
+		u32 flag = stag.set ? CF_MATCH_STAG : CF_MATCH_CTAG;
+		u16 vid = stag.set ? stag.vid : ctag.vid;
+
 		if (rule->ds_mode != XPON_UAPI_DS_INVERSE)
 			return -EOPNOTSUPP;
 
 		rows[n] = row;
-		rows[n].care |= CF_MATCH_CTAG | CF_MATCH_VID;
-		rows[n].match = CF_MATCH_DS | CF_MATCH_CTAG |
-				FIELD_PREP(CF_MATCH_VID, action->new_outer_vid);
-		rows[n].action = untagged ?
-			FIELD_PREP(CF_ACTION_CTAG, CF_ACTION_CTAG_REMOVE) :
-			rtl960x_pon_set_tag(match->outer_vid,
-					    XPON_RULE_PCP_KEEP);
-		rows[n].shared_vid = action->new_outer_vid;
+		rows[n].care |= flag | CF_MATCH_VID;
+		rows[n].match = CF_MATCH_DS | flag |
+				FIELD_PREP(CF_MATCH_VID, vid);
+		if (stag.set)
+			rows[n].stag = FIELD_PREP(CF_ACTION_STAG,
+						  CF_ACTION_STAG_REMOVE);
+		if (!ctag.set)
+			rows[n].action = FIELD_PREP(CF_ACTION_CTAG,
+						    CF_ACTION_CTAG_KEEP);
+		else if (untagged)
+			rows[n].action = FIELD_PREP(CF_ACTION_CTAG,
+						    CF_ACTION_CTAG_REMOVE);
+		else
+			rows[n].action = rtl960x_pon_set_tag(match->outer_vid,
+							     XPON_RULE_PCP_KEEP);
+		rows[n].shared_vid = vid;
 		n++;
 	}
 
@@ -292,11 +409,20 @@ static int rtl960x_pon_rule_to_rows(struct rtl960x_pon *pon,
 		row.match |= FIELD_PREP(CF_MATCH_PORT, port);
 	}
 
-	if (action->push_outer) {
-		pcp = action->new_outer_pcp;
+	if (ctag.set) {
+		pcp = ctag.pcp;
 		if (untagged && pcp == XPON_RULE_PCP_KEEP)
 			pcp = 0;
-		row.action = rtl960x_pon_set_tag(action->new_outer_vid, pcp);
+		row.action = rtl960x_pon_set_tag(ctag.vid, pcp);
+	}
+	if (stag.set) {
+		pcp = stag.pcp;
+		if (pcp == XPON_RULE_PCP_KEEP)
+			pcp = match->outer_pcp <= 7 ? match->outer_pcp : 0;
+		row.stag = rtl960x_pon_set_stag(stag.vid, pcp);
+		if (!ctag.set)
+			row.action = FIELD_PREP(CF_ACTION_CTAG,
+						CF_ACTION_CTAG_KEEP);
 	}
 
 	if (untagged)
@@ -310,7 +436,7 @@ static int rtl960x_pon_rule_to_rows(struct rtl960x_pon *pon,
 		row.care |= CF_MATCH_CTAG | CF_MATCH_VID;
 		row.match |= CF_MATCH_CTAG |
 			     FIELD_PREP(CF_MATCH_VID, match->outer_vid);
-		if (action->push_outer)
+		if (rule->action.push_outer)
 			row.shared_vid = match->outer_vid;
 	}
 	if (match->outer_pcp != 0xff) {
