@@ -68,6 +68,7 @@ static inline u32 omci_native_cpu32(const void *p) {u32 v;memcpy(&v,p,4);return 
 #define VLAN_N_VID 4096
 #define VLAN_VID_MASK 4095
 #define ETH_P_8021Q 0x8100
+#define ETH_P_8021AD 0x88A8
 #define OPTICAL_FRONTEND_ALARM_TX_LOW_POWER BIT(0)
 #define OPTICAL_FRONTEND_ALARM_TX_HIGH_POWER BIT(1)
 #define OPTICAL_FRONTEND_ALARM_TX_LOW_BIAS BIT(2)

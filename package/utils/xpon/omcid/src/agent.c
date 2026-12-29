@@ -313,6 +313,41 @@ static int omci_vlan_operation_parse(struct omci_mib_object *object)
 					object->data, sizeof(object->data));
 }
 
+/* Whether the outermost tag that a class 171 rule adds is an 802.1ad one. */
+static bool omci_agent_rule_adds_stag(const struct omci_extended_vlan_rule *rule,
+				      u16 output_tpid)
+{
+	bool two = rule->treat_outer_pbit != 15;
+	u8 tpid = two ? rule->treat_outer_tpid_dei : rule->treat_inner_tpid_dei;
+
+	/* Bit 1 of the field asks for the output TPID of the ME */
+	return (two || rule->treat_inner_pbit != 15) && (tpid & 2) &&
+	       output_tpid == ETH_P_8021AD;
+}
+
+/*
+ * Let the backend add the 802.1ad tag of a class 171 rule to an untagged frame
+ * or to one with a C-tag. Return false for a rule that does more than this: a
+ * frame with two tags, a result with three, or an S-tag in place of the C-tag.
+ */
+static bool omci_agent_service_stag(const struct omci_extended_vlan_rule *rule,
+				    struct omci_service_config *service)
+{
+	bool untagged = rule->filter_inner_pbit == 15;
+	bool two = rule->treat_outer_pbit != 15;
+
+	if (rule->filter_outer_pbit != 15 ||
+	    rule->tags_to_remove != (two && !untagged))
+		return false;
+
+	service->vlan_treatment_valid = true;
+	service->uni_vlan_mode = untagged ? OMCI_UNI_VLAN_UNTAGGED :
+					    OMCI_UNI_VLAN_STACKED;
+	service->uni_vlan_id = !untagged && rule->filter_inner_vid < 4095 ?
+			       rule->filter_inner_vid : 0;
+	return true;
+}
+
 /*
  * The UNI side of a single-tag class 171 rule (G.988 9.3.13): priority 15
  * in a filter means "no such tag", in a treatment "add no tag", and a lone
@@ -3795,6 +3830,7 @@ struct omci_service_vlan {
 	const struct omci_vlan_tagging_filter *ani_filter;
 	const struct omci_vlan_filter_entry *entry;
 	const struct omci_extended_vlan_rule *rule;
+	u16 output_tpid;	/* of the ME of @rule */
 	u8 field;	/* enum omci_vlan_filter_field, of @entry */
 	u8 uni_mode;	/* enum omci_uni_vlan_mode, without @rule */
 	bool upstream_only;
@@ -3908,6 +3944,9 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 		memcpy(service.vlan_treatment, rule.raw + 8,
 		       sizeof(service.vlan_treatment));
 		omci_agent_service_uni_vlan(&rule, &service);
+		if (omci_agent_rule_adds_stag(&rule, vlan->output_tpid) &&
+		    !omci_agent_service_stag(&rule, &service))
+			return -EOPNOTSUPP;
 
 		/*
 		 * pon0 exposes the ANI/network side of the service.  Class 171
@@ -3916,7 +3955,11 @@ omci_agent_stage_service_rule_locked(struct omci_device *odev,
 		 * directly (for example pon0.1894), so the backend only needs the
 		 * resulting classifier and does not need to rewrite the skb.
 		 */
-		if (omci_agent_service_vlan_valid(rule.treat_inner_vid)) {
+		if (service.vlan_treatment_valid && rule.treat_outer_pbit != 15 &&
+		    omci_agent_service_vlan_valid(rule.treat_outer_vid)) {
+			service.vlan_id = rule.treat_outer_vid;
+			network_vlan = true;
+		} else if (omci_agent_service_vlan_valid(rule.treat_inner_vid)) {
 			service.vlan_id = rule.treat_inner_vid;
 			network_vlan = true;
 		} else if (omci_agent_service_vlan_valid(rule.treat_outer_vid)) {
@@ -4174,6 +4217,7 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 			entry.upstream_only =
 				object->class_id == OMCI_CLASS_VLAN_TAGGING_OPERATION &&
 				object->extended_vlan.downstream_mode;
+			entry.output_tpid = object->extended_vlan.output_tpid;
 			untagged_row = false;
 			tagged_row = false;
 			discard = false;

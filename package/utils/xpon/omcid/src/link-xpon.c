@@ -17,6 +17,13 @@
 #define GEM_MAX		256
 #define NO_ALLOC	0xffff
 
+/* Word of a class 171 treatment, G.988 9.3.13 */
+#define TREATMENT_PCP(x)	((x) >> 16 & 0xf)
+#define TREATMENT_VID(x)	((x) >> 3 & 0x1fff)
+#define TREATMENT_COPY_PCP	8	/* of the received C-tag */
+#define TREATMENT_COPY_VID	4096
+#define TREATMENT_NO_TAG	15
+
 #define WANTED_EVENTS	(XPON_EVENT_OMCI | XPON_EVENT_REGISTRATION | XPON_EVENT_TCONT)
 
 struct tcont {
@@ -761,6 +768,46 @@ static u16 rule_priority(const struct omci_backend_service *s)
 }
 
 /*
+ * Translate a class 171 treatment that adds an S-tag. Its two words describe the
+ * outer and the inner tag, and a lone tag is in the inner one. G.988 9.3.13
+ */
+static void put_stag(struct omcid_request *r, const struct omci_backend_service *s)
+{
+	u32 outer = get_unaligned_be32(s->treatment);
+	u32 inner = get_unaligned_be32(s->treatment + 4);
+	bool untagged = s->uni_mode == OMCI_UNI_VLAN_UNTAGGED;
+	bool two = TREATMENT_PCP(outer) != TREATMENT_NO_TAG;
+
+	if (!two)
+		outer = inner;
+	/* A C-tag that is removed and added again with its values stays */
+	if (TREATMENT_PCP(inner) == TREATMENT_COPY_PCP &&
+	    TREATMENT_VID(inner) == TREATMENT_COPY_VID)
+		two = false;
+
+	put_u8(r, XPON_ATTR_MATCH_TAG_COUNT, !untagged);
+	if (!untagged && s->uni_vlan)
+		put_u16(r, XPON_ATTR_MATCH_OUTER_VID, s->uni_vlan);
+	if (!untagged && s->flags & OMCI_BACKEND_SVC_PCP)
+		put_u8(r, XPON_ATTR_MATCH_OUTER_PCP, s->pcp);
+
+	if (two && !untagged)
+		put_u8(r, XPON_ATTR_ACT_POP_TAGS, 1);
+	put_u8(r, XPON_ATTR_ACT_PUSH_OUTER, 1);
+	put_u16(r, XPON_ATTR_ACT_OUTER_TPID, ETH_P_8021AD);
+	put_u16(r, XPON_ATTR_ACT_OUTER_VID, TREATMENT_VID(outer));
+	if (TREATMENT_PCP(outer) <= 7)
+		put_u8(r, XPON_ATTR_ACT_OUTER_PCP, TREATMENT_PCP(outer));
+	if (!two)
+		return;
+	put_u8(r, XPON_ATTR_ACT_PUSH_INNER, 1);
+	put_u16(r, XPON_ATTR_ACT_INNER_TPID, ETH_P_8021Q);
+	put_u16(r, XPON_ATTR_ACT_INNER_VID, TREATMENT_VID(inner));
+	if (TREATMENT_PCP(inner) <= 7)
+		put_u8(r, XPON_ATTR_ACT_INNER_PCP, TREATMENT_PCP(inner));
+}
+
+/*
  * Translate the VLAN handling of a service to a match and an action. Rules are
  * written as the upstream direction sees them: they match the frame of the LAN
  * and give it the tag of the network.
@@ -771,6 +818,10 @@ static void put_vlan(struct omcid_request *r, const struct omci_backend_service 
 	bool pcp = s->flags & OMCI_BACKEND_SVC_PCP;
 	u8 mode = vlan ? s->uni_mode : OMCI_UNI_VLAN_SAME;
 
+	if (s->flags & OMCI_BACKEND_SVC_TREATMENT) {
+		put_stag(r, s);
+		return;
+	}
 	if (!vlan && s->uni_mode == OMCI_UNI_VLAN_NEVER_TAGGED) {
 		put_u8(r, XPON_ATTR_MATCH_TAG_COUNT, 0);
 		return;
@@ -801,12 +852,16 @@ static void put_vlan(struct omcid_request *r, const struct omci_backend_service 
 	put_u16(r, XPON_ATTR_ACT_OUTER_VID, s->vlan);
 }
 
-/* The LAN side of a VLAN is up to the user, whatever the OLT asks for. */
+/*
+ * The LAN side of a VLAN is up to the user, whatever the OLT asks for. This does
+ * not go for an S-tag, which stays in the network.
+ */
 static void map_vlan(const struct omcid *ctx, struct omci_backend_service *s)
 {
 	unsigned int i;
 
-	if (!(s->flags & OMCI_BACKEND_SVC_VLAN))
+	if (!(s->flags & OMCI_BACKEND_SVC_VLAN) ||
+	    s->flags & OMCI_BACKEND_SVC_TREATMENT)
 		return;
 	for (i = 0; i < ctx->vlan_maps; i++) {
 		if (ctx->vlan_map[i].wan != s->vlan)

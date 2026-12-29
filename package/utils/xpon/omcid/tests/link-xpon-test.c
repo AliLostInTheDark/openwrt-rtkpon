@@ -23,6 +23,8 @@ static unsigned int assigned_count;
 static struct { u16 port, alloc_id; } gems[8];
 static u16 service_alloc, match_vid, new_vid;
 static int transmit = -1;
+static u16 new_tpid, inner_vid;
+static u8 pop_tags;
 
 int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 	      struct omcid_message *out)
@@ -69,6 +71,12 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 			get_u16(tb[XPON_ATTR_MATCH_OUTER_VID]) : 0;
 		new_vid = tb[XPON_ATTR_ACT_OUTER_VID] ?
 			get_u16(tb[XPON_ATTR_ACT_OUTER_VID]) : 0;
+		new_tpid = tb[XPON_ATTR_ACT_OUTER_TPID] ?
+			get_u16(tb[XPON_ATTR_ACT_OUTER_TPID]) : 0;
+		inner_vid = tb[XPON_ATTR_ACT_INNER_VID] ?
+			get_u16(tb[XPON_ATTR_ACT_INNER_VID]) : 0;
+		pop_tags = tb[XPON_ATTR_ACT_POP_TAGS] ?
+			get_u8(tb[XPON_ATTR_ACT_POP_TAGS]) : 0;
 		return 0;
 	case XPON_CMD_CONFIG_SET:
 		assert(get_u16(tb[XPON_ATTR_CONFIG_KEY]) == XPON_CFG_TRANSMIT);
@@ -193,6 +201,25 @@ int main(void)
 	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
 				  NULL, 0) && match_vid == 101 && !new_vid);
 	ctx.vlan_maps = 0;
+
+	/* An S-tag before the C-tag, which stays */
+	service.vlan = 200;
+	service.uni_vlan = 10;
+	service.uni_mode = OMCI_UNI_VLAN_STACKED;
+	service.flags |= OMCI_BACKEND_SVC_TREATMENT;
+	put_unaligned_be32(15 << 16, service.treatment);
+	put_unaligned_be32(3 << 16 | 200 << 3 | 6, service.treatment + 4);
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
+				  NULL, 0) && match_vid == 10 && new_vid == 200);
+	CHECK(new_tpid == ETH_P_8021AD && !inner_vid && !pop_tags);
+
+	/* The C-tag is replaced as well */
+	put_unaligned_be32(1U << 30 | 3 << 16 | 200 << 3 | 6, service.treatment);
+	put_unaligned_be32(0 << 16 | 30 << 3 | 4, service.treatment + 4);
+	CHECK(!omcid_link_backend(&ctx, OMCI_BACKEND_SERVICE, &service, sizeof(service),
+				  NULL, 0) && match_vid == 10 && new_vid == 200);
+	CHECK(new_tpid == ETH_P_8021AD && inner_vid == 30 && pop_tags == 1);
+	service.flags &= ~OMCI_BACKEND_SVC_TREATMENT;
 
 	/* What the OLT writes comes first. */
 	CHECK(!tcont(&ctx, TCONT_BASE + 1, 794));
