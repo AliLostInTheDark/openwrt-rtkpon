@@ -120,6 +120,9 @@
 				"/usr/sbin/omci-vlanscan *": [
 					"exec"
 				],
+				"/usr/sbin/cable-test lan1": [
+					"exec"
+				],
 				"/usr/sbin/xpon-diag rejects clear": [
 					"exec"
 				],

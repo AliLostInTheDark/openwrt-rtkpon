@@ -3,6 +3,7 @@
 'require poll';
 'require dom';
 'require fs';
+'require rpc';
 'require ui';
 'require xpon.widgets as widgets';
 
@@ -12,6 +13,31 @@ var layers = {
 	ploam: 'PLOAM', omci: 'OMCI', tcont: 'T-CONT', gem: 'GEM', rule: 'VLAN', uni: 'LAN'
 };
 
+/* The names are the ones of IEEE 802.3 clause 30, where there is one. */
+var counters = [
+	[ 'rx_packets', _('Received frames') ],
+	[ 'tx_packets', _('Transmitted frames') ],
+	[ 'multicast', _('Received multicast frames') ],
+	[ 'rx_crc_errors', _('Frame check sequence errors') ],
+	[ 'rx_frame_errors', _('Alignment errors') ],
+	[ 'rx_length_errors', _('Frame length errors') ],
+	[ 'rx_dropped', _('Received frames discarded') ],
+	[ 'tx_dropped', _('Transmitted frames discarded') ],
+	[ 'collisions', _('Collisions') ]
+];
+var ports = [ 'lan1', 'lan2', 'pon0' ];
+
+var deviceStatus = rpc.declare({
+	object: 'network.device', method: 'status', params: [ 'name' ], expect: { statistics: {} }
+});
+
+function counterRow(stats, counter) {
+	return [ counter[1] ].concat(stats.map(function(s) {
+		return s[counter[0]] == null ? '–' : String(s[counter[0]]);
+	}));
+}
+
+/* What the viewer can show: the title and the arguments of xpon-diag. */
 var texts = [
 	{ title: _('OMCI and PLOAM messages, decoded'), args: [ 'report' ], name: 'decoded', trace: true },
 	{ title: _('Message trace'), args: [ 'trace' ], name: 'trace', trace: true },
@@ -48,8 +74,60 @@ function parseStatus(raw) {
 function load() {
 	return Promise.all([
 		run([ 'rejects', '--json' ]).then(JSON.parse).catch(function(e) { return e; }),
-		run([ 'status' ]).then(parseStatus).catch(function(e) { return e; })
+		run([ 'status' ]).then(parseStatus).catch(function(e) { return e; }),
+		Promise.all(ports.map(function(port) { return L.resolveDefault(deviceStatus(port), {}); }))
 	]);
+}
+
+var cableResults = {
+	'ok': [ _('No fault'), 'xpon-ok' ],
+	'open': [ _('Open circuit'), 'xpon-bad' ],
+	'short': [ _('Short circuit within the pair'), 'xpon-bad' ],
+	'cross-short': [ _('Short circuit to another pair'), 'xpon-bad' ],
+	'mismatch': [ _('Impedance mismatch'), 'xpon-warn' ],
+	'unknown': [ _('No result'), '' ]
+};
+
+function cableRow(r) {
+	var result = cableResults[r.result] || cableResults.unknown;
+
+	return [
+		r.pair,
+		E('span', { 'class': 'xpon-pill ' + result[1] }, [ result[0] ]),
+		r.cm == null ? '–' : _('%.1f m').format(r.cm / 100)
+	];
+}
+
+/* For file names. */
+function stamp() {
+	return new Date().toISOString().replace(/[:.]/g, '-');
+}
+
+function notifyError(e) {
+	ui.addNotification(null, E('p', {}, [ e.message || String(e) ]), 'error');
+}
+
+function rejectRow(r) {
+	var why = [ E('div', {}, [ r.why ]) ];
+
+	if (r.message)
+		why.push(E('div', {}, [ _('Message: %s').format(r.message) ]));
+	if (r.unsupported)
+		why.push(E('div', {}, [ _('Attributes not supported: %s').format(r.unsupported) ]));
+	if (r.failed)
+		why.push(E('div', {}, [ _('Attributes failed: %s').format(r.failed) ]));
+	if (r.hint)
+		why.push(E('div', { 'class': 'xpon-note' }, [ r.hint ]));
+
+	return [
+		E('span', { 'class': 'xpon-pill ' + (r.by == 'olt' ? 'xpon-bad' : 'xpon-warn') },
+			[ r.by == 'olt' ? _('OLT') : _('ONU') ]),
+		E('span', {}, [ layers[r.layer] || r.layer ]),
+		E('span', {}, [ r.what ]),
+		E('div', {}, why),
+		E('span', {}, [ String(r.count) ]),
+		E('span', {}, [ _('%t ago').format(r.last_ago) ])
+	];
 }
 
 return view.extend({
@@ -69,6 +147,19 @@ return view.extend({
 				E('th', { 'class': 'th', 'width': '14%' }, [ _('Last occurrence') ])
 			])
 		]);
+		var cable = E('table', { 'class': 'table' }, [
+			E('tr', { 'class': 'tr table-titles' }, [
+				E('th', { 'class': 'th' }, [ _('Contacts') ]),
+				E('th', { 'class': 'th' }, [ _('Result') ]),
+				E('th', { 'class': 'th' }, [ _('Distance to the fault') ])
+			])
+		]);
+		var counts = E('table', { 'class': 'table' }, [
+			E('tr', { 'class': 'tr table-titles' }, [ _('Counter'), 'LAN1', 'LAN2', 'PON' ].map(function(title) {
+				return E('th', { 'class': 'th' }, [ title ]);
+			}))
+		]);
+		var tracer = E('div');
 		var output = E('pre', { 'class': 'xpon-output', 'tabindex': 0,
 					'aria-label': _('Output') },
 			[ _('Select an output.') ]);
@@ -108,6 +199,7 @@ return view.extend({
 			var state, cls = '';
 
 			loaded = status.state == 'loaded';
+			cbi_update_table(counts, counters.map(counterRow.bind(null, next[2])));
 			cbi_update_table(table, refused.map(rejectRow), E('em', {}, [
 				refused == next[0] ? _('No rejected messages.') : _('Cannot read the list: %s').format(next[0].message)
 			]));
@@ -174,6 +266,16 @@ return view.extend({
 			}
 		}, [ _('Download as text') ]);
 
+		var testCable = function() {
+			return fs.exec('/usr/sbin/cable-test', [ 'lan1' ]).then(function(res) {
+				if (res.code)
+					throw new Error((res.stderr || '').trim() || _('exit code %d').format(res.code));
+				cbi_update_table(cable, JSON.parse(res.stdout).map(cableRow));
+			}).catch(notifyError);
+		};
+
+		update(data[0]);
+		cbi_update_table(cable, [], E('em', {}, [ _('Not tested.') ]));
 		poll.add(refresh, 10);
 
 		return widgets.page([
@@ -183,6 +285,22 @@ return view.extend({
 				E('div', { 'class': 'xpon-scroll' }, table),
 				E('div', { 'class': 'xpon-actions' }, [
 					action(_('Clear'), [ 'rejects', 'clear' ], 'neutral')
+				])
+			]),
+			widgets.section(_('Port counters'), [
+				E('p', {}, [ _('Totals since start-up. Frame check sequence or alignment errors that increase indicate a faulty cable or connector.') ]),
+				E('div', { 'class': 'xpon-scroll' }, counts)
+			]),
+			widgets.section(_('LAN1 cable'), [
+				E('p', {}, [ _('Tests the four wire pairs of the cable on LAN1. The link is down for some seconds during the test. LAN2 does not have this function.') ]),
+				E('div', { 'class': 'xpon-scroll' }, cable),
+				E('div', { 'class': 'xpon-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-action',
+						'type': 'button',
+						'disabled': readonly,
+						'click': ui.createHandlerFn(this, testCable)
+					}, [ _('Test the cable') ])
 				])
 			]),
 			widgets.section(_('Message trace'), [
