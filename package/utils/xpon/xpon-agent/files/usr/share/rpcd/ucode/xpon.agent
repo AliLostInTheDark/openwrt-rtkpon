@@ -2,11 +2,13 @@
 
 /*
  * Unified xpon.agent rpcd ucode service: mode management, optical DDM,
- * and EPON OAM/MAC status/controls alongside omci.agent.
+ * the history of the line, and EPON OAM/MAC status/controls alongside
+ * omci.agent.
  */
 
 import { readfile, writefile, unlink, lsdir } from 'fs';
 import { cursor } from 'uci';
+import { interval } from 'uloop';
 
 const XPON_SYSFS = '/sys/class/xpon/pon0';
 const PON_DEV = '/sys/class/net/pon0/device';
@@ -83,7 +85,26 @@ function read_epon() {
 	};
 }
 
+function has_light() {
+	return core ? !!core.status()?.signal_detect : read_str(`${XPON_SYSFS}/signal_detect`) == '1';
+}
+
+const history = require('xpon.history').open('/sys/class/net', '/var/run/xpon-history.json',
+	read_ddm, has_light, () => core?.errors());
+
+function uptime() {
+	return clock(true)[0];
+}
+
 const methods = {
+	history: {
+		call: function() {
+			let now = uptime();
+
+			return history.report(now, time() - now);
+		}
+	},
+
 	status: {
 		call: function() {
 			if (core)
@@ -152,5 +173,10 @@ const methods = {
 		}
 	}
 };
+
+history.link(uptime());
+history.sample(uptime());
+const link_poll = interval(2000, () => history.link(uptime()));
+const sample_poll = interval(60000, () => history.sample(uptime()));
 
 return { 'xpon.agent': methods };

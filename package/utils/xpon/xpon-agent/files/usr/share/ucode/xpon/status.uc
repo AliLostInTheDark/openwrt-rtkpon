@@ -53,6 +53,13 @@ function status() {
 	};
 }
 
+/* Bytes that the FEC corrected, code words that it could not correct, BIP errors. */
+function errors() {
+	let hw = core().hw_status(0);
+
+	return hw ? [ hw.fec_corr_bytes, hw.fec_uncorr_cw, hw.bip_errors ] : null;
+}
+
 /* Selecting the same mode again starts the registration from the beginning. */
 function restart() {
 	let xpon = core(), state = xpon.state(0);
@@ -62,4 +69,4 @@ function restart() {
 	}) : null;
 }
 
-return { registration, ddm, status, restart };
+return { registration, ddm, status, errors, restart };

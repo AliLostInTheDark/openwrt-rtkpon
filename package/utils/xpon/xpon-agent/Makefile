@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=34
+PKG_RELEASE:=35
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 PKG_FLAGS:=nonshared
@@ -115,6 +115,10 @@ define Package/xpon-agent/install
 		$(1)/usr/share/ucode/omci/mib.uc
 	$(INSTALL_DATA) ./files/usr/share/ucode/omci/g988.uc \
 		$(1)/usr/share/ucode/omci/g988.uc
+
+	$(INSTALL_DIR) $(1)/usr/share/ucode/xpon
+	$(INSTALL_DATA) ./files/usr/share/ucode/xpon/history.uc \
+		$(1)/usr/share/ucode/xpon/history.uc
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_BIN) ./files/usr/share/rpcd/ucode/omci.agent \
