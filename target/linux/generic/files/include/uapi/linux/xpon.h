@@ -469,6 +469,11 @@ enum xpon_attr {
 	XPON_ATTR_FEC_SECONDS,		/* u32 */
 	XPON_ATTR_REJECT_MESSAGE,	/* binary: refused PLOAM or OMCI message */
 
+	/* Upstream storm limits of a UNI in byte/s, 0 for the default */
+	XPON_ATTR_FLOOD_RATE,		/* u32 */
+	XPON_ATTR_BROADCAST_RATE,	/* u32 */
+	XPON_ATTR_MULTICAST_RATE,	/* u32 */
+
 	__XPON_ATTR_MAX,
 };
 #define XPON_ATTR_MAX (__XPON_ATTR_MAX - 1)

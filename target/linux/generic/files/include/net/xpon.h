@@ -204,6 +204,9 @@ struct xpon_reject {
  * struct xpon_uni_config - settings of a UNI
  * @locked: block the traffic of the user, but not the local management
  * @autoneg: auto detection value of the PPTP Ethernet UNI, G.988 9.5.1
+ * @flood_rate: limit of the upstream unicast frames with an unknown destination
+ * @broadcast_rate: limit of the upstream broadcast frames
+ * @multicast_rate: limit of the upstream multicast frames
  * @pcp: 802.1p priority of the upstream frames, or XPON_RULE_PCP_KEEP. Unlike
  *	the others, this is a setting of the user.
  */
@@ -217,6 +220,9 @@ struct xpon_uni_config {
 	u32 ageing;
 	u32 us_rate;		/* byte/s, 0 = no limit */
 	u32 ds_rate;
+	u32 flood_rate;
+	u32 broadcast_rate;
+	u32 multicast_rate;
 };
 
 struct xpon_llid_info {

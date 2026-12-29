@@ -77,6 +77,9 @@ static const struct nla_policy xpon_genl_policy[XPON_ATTR_MAX + 1] = {
 	[XPON_ATTR_PAUSE_QUANTA]	= { .type = NLA_U16 },
 	[XPON_ATTR_AGEING]		= { .type = NLA_U32 },
 	[XPON_ATTR_LEARN_LIMIT]		= { .type = NLA_U16 },
+	[XPON_ATTR_FLOOD_RATE]		= { .type = NLA_U32 },
+	[XPON_ATTR_BROADCAST_RATE]	= { .type = NLA_U32 },
+	[XPON_ATTR_MULTICAST_RATE]	= { .type = NLA_U32 },
 	[XPON_ATTR_MATCH_TAG_COUNT]	= { .type = NLA_U8 },
 	[XPON_ATTR_MATCH_OUTER_TPID]	= { .type = NLA_U16 },
 	[XPON_ATTR_MATCH_OUTER_VID]	= { .type = NLA_U16 },
@@ -848,6 +851,9 @@ static int xpon_nl_uni_dump(struct sk_buff *skb, struct netlink_callback *cb)
 		    nla_put_u32(skb, XPON_ATTR_AGEING, cfg->ageing) ||
 		    nla_put_u32(skb, XPON_ATTR_US_RATE, cfg->us_rate) ||
 		    nla_put_u32(skb, XPON_ATTR_DS_RATE, cfg->ds_rate) ||
+		    nla_put_u32(skb, XPON_ATTR_FLOOD_RATE, cfg->flood_rate) ||
+		    nla_put_u32(skb, XPON_ATTR_BROADCAST_RATE, cfg->broadcast_rate) ||
+		    nla_put_u32(skb, XPON_ATTR_MULTICAST_RATE, cfg->multicast_rate) ||
 		    nla_put_u8(skb, XPON_ATTR_UNI_PCP, cfg->pcp) ||
 		    (ndev && nla_put_u8(skb, XPON_ATTR_CARRIER, netif_carrier_ok(ndev))) ||
 		    (ndev && nla_put_u32(skb, XPON_ATTR_NETDEV_IFINDEX, ndev->ifindex)) ||
@@ -891,6 +897,12 @@ static int xpon_nl_uni_set(struct sk_buff *skb, struct genl_info *info)
 	cfg.ageing = nla_get_u32_default(a[XPON_ATTR_AGEING], cfg.ageing);
 	cfg.us_rate = nla_get_u32_default(a[XPON_ATTR_US_RATE], cfg.us_rate);
 	cfg.ds_rate = nla_get_u32_default(a[XPON_ATTR_DS_RATE], cfg.ds_rate);
+	cfg.flood_rate = nla_get_u32_default(a[XPON_ATTR_FLOOD_RATE],
+					     cfg.flood_rate);
+	cfg.broadcast_rate = nla_get_u32_default(a[XPON_ATTR_BROADCAST_RATE],
+						 cfg.broadcast_rate);
+	cfg.multicast_rate = nla_get_u32_default(a[XPON_ATTR_MULTICAST_RATE],
+						 cfg.multicast_rate);
 	cfg.pcp = nla_get_u8_default(a[XPON_ATTR_UNI_PCP], cfg.pcp);
 	if (cfg.pcp > 7 && cfg.pcp != XPON_RULE_PCP_KEEP)
 		return -EINVAL;

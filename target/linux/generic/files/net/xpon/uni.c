@@ -188,7 +188,9 @@ int xpon_uni_set_config(struct xpon_device *xpon, u16 uni_id,
 
 	/* The core can only lock the UNI */
 	if (!xpon->ops->set_uni &&
-	    (cfg->us_rate || cfg->ds_rate || cfg->learn_limit || cfg->ageing ||
+	    (cfg->us_rate || cfg->ds_rate || cfg->flood_rate ||
+	     cfg->broadcast_rate || cfg->multicast_rate ||
+	     cfg->learn_limit || cfg->ageing ||
 	     cfg->pcp != XPON_RULE_PCP_KEEP))
 		return -EOPNOTSUPP;
 
