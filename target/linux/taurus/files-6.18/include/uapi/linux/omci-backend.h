@@ -60,6 +60,7 @@ struct omci_backend_uni {
 struct omci_backend_uni_attrs {
 	__u32 entity, pause_quanta, ageing_s, learn_limit, down_kbps, up_kbps;
 	__u32 auto_detection, max_frame_size;
+	__u32 flood_rate, broadcast_rate, multicast_rate;	/* byte/s */
 };
 
 #define OMCI_BACKEND_SVC_VLAN (1U << 0)

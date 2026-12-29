@@ -61,6 +61,8 @@ omci_agent_report_operational(struct omci_device *odev, bool operational)
 
 #define OMCI_BRIDGE_TP_PPTP_ETH_UNI	1
 #define OMCI_BRIDGE_TP_8021P_MAPPER	3
+#define OMCI_LIMITER_TP_BRIDGE		1
+#define OMCI_LIMITER_TP_MAPPER		2
 #define OMCI_BRIDGE_TP_GEM_IWTP	5
 #define OMCI_BRIDGE_TP_MULTICAST_GEM_IWTP	6
 #define OMCI_BRIDGE_TP_VEIP		11
@@ -4333,18 +4335,65 @@ omci_agent_resolve_bridge_locked(struct omci_device *odev,
 }
 
 /* G.988 9.2.3 traffic descriptor: PIR (bytes/s) in kbit/s, CIR when PIR is 0. */
-static u32 omci_agent_td_kbps(struct omci_agent *agent, u16 entity_id)
+static u32 omci_agent_td_rate(struct omci_agent *agent, u16 entity_id)
 {
 	struct omci_mib_object *td;
-	u32 rate;
 
 	if (!entity_id)
 		return 0;
 	td = omci_mib_lookup(agent, OMCI_CLASS_TRAFFIC_DESCRIPTOR, entity_id);
 	if (!td || !omci_mib_object_active(agent, td) || td->data_len < 8)
 		return 0;
-	rate = get_unaligned_be32(td->data + 4) ?: get_unaligned_be32(td->data);
-	return DIV_ROUND_UP_ULL(rate, 125);
+	return get_unaligned_be32(td->data + 4) ?: get_unaligned_be32(td->data);
+}
+
+static u32 omci_agent_td_kbps(struct omci_agent *agent, u16 entity_id)
+{
+	return DIV_ROUND_UP_ULL(omci_agent_td_rate(agent, entity_id), 125);
+}
+
+/* Whether a mapper is behind a port of this bridge. */
+static bool omci_agent_bridge_has_mapper(struct omci_agent *agent, u16 bridge_id,
+					 u16 mapper_id)
+{
+	struct omci_mib_object *port;
+	unsigned long index;
+
+	xa_for_each(&agent->mib, index, port)
+		if (port->class_id == OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA &&
+		    omci_mib_object_active(agent, port) && port->data_len >= 6 &&
+		    get_unaligned_be16(port->data) == bridge_id &&
+		    port->data[3] == OMCI_BRIDGE_TP_8021P_MAPPER &&
+		    get_unaligned_be16(port->data + 4) == mapper_id)
+			return true;
+	return false;
+}
+
+/* Get the storm limits of a bridge from its dot1 rate limiter, G.988 9.3.18. */
+static void omci_agent_bridge_storm_limits(struct omci_agent *agent, u16 bridge_id,
+					   struct omci_uni_attrs *attrs)
+{
+	struct omci_mib_object *limiter;
+	unsigned long index;
+	u16 parent;
+
+	xa_for_each(&agent->mib, index, limiter) {
+		if (limiter->class_id != OMCI_CLASS_DOT1_RATE_LIMITER ||
+		    !omci_mib_object_active(agent, limiter) || limiter->data_len < 9)
+			continue;
+		parent = get_unaligned_be16(limiter->data);
+		if (!(limiter->data[2] == OMCI_LIMITER_TP_BRIDGE && parent == bridge_id) &&
+		    !(limiter->data[2] == OMCI_LIMITER_TP_MAPPER &&
+		      omci_agent_bridge_has_mapper(agent, bridge_id, parent)))
+			continue;
+		attrs->flood_rate = omci_agent_td_rate(agent,
+			get_unaligned_be16(limiter->data + 3));
+		attrs->broadcast_rate = omci_agent_td_rate(agent,
+			get_unaligned_be16(limiter->data + 5));
+		attrs->multicast_rate = omci_agent_td_rate(agent,
+			get_unaligned_be16(limiter->data + 7));
+		return;
+	}
 }
 
 /*
@@ -4392,6 +4441,8 @@ static int omci_agent_apply_uni_attrs_locked(struct omci_device *odev)
 				attrs.learn_limit = bsp->data[12];
 				attrs.ageing_s = get_unaligned_be32(bsp->data + 13);
 			}
+			omci_agent_bridge_storm_limits(agent, get_unaligned_be16(port->data),
+						       &attrs);
 			if (port->data_len >= 24 && port->data[23])
 				attrs.learn_limit = port->data[23];
 			if (port->data_len >= 23) {

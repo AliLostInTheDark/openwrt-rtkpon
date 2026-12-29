@@ -742,6 +742,9 @@ static int set_uni_attrs(struct omcid *ctx, const struct omci_backend_uni_attrs 
 	/* kbit/s to byte/s */
 	put_u32(&r, XPON_ATTR_DS_RATE, q->down_kbps * 125);
 	put_u32(&r, XPON_ATTR_US_RATE, q->up_kbps * 125);
+	put_u32(&r, XPON_ATTR_FLOOD_RATE, q->flood_rate);
+	put_u32(&r, XPON_ATTR_BROADCAST_RATE, q->broadcast_rate);
+	put_u32(&r, XPON_ATTR_MULTICAST_RATE, q->multicast_rate);
 	return uni_request(ctx, &r);
 }
 

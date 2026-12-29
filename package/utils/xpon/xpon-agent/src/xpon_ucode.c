@@ -667,6 +667,9 @@ static int uni_reply_cb(struct nlmsghdr *nlh, void *arg)
 	obj_add_u32(o, "ageing", a[XPON_ATTR_AGEING]);
 	obj_add_u32(o, "us_rate", a[XPON_ATTR_US_RATE]);
 	obj_add_u32(o, "ds_rate", a[XPON_ATTR_DS_RATE]);
+	obj_add_u32(o, "flood_rate", a[XPON_ATTR_FLOOD_RATE]);
+	obj_add_u32(o, "broadcast_rate", a[XPON_ATTR_BROADCAST_RATE]);
+	obj_add_u32(o, "multicast_rate", a[XPON_ATTR_MULTICAST_RATE]);
 	obj_add_u8(o, "pcp", a[XPON_ATTR_UNI_PCP]);
 	obj_add_u32(o, "netdev_ifindex", a[XPON_ATTR_NETDEV_IFINDEX]);
 	obj_add_str(o, "name", a[XPON_ATTR_NAME]);

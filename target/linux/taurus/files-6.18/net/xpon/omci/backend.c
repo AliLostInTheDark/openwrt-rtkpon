@@ -170,6 +170,9 @@ int omci_backend_execute(struct omci_device *odev, u16 op, const void *data,
 			.learn_limit = q->learn_limit, .down_kbps = q->down_kbps,
 			.up_kbps = q->up_kbps, .auto_detection = q->auto_detection,
 			.max_frame_size = q->max_frame_size,
+			.flood_rate = q->flood_rate,
+			.broadcast_rate = q->broadcast_rate,
+			.multicast_rate = q->multicast_rate,
 		};
 		if (!ops->set_uni_attrs)
 			return -EOPNOTSUPP;

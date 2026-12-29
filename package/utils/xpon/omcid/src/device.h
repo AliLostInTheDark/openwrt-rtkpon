@@ -234,6 +234,9 @@ struct omci_ani_topology {
  * @up_kbps: peak rate of its inbound traffic descriptor, in kbit/s
  * @auto_detection: G.988 PPTP Ethernet UNI auto-detection configuration
  * @max_frame_size: maximum Ethernet frame size; zero restores the board default
+ * @flood_rate: upstream limit of unknown unicast frames in byte/s; zero is none
+ * @broadcast_rate: upstream limit of broadcast frames in byte/s; zero is none
+ * @multicast_rate: upstream limit of multicast frames in byte/s; zero is none
  */
 struct omci_uni_attrs {
 	u16 pause_quanta;
@@ -243,6 +246,9 @@ struct omci_uni_attrs {
 	u32 up_kbps;
 	u8 auto_detection;
 	u16 max_frame_size;
+	u32 flood_rate;
+	u32 broadcast_rate;
+	u32 multicast_rate;
 };
 
 struct omci_tcont_qos {

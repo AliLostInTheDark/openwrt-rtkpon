@@ -5,6 +5,7 @@
  */
 #include <unistd.h>
 #include "native.h"
+#include "attributes.h"
 
 static unsigned int checks, qos_calls;
 static u32 up_rate, up_burst;
@@ -63,6 +64,42 @@ static int set(struct omci_device *odev, u16 class_id, u16 entity, const u8 *dat
 	return omci_agent_mib_set(odev, &object);
 }
 
+static struct omci_uni_attrs last_attrs;
+
+static int uni_attrs(struct omci_device *odev, u16 entity, const struct omci_uni_attrs *attrs)
+{
+	last_attrs = *attrs;
+	return 0;
+}
+
+/* A dot1 rate limiter limits the LAN port of its bridge. */
+static void storm_limits(struct omci_device *odev)
+{
+	u8 bridge[17] = { 0 }, port[24] = { 0 }, uni[12] = { 0 }, td[20] = { 0 };
+	u8 limiter[9] = { 0 };
+
+	put_unaligned_be16(1, port);
+	port[3] = 1;
+	put_unaligned_be16(0x0101, port + 4);
+	put_unaligned_be32(64000, td);
+	put_unaligned_be16(1, limiter);
+	limiter[2] = 1;
+	put_unaligned_be16(9, limiter + 7);
+	CHECK(!set(odev, OMCI_CLASS_PPTP_ETHERNET_UNI, 0x0101, uni, sizeof(uni)));
+	CHECK(!set(odev, OMCI_CLASS_MAC_BRIDGE_SERVICE_PROFILE, 1, bridge, sizeof(bridge)));
+	CHECK(!set(odev, OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA, 1, port, sizeof(port)));
+	CHECK(!set(odev, OMCI_CLASS_TRAFFIC_DESCRIPTOR, 9, td, sizeof(td)));
+	CHECK(!last_attrs.multicast_rate);
+	CHECK(!set(odev, OMCI_CLASS_DOT1_RATE_LIMITER, 1, limiter, sizeof(limiter)));
+	CHECK(last_attrs.multicast_rate == 64000);
+	CHECK(!last_attrs.broadcast_rate && !last_attrs.flood_rate);
+
+	/* The one of another bridge does not */
+	put_unaligned_be16(2, limiter);
+	CHECK(!set(odev, OMCI_CLASS_DOT1_RATE_LIMITER, 1, limiter, sizeof(limiter)));
+	CHECK(!last_attrs.multicast_rate);
+}
+
 int main(void)
 {
 	struct omci_identity identity = { .valid = OMCI_IDENTITY_F_SERIAL_NUMBER |
@@ -71,7 +108,7 @@ int main(void)
 		.uni_count = 1, .notify = notify, .reboot = reboot_request };
 	struct omci_device_ops ops = { .xmit = tx, .get_ani_topology = topology,
 		.set_tcont = tcont, .set_gem_port = gem, .set_gem_rate = rate,
-		.set_tcont_qos = qos };
+		.set_tcont_qos = qos, .set_uni_attrs = uni_attrs };
 	struct omci_device odev = { .parent = &parent, .ops = &ops, .started = true,
 		.channel_up = true };
 	u8 ctp[15] = { 0x01, 0x00, 0x80, 0x00, 3 }, td[20] = { 0 }, ts[6] = { 0x80, 0x00 };
@@ -132,6 +169,8 @@ int main(void)
 	put_unaligned_be16(0x8001, ts + 2);
 	CHECK(!set(&odev, OMCI_CLASS_TRAFFIC_SCHEDULER, 0x8000, ts, sizeof(ts)));
 	CHECK(!last_qos.enabled);
+
+	storm_limits(&odev);
 
 	printf("%u QoS compatibility checks passed\n", checks);
 	return 0;

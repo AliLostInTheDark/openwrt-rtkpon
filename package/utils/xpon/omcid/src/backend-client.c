@@ -207,7 +207,8 @@ static int uni(struct omci_device *odev, u16 entity, bool enabled)
 static int attrs(struct omci_device *odev, u16 entity, const struct omci_uni_attrs *a)
 {
 	struct omci_backend_uni_attrs q = { entity, a->pause_quanta, a->ageing_s,
-		a->learn_limit, a->down_kbps, a->up_kbps, a->auto_detection, a->max_frame_size };
+		a->learn_limit, a->down_kbps, a->up_kbps, a->auto_detection, a->max_frame_size,
+		a->flood_rate, a->broadcast_rate, a->multicast_rate };
 	int ret = omcid_backend(odev->priv, OMCI_BACKEND_UNI_ATTRS, &q, sizeof(q), NULL, 0);
 
 	return (ret == -EOPNOTSUPP) ? 0 : ret;
