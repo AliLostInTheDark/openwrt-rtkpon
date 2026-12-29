@@ -1,0 +1,9 @@
+{#
+ SPDX-License-Identifier: Apache-2.0
+-#}
+		{% if (!blank_page): %}
+		</div>
+		<script>L.require('menu-xpon')</script>
+		{% endif %}
+	</body>
+</html>

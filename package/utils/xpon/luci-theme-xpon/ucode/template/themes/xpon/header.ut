@@ -1,0 +1,103 @@
+{#
+ Copyright 2008-2022 Jo-Philipp Wich <jo@mein.io>
+ SPDX-License-Identifier: Apache-2.0
+ The controls keep Bootstrap's stylesheet; cascade.css adds the look and the side menu.
+-#}
+
+{%
+	import { getuid, getspnam } from 'luci.core';
+
+	const boardinfo = ubus.call('system', 'board') ?? {};
+	const hostname = striptags(boardinfo.hostname ?? 'OpenWrt');
+	const darkpref = (theme == 'xpon-dark' ? 'true' : (theme == 'xpon-light' ? 'false' : null));
+
+	http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}" {{ darkpref ? `data-darkmode="${darkpref}"` : '' }}>
+	<head>
+		<meta charset="utf-8">
+		<title>{{ hostname }}{{ dispatched?.title ? ` | ${striptags(_(dispatched.title))}` : '' }}</title>
+		{% if (!darkpref): %}
+			<script>
+				(function() {
+					var system = window.matchMedia('(prefers-color-scheme: dark)');
+					var apply = function() {
+						var choice = window.localStorage.getItem('luci-theme-xpon.dark');
+						document.documentElement.setAttribute('data-darkmode', choice || String(system.matches));
+					};
+
+					system.addEventListener('change', apply);
+					apply();
+				})();
+			</script>
+		{% endif %}
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<meta name="darkreader-lock">
+		<link rel="stylesheet" href="/luci-static/bootstrap/cascade.css?v={{ pkgs_update_time }}">
+		<link rel="stylesheet" media="only screen and (max-device-width: 854px)" href="/luci-static/bootstrap/mobile.css?v={{ pkgs_update_time }}">
+		<link rel="stylesheet" href="{{ media }}/cascade.css?v={{ pkgs_update_time }}">
+		<link rel="icon" href="/luci-static/bootstrap/logo.svg" sizes="any">
+		{% if (dispatched?.css): %}
+		<link rel="stylesheet" href="{{ resource }}/{{ dispatched.css }}">
+		{% endif %}
+		{% if (css): %}
+		<style title="text/css">{{ css }}</style>
+		{% endif %}
+		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+		<script src="{{ resource }}/cbi.js"></script>
+	</head>
+
+	<body class="lang_{{ dispatcher.lang }}" data-page="{{ entityencode(join('-', length(ctx.request_path) ? ctx.request_path : ctx.path), true) }}">
+		{% if (!blank_page): %}
+		<aside class="side" id="side">
+			<a class="side-name" href="/">{{ hostname }}</a>
+			<ul id="modemenu" style="display:none"></ul>
+			<nav id="mainmenu" aria-label="{{ _('Navigation') }}"></nav>
+			<p class="side-foot">
+				<a href="https://github.com/openwrt/luci" target="_blank" rel="noreferrer">{{ version.luciname }} ({{ version.luciversion }})</a>
+				<a href="{{ entityencode(version.disturl ?? '#', true) }}" target="_blank" rel="noreferrer">{{ version.distname }} {{ version.distversion }} ({{ version.distrevision }})</a>
+			</p>
+		</aside>
+		<div class="side-shade"></div>
+
+		<div class="bar">
+			<button type="button" class="btn bar-menu" aria-controls="side" aria-expanded="false">{{ _('Menu') }}</button>
+			<div class="bar-path" id="path"></div>
+			<div id="indicators"></div>
+			{% if (!darkpref): %}
+			<button type="button" class="btn" id="dark-switch"></button>
+			{% endif %}
+		</div>
+
+		<div id="maincontent" class="container">
+			{% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
+				<div class="alert-message warning">
+					<h4>{{ _('No password set!') }}</h4>
+					<p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+					{% if (dispatcher.lookup("admin/system/admin")): %}
+					  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+					{% endif %}
+				</div>
+			{% endif %}
+
+			{% if (boardinfo.rootfs_type == "initramfs"): %}
+				<div class="alert-message warning">
+					<h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+					<p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+					{% if (dispatcher.lookup("admin/system/flash")): %}
+					  <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+					{% endif %}
+				</div>
+			{% endif %}
+
+			<noscript>
+				<div class="alert-message warning">
+					<h4>{{ _('JavaScript required!') }}</h4>
+					<p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+				</div>
+			</noscript>
+
+			<div id="tabmenu" style="display:none"></div>
+		{% endif %}

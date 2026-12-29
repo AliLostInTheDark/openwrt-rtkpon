@@ -1,0 +1,13 @@
+#!/bin/sh
+
+uci -q get luci.themes.XPON >/dev/null && exit 0
+
+uci batch <<-EOF
+	set luci.themes.XPON=/luci-static/xpon
+	set luci.themes.XPONDark=/luci-static/xpon-dark
+	set luci.themes.XPONLight=/luci-static/xpon-light
+	set luci.main.mediaurlbase=/luci-static/xpon
+	commit luci
+EOF
+
+exit 0
