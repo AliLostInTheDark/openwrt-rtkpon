@@ -133,10 +133,15 @@ struct xpon_crypto_port_info {
 	u8 key_index;
 };
 
+/* Scheduling policy of a T-CONT, G.988 9.2.2. 0 if the OLT has not set one. */
+#define XPON_TCONT_POLICY_NONE		0
+#define XPON_TCONT_POLICY_STRICT	1
+#define XPON_TCONT_POLICY_WRR		2
+
 /**
  * struct xpon_tcont_info - T-CONT that the OLT has assigned over PLOAM
  * @me_id: OMCI entity that OMCI has linked to it, 0 if none
- * @policy: 1 strict priority, 2 weighted round robin, 0 the default
+ * @policy: scheduling policy of the queues, XPON_TCONT_POLICY_*
  * @weight: weight of each queue for weighted round robin
  */
 struct xpon_tcont_info {
