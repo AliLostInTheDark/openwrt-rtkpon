@@ -32,10 +32,17 @@
 #define RTL960X_PON_TCONT_OMCC		16
 #define RTL960X_PON_QUEUE_OMCC		64
 
-/* T-CONTs 8 to 15 share the 32 queues from queue 32 */
+/*
+ * T-CONTs 8 to 15 share the 32 queues from queue 32, which gives each of them
+ * four. The scheduler prefers the queue with the higher number.
+ */
 #define RTL960X_PON_TCONT_DATA		8
 #define RTL960X_PON_NUM_DATA_TCONTS	8
-#define RTL960X_PON_QUEUE_DATA		32
+#define RTL960X_PON_NUM_LEVELS		4
+#define RTL960X_PON_QUEUE(tcont, level)	(32 + (tcont) + \
+					 (level) * RTL960X_PON_NUM_DATA_TCONTS)
+#define RTL960X_PON_QUEUE_NONE		0xff
+#define RTL960X_PON_TCONT_NONE		0xff
 
 #define GPON_NUM_GEM_PORTS		4096
 
@@ -50,6 +57,7 @@
  * @priority: priority of the rule, a row with a higher one comes first
  * @gem_port: GEM port of an upstream frame
  * @shared_vid: VLAN whose stations are to be found in the bridge, or 0
+ * @queue: priority of the upstream queue, 0 is the highest
  * @port_row: for the settings of one port, made from another row of the rule
  */
 struct rtl960x_pon_row {
@@ -60,6 +68,7 @@ struct rtl960x_pon_row {
 	u16 priority;
 	u16 gem_port;
 	u16 shared_vid;
+	u8 queue;
 	bool port_row;
 };
 
@@ -127,7 +136,12 @@ struct rtl960x_pon {
 	u16 omcc_gem;
 	u16 tcont_alloc[RTL960X_PON_NUM_DATA_TCONTS];
 	bool tcont_valid[RTL960X_PON_NUM_DATA_TCONTS];
+	u8 tcont_policy[RTL960X_PON_NUM_DATA_TCONTS];
+	u8 tcont_weight[RTL960X_PON_NUM_DATA_TCONTS][8];
 	u16 flow_gem[RTL960X_PON_FLOW_LAST + 1];
+	u8 flow_tcont[RTL960X_PON_FLOW_LAST + 1];	/* or TCONT_NONE */
+	u8 flow_queue[RTL960X_PON_FLOW_LAST + 1];	/* or QUEUE_NONE */
+	u32 flow_rate[RTL960X_PON_FLOW_LAST + 1];	/* byte/s, 0: no limit */
 	struct xpon_port_stats flow_stats[RTL960X_PON_FLOW_LAST + 1];
 	DECLARE_BITMAP(flow_used, RTL960X_PON_FLOW_LAST + 1);
 	DECLARE_BITMAP(gem_encrypted, GPON_NUM_GEM_PORTS);
@@ -148,6 +162,8 @@ void rtl960x_pon_get_line_stats(struct rtl960x_pon *pon,
 				struct xpon_phy_stats *stats);
 int rtl960x_pon_take_bip(struct rtl960x_pon *pon, u32 *count);
 int rtl960x_pon_find_flow(struct rtl960x_pon *pon, u16 gem_port);
+int rtl960x_pon_update_flow_queue(struct rtl960x_pon *pon, unsigned int flow);
+void rtl960x_pon_update_rates(struct rtl960x_pon *pon);
 
 /* rtl960x_pon_netdev.c */
 int rtl960x_pon_netdev_init(struct rtl960x_pon *pon);
@@ -162,14 +178,21 @@ int rtl960x_pbo_flow_enable(struct rtl960x_pon *pon, unsigned int flow,
 			    unsigned int queue);
 void rtl960x_pbo_flow_disable(struct rtl960x_pon *pon, unsigned int flow);
 void rtl960x_pbo_flows_reset(struct rtl960x_pon *pon);
-int rtl960x_pbo_tcont_enable(struct rtl960x_pon *pon, unsigned int tcont,
+int rtl960x_pbo_queue_enable(struct rtl960x_pon *pon, unsigned int tcont,
 			     unsigned int queue);
-void rtl960x_pbo_tcont_disable(struct rtl960x_pon *pon, unsigned int tcont,
+void rtl960x_pbo_queue_disable(struct rtl960x_pon *pon, unsigned int tcont,
 			       unsigned int queue);
+void rtl960x_pbo_queue_set_weight(struct rtl960x_pon *pon, unsigned int queue,
+				  unsigned int weight);
+void rtl960x_pbo_queue_set_rate(struct rtl960x_pon *pon, unsigned int queue,
+				u64 rate);
+void rtl960x_pbo_tcont_enable(struct rtl960x_pon *pon, unsigned int tcont,
+			      bool enable);
 
 /* rtl960x_pon_rule.c */
 int rtl960x_pon_init_rules(struct rtl960x_pon *pon);
 int rtl960x_pon_update_rules(struct rtl960x_pon *pon, u16 gem_port);
+unsigned int rtl960x_pon_gem_priority(struct rtl960x_pon *pon, u16 gem_port);
 int rtl960x_pon_update_port_rows(struct rtl960x_pon *pon);
 int rtl960x_pon_offload_rule(struct xpon_device *xpon,
 			     const struct xpon_rule *rule, bool add);

@@ -273,6 +273,7 @@
 #define PBO_QID_CIR(qid)		(0x2198 + (qid) * 4)
 #define PBO_QID_PIR(qid)		(0x229c + (qid) * 4)
 #define   PBO_QID_RATE			GENMASK(17, 0)
+#define   PBO_QID_RATE_UNIT		1000	/* byte/s */
 #define PBO_SCH_QMAP(tcont)		(0x23a0 + (tcont) * 4)
 #define PBO_TCONT_EN			0x23e4
 #define PBO_WFQ_TYPE			0x23e8

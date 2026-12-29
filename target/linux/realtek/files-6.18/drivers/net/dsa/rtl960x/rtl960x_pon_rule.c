@@ -255,6 +255,7 @@ static int rtl960x_pon_rule_to_rows(struct rtl960x_pon *pon,
 		.rule_id = rule->id,
 		.priority = rule->priority,
 		.gem_port = rule->wire_id,
+		.queue = rule->queue,
 		.care = CF_MATCH_DS,
 	};
 	unsigned int n = 0;
@@ -497,7 +498,7 @@ int rtl960x_pon_offload_rule(struct xpon_device *xpon,
 {
 	struct rtl960x_pon *pon = xpon_device_priv(xpon);
 	struct rtl960x_pon_row rows[MAX_ROWS_PER_RULE] = {};
-	int i, n, ret;
+	int flow, i, n, ret;
 
 	guard(mutex)(&pon->lock);
 
@@ -516,6 +517,11 @@ int rtl960x_pon_offload_rule(struct xpon_device *xpon,
 		ret = rtl960x_pon_insert_port_rows(pon, &rows[i]);
 	if (!ret)
 		ret = rtl960x_pon_share_rule(pon, rule);
+	flow = rtl960x_pon_find_flow(pon, rule->wire_id);
+	if (!ret && flow >= 0) {
+		ret = rtl960x_pon_update_flow_queue(pon, flow);
+		rtl960x_pon_update_rates(pon);
+	}
 	if (ret) {
 		rtl960x_pon_remove_rows(pon, rtl960x_pon_row_has_rule,
 					rule->id);
@@ -543,6 +549,20 @@ int rtl960x_pon_update_rules(struct rtl960x_pon *pon, u16 gem_port)
 	}
 
 	return 0;
+}
+
+/* Return the priority of the upstream queue the OLT wants for a GEM port. */
+unsigned int rtl960x_pon_gem_priority(struct rtl960x_pon *pon, u16 gem_port)
+{
+	unsigned int i, priority = 7;
+
+	for (i = 0; i < pon->num_rows; i++)
+		if (pon->rows[i].gem_port == gem_port &&
+		    !(pon->rows[i].match & CF_MATCH_DS))
+			priority = min_t(unsigned int, priority,
+					 pon->rows[i].queue);
+
+	return priority;
 }
 
 /* Start with an empty table, and write the rules that are already known */

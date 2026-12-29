@@ -160,48 +160,73 @@ static int rtl960x_pbo_drain(struct rtl960x_pon *pon, unsigned int queue)
 }
 
 /*
- * Give a queue to a T-CONT, without a rate limit and without a guaranteed rate.
- * The OLT controls the rate with its grants, so a limit in the ONU could only
- * waste some of them.
+ * Limit the rate of a queue, or remove the limit if @rate is 0. The rate is in
+ * byte/s and the register counts in steps of 8 kbit/s from 1.
  */
-static void rtl960x_pbo_queue_setup(struct rtl960x_pon *pon, unsigned int tcont,
-				    unsigned int queue)
+void rtl960x_pbo_queue_set_rate(struct rtl960x_pon *pon, unsigned int queue,
+				u64 rate)
 {
-	/* The map has a bit for each of the 32 queues of the T-CONT group */
-	regmap_write(pon->pbo, PBO_SCH_QMAP(tcont), BIT(queue % 32));
-	regmap_update_bits(pon->pbo, PBO_QID_PIR(queue), PBO_QID_RATE,
-			   PBO_QID_RATE);
-	regmap_update_bits(pon->pbo, PBO_QID_CIR(queue), PBO_QID_RATE, 0);
+	u32 val = PBO_QID_RATE;
+
+	if (rate)
+		val = clamp_t(u64, DIV_ROUND_UP_ULL(rate, PBO_QID_RATE_UNIT), 2,
+			      PBO_QID_RATE) - 1;
+
+	regmap_update_bits(pon->pbo, PBO_QID_PIR(queue), PBO_QID_RATE, val);
+}
+
+/* Set the weight of a queue. 0 stands for strict priority. */
+void rtl960x_pbo_queue_set_weight(struct rtl960x_pon *pon, unsigned int queue,
+				  unsigned int weight)
+{
 	rtl960x_pbo_set_entry(pon, PBO_WFQ_TYPE, queue, 1, 0);
-	rtl960x_pbo_set_entry(pon, PBO_WFQ_WEIGHT, queue, 10, 1);
+	rtl960x_pbo_set_entry(pon, PBO_WFQ_WEIGHT, queue, 10, max(weight, 1));
+	if (weight)
+		rtl960x_pbo_set_entry(pon, PBO_WFQ_TYPE, queue, 1, 1);
+}
+
+/* Set up a queue without a rate limit and without a guaranteed rate. */
+static void rtl960x_pbo_queue_setup(struct rtl960x_pon *pon, unsigned int queue)
+{
+	rtl960x_pbo_queue_set_rate(pon, queue, 0);
+	regmap_update_bits(pon->pbo, PBO_QID_CIR(queue), PBO_QID_RATE, 0);
+	rtl960x_pbo_queue_set_weight(pon, queue, 0);
 }
 
 /*
- * Set up a data T-CONT. Its queue can still hold packets of the T-CONT that had
- * it before, which must not go to the new one.
+ * Give a queue to a data T-CONT. It can still hold packets of the T-CONT that
+ * had it before, which must not go to the new one.
  */
-int rtl960x_pbo_tcont_enable(struct rtl960x_pon *pon, unsigned int tcont,
+int rtl960x_pbo_queue_enable(struct rtl960x_pon *pon, unsigned int tcont,
 			     unsigned int queue)
 {
 	int ret;
 
-	rtl960x_pbo_set_entry(pon, PBO_TCONT_EN, tcont, 1, 1);
 	ret = rtl960x_pbo_drain(pon, queue);
 	if (ret)
 		return ret;
 
-	rtl960x_pbo_queue_setup(pon, tcont, queue);
+	/* The map has a bit for each of the 32 queues of the T-CONT group */
+	regmap_set_bits(pon->pbo, PBO_SCH_QMAP(tcont), BIT(queue % 32));
+	rtl960x_pbo_queue_setup(pon, queue);
 
 	return 0;
 }
 
-void rtl960x_pbo_tcont_disable(struct rtl960x_pon *pon, unsigned int tcont,
+void rtl960x_pbo_queue_disable(struct rtl960x_pon *pon, unsigned int tcont,
 			       unsigned int queue)
 {
 	if (rtl960x_pbo_drain(pon, queue))
 		dev_warn(pon->dev, "upstream queue %u is not empty\n", queue);
+	regmap_clear_bits(pon->pbo, PBO_SCH_QMAP(tcont), BIT(queue % 32));
+}
+
+/* Turn a data T-CONT on or off. It starts without a queue. */
+void rtl960x_pbo_tcont_enable(struct rtl960x_pon *pon, unsigned int tcont,
+			      bool enable)
+{
 	regmap_write(pon->pbo, PBO_SCH_QMAP(tcont), 0);
-	rtl960x_pbo_set_entry(pon, PBO_TCONT_EN, tcont, 1, 0);
+	rtl960x_pbo_set_entry(pon, PBO_TCONT_EN, tcont, 1, enable);
 }
 
 /*
@@ -319,6 +344,7 @@ void rtl960x_pbo_init(struct rtl960x_pon *pon)
 	regmap_set_bits(pon->swcore, SW_WSDS_DIG(0x14), SW_WSDS_PCS_EN);
 
 	rtl960x_pbo_flows_reset(pon);
-	rtl960x_pbo_queue_setup(pon, RTL960X_PON_TCONT_OMCC,
-				RTL960X_PON_QUEUE_OMCC);
+	regmap_write(map, PBO_SCH_QMAP(RTL960X_PON_TCONT_OMCC),
+		     BIT(RTL960X_PON_QUEUE_OMCC % 32));
+	rtl960x_pbo_queue_setup(pon, RTL960X_PON_QUEUE_OMCC);
 }

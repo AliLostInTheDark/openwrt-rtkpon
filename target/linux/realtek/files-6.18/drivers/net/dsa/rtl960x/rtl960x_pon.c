@@ -160,18 +160,28 @@ static int rtl960x_pon_map_flow(struct rtl960x_pon *pon, unsigned int flow,
 	return 0;
 }
 
+/* A T-CONT has a single queue until the OLT sets a scheduling policy. */
+static unsigned int rtl960x_pon_num_levels(u8 policy)
+{
+	return policy ? RTL960X_PON_NUM_LEVELS : 1;
+}
+
 /*
  * The queue is emptied before the Alloc-ID goes away, because only a T-CONT
  * that still gets grants sends its packets.
  */
 static int rtl960x_pon_remove_tcont(struct rtl960x_pon *pon, unsigned int i)
 {
-	pon->tcont_valid[i] = false;
-	rtl960x_pbo_tcont_disable(pon, RTL960X_PON_TCONT_DATA + i,
-				  RTL960X_PON_QUEUE_DATA + i);
+	unsigned int tcont = RTL960X_PON_TCONT_DATA + i;
+	unsigned int level;
 
-	return rtl960x_pon_cam_clear(pon, GPON_DS_ALLOC_IND,
-				     RTL960X_PON_TCONT_DATA + i);
+	for (level = 0; level < rtl960x_pon_num_levels(pon->tcont_policy[i]); level++)
+		rtl960x_pbo_queue_disable(pon, tcont, RTL960X_PON_QUEUE(i, level));
+	rtl960x_pbo_tcont_enable(pon, tcont, false);
+	pon->tcont_policy[i] = 0;
+	pon->tcont_valid[i] = false;
+
+	return rtl960x_pon_cam_clear(pon, GPON_DS_ALLOC_IND, tcont);
 }
 
 /*
@@ -908,20 +918,129 @@ static int rtl960x_pon_find_tcont(struct rtl960x_pon *pon, u16 alloc_id)
 	return -ENOENT;
 }
 
-/* Set up or remove a T-CONT. Each one has a single upstream queue. */
+/*
+ * Limit the upstream queues to the rates of their GEM ports. The GEM ports of a
+ * queue share the sum of their limits. There is none if one of them has no limit.
+ */
+void rtl960x_pon_update_rates(struct rtl960x_pon *pon)
+{
+	u64 rate[RTL960X_PON_QUEUE_OMCC] = {};
+	DECLARE_BITMAP(unlimited, RTL960X_PON_QUEUE_OMCC) = {};
+	unsigned int flow, i, level, queue;
+
+	for_each_set_bit(flow, pon->flow_used, RTL960X_PON_FLOW_LAST + 1) {
+		queue = pon->flow_queue[flow];
+		if (queue == RTL960X_PON_QUEUE_NONE)
+			continue;
+		rate[queue] += pon->flow_rate[flow];
+		if (!pon->flow_rate[flow])
+			__set_bit(queue, unlimited);
+	}
+
+	for (i = 0; i < RTL960X_PON_NUM_DATA_TCONTS; i++) {
+		if (!pon->tcont_valid[i])
+			continue;
+		for (level = 0; level < rtl960x_pon_num_levels(pon->tcont_policy[i]);
+		     level++) {
+			queue = RTL960X_PON_QUEUE(i, level);
+			rtl960x_pbo_queue_set_rate(pon, queue,
+						   test_bit(queue, unlimited) ?
+						   0 : rate[queue]);
+		}
+	}
+}
+
+/*
+ * Put an upstream flow into the queue of its priority. There are eight
+ * priorities and 0 is the highest, so two of them share a queue.
+ */
+int rtl960x_pon_update_flow_queue(struct rtl960x_pon *pon, unsigned int flow)
+{
+	unsigned int tcont = pon->flow_tcont[flow];
+	unsigned int level = 0, priority, queue;
+	int ret;
+
+	if (tcont == RTL960X_PON_TCONT_NONE)
+		return 0;
+
+	if (pon->tcont_policy[tcont]) {
+		priority = rtl960x_pon_gem_priority(pon, pon->flow_gem[flow]);
+		level = RTL960X_PON_NUM_LEVELS - 1 - priority / 2;
+	}
+
+	queue = RTL960X_PON_QUEUE(tcont, level);
+	if (pon->flow_queue[flow] == queue)
+		return 0;
+
+	ret = rtl960x_pbo_flow_enable(pon, flow, queue);
+	if (ret)
+		return ret;
+	pon->flow_queue[flow] = queue;
+
+	return 0;
+}
+
+/*
+ * Set up the queues of a T-CONT for the policy of the OLT. The flows move before
+ * a queue goes away, as it does not get empty otherwise.
+ */
+static int rtl960x_pon_schedule_tcont(struct rtl960x_pon *pon, unsigned int i,
+				      const struct xpon_tcont_info *tcont,
+				      unsigned int old_levels)
+{
+	unsigned int hw_tcont = RTL960X_PON_TCONT_DATA + i;
+	unsigned int levels = rtl960x_pon_num_levels(tcont->policy);
+	unsigned int flow, level, weight;
+	int ret;
+
+	for (level = old_levels; level < levels; level++) {
+		ret = rtl960x_pbo_queue_enable(pon, hw_tcont,
+					       RTL960X_PON_QUEUE(i, level));
+		if (ret)
+			return ret;
+	}
+
+	pon->tcont_policy[i] = tcont->policy;
+	memcpy(pon->tcont_weight[i], tcont->weight, sizeof(tcont->weight));
+
+	for (level = 0; level < levels; level++) {
+		const u8 *pair = &tcont->weight[(RTL960X_PON_NUM_LEVELS - 1 - level) * 2];
+
+		weight = tcont->policy == XPON_TCONT_POLICY_WRR ?
+			 max3(pair[0], pair[1], 1) : 0;
+		rtl960x_pbo_queue_set_weight(pon, RTL960X_PON_QUEUE(i, level),
+					     weight);
+	}
+
+	for_each_set_bit(flow, pon->flow_used, RTL960X_PON_FLOW_LAST + 1) {
+		if (pon->flow_tcont[flow] != i)
+			continue;
+		ret = rtl960x_pon_update_flow_queue(pon, flow);
+		if (ret)
+			return ret;
+	}
+
+	for (level = levels; level < old_levels; level++)
+		rtl960x_pbo_queue_disable(pon, hw_tcont,
+					  RTL960X_PON_QUEUE(i, level));
+	rtl960x_pon_update_rates(pon);
+
+	return 0;
+}
+
+/* Set up or remove a T-CONT, or change its scheduling. */
 static int rtl960x_pon_set_tcont(struct xpon_device *xpon,
 				 const struct xpon_tcont_info *tcont, bool valid)
 {
 	struct rtl960x_pon *pon = xpon_device_priv(xpon);
 	unsigned int i = tcont->hw_slot - 1;
-	unsigned int queue, hw_tcont;
+	unsigned int hw_tcont;
 	int ret;
 
 	if (i >= RTL960X_PON_NUM_DATA_TCONTS)
 		return -EINVAL;
 
 	hw_tcont = RTL960X_PON_TCONT_DATA + i;
-	queue = RTL960X_PON_QUEUE_DATA + i;
 
 	guard(mutex)(&pon->lock);
 
@@ -929,18 +1048,29 @@ static int rtl960x_pon_set_tcont(struct xpon_device *xpon,
 		return pon->tcont_valid[i] ? rtl960x_pon_remove_tcont(pon, i) : 0;
 
 	/* The OLT repeats the assignment, which must not drop any packet */
-	if (pon->tcont_valid[i] && pon->tcont_alloc[i] == tcont->alloc_id)
-		return 0;
+	if (pon->tcont_valid[i] && pon->tcont_alloc[i] == tcont->alloc_id) {
+		if (pon->tcont_policy[i] == tcont->policy &&
+		    !memcmp(pon->tcont_weight[i], tcont->weight,
+			    sizeof(tcont->weight)))
+			return 0;
+
+		return rtl960x_pon_schedule_tcont(pon, i, tcont,
+				rtl960x_pon_num_levels(pon->tcont_policy[i]));
+	}
 
 	ret = rtl960x_pon_cam_write(pon, GPON_DS_ALLOC_IND, hw_tcont,
 				    tcont->alloc_id);
-	if (!ret)
-		ret = rtl960x_pbo_tcont_enable(pon, hw_tcont, queue);
+	if (ret)
+		return ret;
+
+	rtl960x_pbo_tcont_enable(pon, hw_tcont, true);
+	ret = rtl960x_pon_schedule_tcont(pon, i, tcont, 0);
 	if (ret)
 		return ret;
 
 	pon->tcont_alloc[i] = tcont->alloc_id;
 	pon->tcont_valid[i] = true;
+	rtl960x_pon_update_rates(pon);
 
 	return 0;
 }
@@ -969,6 +1099,7 @@ static int rtl960x_pon_set_gem(struct xpon_device *xpon,
 		if (flow < 0)
 			return 0;
 		__clear_bit(flow, pon->flow_used);
+		rtl960x_pon_update_rates(pon);
 		rtl960x_pon_update_rules(pon, gem->gem_port_id);
 		return rtl960x_pon_unmap_flow(pon, flow);
 	}
@@ -998,10 +1129,14 @@ static int rtl960x_pon_set_gem(struct xpon_device *xpon,
 			return -ENOSPC;
 	}
 
+	pon->flow_gem[flow] = gem->gem_port_id;
+	pon->flow_tcont[flow] = upstream ? tcont : RTL960X_PON_TCONT_NONE;
+	pon->flow_queue[flow] = RTL960X_PON_QUEUE_NONE;
+	pon->flow_rate[flow] = gem->us_rate;
+
 	ret = rtl960x_pon_map_flow(pon, flow, gem->gem_port_id, cfg);
-	if (!ret && upstream)
-		ret = rtl960x_pbo_flow_enable(pon, flow,
-					      RTL960X_PON_QUEUE_DATA + tcont);
+	if (!ret)
+		ret = rtl960x_pon_update_flow_queue(pon, flow);
 	if (ret) {
 		__clear_bit(flow, pon->flow_used);
 		rtl960x_pon_update_rules(pon, gem->gem_port_id);
@@ -1014,8 +1149,8 @@ static int rtl960x_pon_set_gem(struct xpon_device *xpon,
 
 	if (new)
 		rtl960x_pon_reset_flow_stats(pon, flow);
-	pon->flow_gem[flow] = gem->gem_port_id;
 	__set_bit(flow, pon->flow_used);
+	rtl960x_pon_update_rates(pon);
 
 	return rtl960x_pon_update_rules(pon, gem->gem_port_id);
 }
@@ -1324,7 +1459,7 @@ static int rtl960x_pon_get_limits(struct xpon_device *xpon,
 	*limits = (struct xpon_mac_limits) {
 		.max_tconts	= RTL960X_PON_NUM_DATA_TCONTS + 1,
 		.max_gems	= RTL960X_PON_FLOW_LAST,
-		.max_queues	= 1,
+		.max_queues	= RTL960X_PON_NUM_LEVELS,
 		.capabilities	= XPON_MAC_CAP_CRYPTO |
 				  XPON_MAC_CAP_DYING_GASP |
 				  XPON_MAC_CAP_SUPERFRAME,
