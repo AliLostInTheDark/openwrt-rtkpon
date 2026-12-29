@@ -217,7 +217,7 @@ function searchText(o) {
 
 /* @edit adds the buttons that change the MIB. */
 function render(objects, edit) {
-	var index, origin = 'all';
+	var index, drawn, origin = 'all';
 	var search = E('input', { 'class': 'cbi-input-text', 'type': 'search', 'aria-label': _('Search'),
 				  'placeholder': _('Search by VLAN, name, number or value') });
 	var filters = E('div', { 'class': 'xpon-segments', 'role': 'group', 'aria-label': _('Origin') });
@@ -255,10 +255,16 @@ function render(objects, edit) {
 		});
 	}
 
-	function submit(operation, errorNode) {
+	/* @hash is the managed entity to show afterwards, if any. */
+	function submit(operation, errorNode, hash) {
 		return operation.then(function() {
 			ui.hideModal();
-			return reload();
+			return reload().then(function() {
+				if (hash == window.location.hash)
+					navigate();
+				else if (hash)
+					window.location.hash = hash;
+			});
 		}, function(error) {
 			dom.content(errorNode, E('div', { 'class': 'alert-message error' },
 				[ _('The ONU rejected the change: %s').format(error.message || error) ]));
@@ -307,7 +313,7 @@ function render(objects, edit) {
 
 		if (data == null || bits == null)
 			return invalid(errorNode, _('Correct the highlighted fields first.'));
-		return submit(omci.mibSet(0, classId, entityId, bits, data), errorNode);
+		return submit(omci.mibSet(0, classId, entityId, bits, data), errorNode, '#%d/%d'.format(classId, entityId));
 	}
 
 	function showEdit(o) {
@@ -440,7 +446,7 @@ function render(objects, edit) {
 	}
 
 	function drawNav(shown, current) {
-		var sections = {};
+		var sections = {}, top = nav.scrollTop, focused = nav.contains(document.activeElement), link;
 
 		shown.forEach(function(o) {
 			var key = mibView.classifySection(o), byId = sections[key] = sections[key] || {};
@@ -461,6 +467,12 @@ function render(objects, edit) {
 				}))
 			]);
 		}));
+
+		/* The new links replace the ones that had the position and the focus */
+		nav.scrollTop = top;
+		link = nav.querySelector('[aria-current]');
+		if (focused && link)
+			link.focus({ preventScroll: true });
 	}
 
 	function intro() {
@@ -481,7 +493,7 @@ function render(objects, edit) {
 	}
 
 	function draw() {
-		var shown = objects.filter(matches), at = selected(), list, text;
+		var shown = objects.filter(matches), at = selected(), list, text, expanded;
 
 		drawFilters();
 		if (shown.length && (search.value.trim() || origin != 'all') &&
@@ -499,6 +511,11 @@ function render(objects, edit) {
 		if (!list.length)
 			return dom.content(main, E('p', {}, _('The MIB contains no managed entity of class %d.').format(at.class_id)));
 
+		/* Entities that the user has expanded stay so when the class is drawn again */
+		expanded = drawn != at.class_id ? [] :
+			Array.from(main.querySelectorAll('.omci-mib-object[open]'), function(node) { return +node.dataset.entity; });
+		drawn = at.class_id;
+
 		text = help.forClass(at.class_id);
 		dom.content(main, [
 			E('h3', {}, [ list[0].name || _('Unknown class') ]),
@@ -506,25 +523,33 @@ function render(objects, edit) {
 				_('Class %d, vendor-specific').format(at.class_id) : _('Class %d of ITU-T G.988').format(at.class_id)),
 			E('p', {}, text || _('No description is available for this class.'))
 		].concat(list.map(function(o) {
-			return mibView.object(o, index, list.length <= 3 || o.entity_id == at.entity_id, edit ? actions : null);
+			return mibView.object(o, index, list.length <= 3 || o.entity_id == at.entity_id ||
+				expanded.indexOf(o.entity_id) >= 0, edit ? actions : null);
 		})));
 	}
 
 	function navigate() {
-		var node;
+		var at = selected(), node, top;
 
 		/* A link can lead to an object that the filter hides */
-		if (selected().entity_id != null && !objects.some(function(o) {
-			return o.class_id == selected().class_id && o.entity_id == selected().entity_id && matches(o);
+		if (at.entity_id != null && !objects.some(function(o) {
+			return o.class_id == at.class_id && o.entity_id == at.entity_id && matches(o);
 		})) {
 			origin = 'all';
 			search.value = '';
 		}
 		draw();
-		node = main.querySelector('[data-entity="%d"]'.format(selected().entity_id));
-		if (node)
+		node = at.entity_id == null ? null : main.querySelector('[data-entity="%d"]'.format(at.entity_id));
+		if (node) {
 			node.classList.add('omci-mib-target');
-		(node || main).scrollIntoView({ block: 'nearest' });
+			node.scrollIntoView({ block: 'nearest' });
+			return;
+		}
+
+		/* The page stays where it is, unless the title of the class is out of sight */
+		top = main.getBoundingClientRect().top;
+		if (top < 48 || top > window.innerHeight)
+			main.scrollIntoView();
 	}
 
 	setObjects(objects);

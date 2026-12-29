@@ -327,16 +327,18 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 	.xpon-segments button:not([aria-pressed="true"]):hover, .omci-mib-nav a:not([aria-current]):hover { background: var(--xpon-line); }
 }
 .omci-mib-explorer { display: grid; grid-template-columns: minmax(210px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }
-.omci-mib-nav { position: sticky; top: 56px; box-sizing: border-box; max-height: calc(100vh - 80px); padding: 8px 0; overflow-y: auto; border: 1px solid var(--xpon-border); border-radius: 3px; background: var(--xpon-surface); scrollbar-width: thin; }
+.omci-mib-nav { position: sticky; top: 56px; box-sizing: border-box; max-height: calc(100vh - 120px); padding: 8px 0; overflow-y: auto; border: 1px solid var(--xpon-border); border-radius: 3px; background: var(--xpon-surface); scrollbar-width: thin; }
 .omci-mib-nav h4 { margin: 12px 0 4px; padding: 0 14px; font-size: 12px; color: var(--xpon-muted); }
 .omci-mib-nav div:first-child h4 { margin-top: 0; }
 .omci-mib-nav ul { margin: 0; padding: 0; list-style: none; }
 .omci-mib-nav li { margin: 0; padding: 0; color: inherit; }
 .omci-mib-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 14px; color: inherit; line-height: 20px; text-decoration: none; }
-.omci-mib-nav a[aria-current] { box-shadow: inset 3px 0 var(--xpon-accent); background: color-mix(in srgb, var(--xpon-accent) 14%, transparent); font-weight: 600; }
+.omci-mib-nav a[aria-current] { box-shadow: inset 3px 0 var(--xpon-accent); background: color-mix(in srgb, var(--xpon-accent) 14%, transparent); }
 .omci-mib-nav a small { font-size: 12px; line-height: inherit; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
 .xpon-segments button[aria-pressed="true"] span, .omci-mib-nav a[aria-current] small { color: inherit; }
-.omci-mib-main { min-width: 0; }
+/* A class with few entities must not make the page shorter, or the browser scrolls it up. */
+.omci-mib-main { min-width: 0; min-height: calc(100vh - 56px); }
+.omci-mib-main, .omci-mib-object { scroll-margin-top: 56px; }
 .omci-mib-main > h3 { margin: 0 0 4px; }
 .omci-mib-note { font-size: 12px; color: var(--xpon-muted); }
 .omci-mib-object { margin: 0 0 12px; padding: 0; }
