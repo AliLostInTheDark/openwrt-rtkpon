@@ -16,6 +16,7 @@
 #include "port-stats.h"
 
 #define VEIP_PATH	"/etc/omci/veip"
+#define BRIDGE_WAIT_MS	5000
 
 static volatile sig_atomic_t stopping, trace_toggle;
 static void stop_signal(int signal) { (void)signal; stopping = 1; }
@@ -350,7 +351,7 @@ static void save_veip(struct omcid *ctx)
 static int loop(struct omcid *ctx, int listener)
 {
 	while (!stopping) {
-		struct pollfd fds[2] = { { .fd = ctx->transport.fd, .events = POLLIN },
+		struct pollfd fds[3] = { { .fd = ctx->transport.fd, .events = POLLIN },
 			{ .fd = listener, .events = POLLIN } };
 		struct delayed_work *timers[] = { &ctx->engine.agent.alarm_work,
 			&ctx->engine.agent.pm_work, &ctx->engine.agent.reboot_work };
@@ -373,6 +374,9 @@ static int loop(struct omcid *ctx, int listener)
 		if (ctx->error)
 			continue;
 		save_veip(ctx);
+		if (omcid_mcast_update(&ctx->mcast, &ctx->engine.agent) == -EAGAIN)
+			timeout = BRIDGE_WAIT_MS;
+		fds[2] = (struct pollfd) { .fd = ctx->mcast.fd, .events = POLLIN };
 		for (i = 0; i < ARRAY_SIZE(timers); i++) {
 			if (!timers[i]->pending)
 				continue;
@@ -422,6 +426,8 @@ static int loop(struct omcid *ctx, int listener)
 			if (left)
 				return -EBADMSG;
 		}
+		if (fds[2].revents)
+			omcid_mcast_joined(&ctx->mcast);
 		if (!ctx->transport.count && !ctx->error && (fds[1].revents & POLLIN))
 			control_client(ctx, listener);
 		if ((fds[0].revents | fds[1].revents) & (POLLERR | POLLHUP | POLLNVAL))
@@ -540,7 +546,7 @@ static int parse_vlan_map(struct omcid *ctx, const char *list)
 
 int main(int argc, char **argv)
 {
-	struct omcid ctx = { .transport.fd = -1, .restoring = true };
+	struct omcid ctx = { .transport.fd = -1, .mcast.fd = -1, .restoring = true };
 	struct omcid_config config = {};
 	struct omcid_status status;
 	const struct omci_device_ops bootstrap_ops = { .get_ani_topology = omcid_get_topology };

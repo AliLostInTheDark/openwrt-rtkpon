@@ -3,6 +3,7 @@
 #define OMCID_DAEMON_H
 #include "native.h"
 #include "transport.h"
+#include "mcast.h"
 #include <linux/omci-backend.h>
 
 #define OMCID_OLT_ISSUE_MAX	32
@@ -51,6 +52,7 @@ struct omcid {
 	unsigned int vlan_maps;
 	FILE *trace;
 	struct omcid_olt_watch olt;
+	struct omcid_mcast mcast;
 };
 extern const struct omci_device_ops omcid_backend_ops;
 int omcid_get_topology(struct omci_device *odev, struct omci_ani_topology *t);

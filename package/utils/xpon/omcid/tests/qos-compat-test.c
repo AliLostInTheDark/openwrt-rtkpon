@@ -100,13 +100,15 @@ static void storm_limits(struct omci_device *odev)
 	CHECK(!last_attrs.multicast_rate);
 }
 
-static struct omci_service_config last_service, treated_service;
+static struct omci_service_config last_service, treated_service, multicast_service;
 
 static int service(struct omci_device *odev, const struct omci_service_config *config)
 {
 	last_service = *config;
 	if (config->vlan_treatment_valid)
 		treated_service = *config;
+	if (config->multicast)
+		multicast_service = *config;
 	return 0;
 }
 
@@ -149,6 +151,34 @@ static void stag_service(struct omci_device *odev)
 	CHECK(treated_service.vlan_id == 200);
 	CHECK(treated_service.uni_vlan_mode == OMCI_UNI_VLAN_STACKED &&
 	      treated_service.uni_vlan_id == 10);
+}
+
+/* A multicast profile that strips the tag of the VLAN in its access list */
+static void multicast_strip(struct omci_device *odev)
+{
+	u8 iwtp[12] = { 0 }, port[24] = { 0 }, profile[31] = { 0 }, subscriber[10] = { 0 };
+	struct omci_mcast_table_row *row;
+
+	put_unaligned_be16(256, iwtp);
+	CHECK(!set(odev, OMCI_CLASS_MULTICAST_GEM_IWTP, 256, iwtp, sizeof(iwtp)));
+	profile[28] = 1;
+	CHECK(!set(odev, OMCI_CLASS_MULTICAST_OPERATIONS_PROFILE, 9, profile, sizeof(profile)));
+	put_unaligned_be16(9, subscriber + 1);
+	CHECK(!set(odev, OMCI_CLASS_MULTICAST_SUBSCRIBER_CONFIG, 1, subscriber,
+		   sizeof(subscriber)));
+	row = ((struct omci_mib_object *)xa_load(&odev->agent.mib,
+			OMCI_CLASS_MULTICAST_OPERATIONS_PROFILE << 16 | 9))->mcast_rows;
+	row->attr = 7;
+	row->data[0] = 0x40;
+	put_unaligned_be16(500, row->data + 4);
+
+	put_unaligned_be16(1, port);
+	port[3] = 6;
+	put_unaligned_be16(256, port + 4);
+	CHECK(!set(odev, OMCI_CLASS_MAC_BRIDGE_PORT_CONFIG_DATA, 3, port, sizeof(port)));
+	CHECK(multicast_service.vlan_id == 500);
+	CHECK(multicast_service.uni_vlan_mode == OMCI_UNI_VLAN_UNTAGGED &&
+	      !multicast_service.pcp_valid);
 }
 
 int main(void)
@@ -224,6 +254,7 @@ int main(void)
 
 	storm_limits(&odev);
 	stag_service(&odev);
+	multicast_strip(&odev);
 
 	printf("%u QoS compatibility checks passed\n", checks);
 	return 0;

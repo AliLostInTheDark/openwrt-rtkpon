@@ -6,6 +6,7 @@
 #include <time.h>
 #include <stdarg.h>
 #include "native.h"
+#include "mcast.h"
 
 int omci_native_emit(char *buf, ssize_t at, const char *format, ...)
 {
@@ -386,10 +387,11 @@ void omci_native_set_time(struct omci_device *odev, const u8 *content)
 }
 
 /*
- * The multicast groups this router receives from the PON, as G.988 9.3.31
- * active group list rows: the kernel's multicast routing cache entries whose
- * input interface is pon0, one of its VLANs or a PPP link (igmpproxy runs
- * the routes). The client address is not known to the router: it reads 0.
+ * The multicast groups the LAN receives from the PON, as G.988 9.3.31 active
+ * group list rows. A bridge has them in its group table. A router has them in the
+ * multicast routing cache of the kernel, with pon0, one of its VLANs or a PPP
+ * link as the input interface (igmpproxy runs the routes). The client address is
+ * not known: it reads 0. The bridge does not count the bytes of a group either.
  */
 #define OMCI_MCAST_SEEN_MAX	64
 #define OMCI_MCAST_ROW_V4	24
@@ -454,30 +456,70 @@ static struct omci_mcast_seen *omci_mcast_track(bool ipv6, const u8 *group,
 	return free_slot;
 }
 
+struct omci_mcast_list {
+	u8 *rows;
+	size_t len;
+	bool ipv6;
+	time_t now;
+};
+
+static void omci_mcast_list_add(struct omci_mcast_list *list, u16 vid, const u8 *group,
+				const u8 *source, u64 bytes)
+{
+	size_t row = list->ipv6 ? OMCI_MCAST_ROW_V6 : OMCI_MCAST_ROW_V4;
+	size_t addr = list->ipv6 ? 16 : 4;
+	struct omci_mcast_seen *s;
+	u8 *r = list->rows + list->len;
+	u64 rate = 0;
+
+	if (list->len + row > OMCI_MCAST_SEEN_MAX * row)
+		return;
+	s = omci_mcast_track(list->ipv6, group, source, bytes, list->now);
+	/* More than one port can have the same group. */
+	if (!s || s->present)
+		return;
+	s->present = true;
+	if (list->now > s->first)
+		rate = (bytes - s->first_bytes) / (list->now - s->first);
+
+	put_unaligned_be16(vid, r);
+	memcpy(r + 2, source, addr);
+	memcpy(r + 2 + addr, group, addr);
+	put_unaligned_be32(min_t(u64, rate, U32_MAX), r + 2 + 2 * addr);
+	/* client address: unknown, left 0 */
+	put_unaligned_be32(list->now - s->first, r + 6 + 3 * addr);
+	list->len += row;
+}
+
+static void omci_mcast_list_bridge_group(u16 vid, const u8 *group, const u8 *source,
+					 void *arg)
+{
+	u8 full_group[16] = { 0 }, full_source[16] = { 0 };
+
+	memcpy(full_group, group, 4);
+	memcpy(full_source, source, 4);
+	omci_mcast_list_add(arg, vid, full_group, full_source, 0);
+}
+
 int omci_native_mcast_groups(bool ipv6, u8 **table, size_t *table_len)
 {
-	size_t row = ipv6 ? OMCI_MCAST_ROW_V6 : OMCI_MCAST_ROW_V4, len = 0;
-	size_t addr = ipv6 ? 16 : 4;
-	time_t now = time(NULL);
+	size_t row = ipv6 ? OMCI_MCAST_ROW_V6 : OMCI_MCAST_ROW_V4;
+	struct omci_mcast_list list = { .ipv6 = ipv6, .now = time(NULL) };
 	char line[256], g[48], o[48];
 	unsigned long long pkts, bytes;
 	unsigned int i;
-	u8 *out;
 	FILE *f;
 	int vif;
 
-	out = calloc(OMCI_MCAST_SEEN_MAX, row);
-	if (!out)
+	list.rows = calloc(OMCI_MCAST_SEEN_MAX, row);
+	if (!list.rows)
 		return -ENOMEM;
 	for (i = 0; i < OMCI_MCAST_SEEN_MAX; i++)
 		omci_mcast_seen[i].present = false;
 
 	f = fopen(ipv6 ? "/proc/net/ip6_mr_cache" : "/proc/net/ip_mr_cache", "r");
-	while (f && fgets(line, sizeof(line), f) && len + row <= OMCI_MCAST_SEEN_MAX * row) {
+	while (f && fgets(line, sizeof(line), f)) {
 		u8 group[16] = { 0 }, source[16] = { 0 };
-		struct omci_mcast_seen *s;
-		u64 rate = 0;
-		u8 *r;
 		int vid;
 
 		if (sscanf(line, "%47s %47s %d %llu %llu", g, o, &vif, &pkts, &bytes) != 5)
@@ -498,31 +540,19 @@ int omci_native_mcast_groups(bool ipv6, u8 **table, size_t *table_len)
 		vid = omci_mcast_pon_vif(ipv6, vif);
 		if (vid < 0)
 			continue;
-		s = omci_mcast_track(ipv6, group, source, bytes, now);
-		if (!s)
-			continue;
-		s->present = true;
-		if (now > s->first)
-			rate = (bytes - s->first_bytes) / (now - s->first);
-
-		r = out + len;
-		put_unaligned_be16(vid, r);
-		memcpy(r + 2, source, addr);
-		memcpy(r + 2 + addr, group, addr);
-		put_unaligned_be32(min_t(u64, rate, U32_MAX), r + 2 + 2 * addr);
-		/* client address: unknown, left 0 */
-		put_unaligned_be32(now - s->first, r + 6 + 3 * addr);
-		len += row;
+		omci_mcast_list_add(&list, vid, group, source, bytes);
 	}
 	if (f)
 		fclose(f);
+	if (!ipv6)
+		omcid_mcast_groups(omci_mcast_list_bridge_group, &list);
 
-	/* groups the router no longer routes start over if they come back */
+	/* groups that ended start over if they come back */
 	for (i = 0; i < OMCI_MCAST_SEEN_MAX; i++)
 		if (omci_mcast_seen[i].ipv6 == ipv6 && !omci_mcast_seen[i].present)
 			omci_mcast_seen[i].used = false;
 
-	*table = out;
-	*table_len = len;
+	*table = list.rows;
+	*table_len = list.len;
 	return 0;
 }

@@ -6,7 +6,8 @@ UAPI := ../../../../../target/linux/generic/files/include/uapi
 CFLAGS ?= -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
 WARN := -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-pointer-sign -Wno-sign-compare \
 	-Wno-unterminated-string-initialization
-SOURCES := ../src/agent.c ../src/me-kernel.c ../src/native-platform.c ../src/identity-native.c ../src/int-log-native.c
+SOURCES := ../src/agent.c ../src/me-kernel.c ../src/native-platform.c ../src/identity-native.c ../src/int-log-native.c \
+	../src/mcast.c
 LIB_SOURCES := $(LIB)/me.c $(LIB)/profiles.c $(LIB)/wire.c $(LIB)/attributes.c
 
 .PHONY: test check-sync
@@ -48,6 +49,9 @@ test: check-sync
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
 		-o $(TEST_BIN)-qos qos-compat-test.c $(SOURCES) $(LIB_SOURCES)
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-qos
+	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
+		-o $(TEST_BIN)-mcast mcast-test.c $(SOURCES) $(LIB_SOURCES)
+	ASAN_OPTIONS=detect_leaks=0 sh mcast-test.sh $(TEST_BIN)-mcast
 
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
 		-o $(TEST_BIN)-olt-watch olt-watch-test.c ../src/olt-watch.c

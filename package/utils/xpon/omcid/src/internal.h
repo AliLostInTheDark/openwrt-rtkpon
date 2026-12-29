@@ -69,6 +69,8 @@ struct omci_mib_object {
 	struct omci_vlan_tagging_filter vlan_filter;
 	struct omci_extended_vlan extended_vlan;
 	struct omci_mcast_table_row mcast_rows[OMCI_MCAST_TABLE_ROWS];
+	/* A row had no place since the tables were last empty. */
+	bool mcast_rows_lost;
 };
 
 #define OMCI_ALARM_SNAPSHOT_LEN		8

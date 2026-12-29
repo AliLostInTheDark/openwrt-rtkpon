@@ -13,6 +13,7 @@
 #include "me.h"
 #include "attributes.h"
 #include "wire.h"
+#include "mcast.h"
 
 
 static void
@@ -2742,7 +2743,7 @@ static u8 omci_agent_get_omci_table_locked(struct omci_device *odev,
 #define OMCI_MCAST_MONITOR_IPV4_MASK	BIT(11)
 #define OMCI_MCAST_MONITOR_IPV6_MASK	BIT(10)
 
-/* The groups the router receives from the PON, read when the OLT asks. */
+/* The groups the LAN receives from the PON, read when the OLT asks. */
 static u8 omci_agent_get_mcast_groups_locked(struct omci_device *odev,
 					     u16 entity_id, u16 mask,
 					     u8 *response_content,
@@ -4109,6 +4110,69 @@ static u8 omci_agent_mapper_untagged_pbit(const struct omci_mib_object *mapper)
 }
 
 /*
+ * Add the services of a multicast path whose profile changes the tag downstream
+ * (G.988 9.3.27 attribute 16): one for each VLAN of the access lists. The change
+ * is the reverse of a VLAN rule that adds or translates the tag upstream.
+ *
+ * Return 1 if there are such services, and 0 if the VLAN MEs decide. Adding a
+ * tag and the VLANs of the service packages are not supported.
+ */
+static int
+omci_agent_stage_multicast_vlans_locked(struct omci_device *odev,
+					struct xarray *services,
+					u16 lan_port_entity, u16 uni_entity,
+					u16 gem_iwtp_entity,
+					struct omci_service_vlan vlan,
+					bool *default_installed,
+					u16 ani_entity_id, bool ani_valid)
+{
+	const struct omci_mib_object *profile;
+	struct omci_extended_vlan table;
+	u16 vids[OMCI_MCAST_TABLE_ROWS];
+	unsigned int i, count;
+	u16 uni_vid;
+	int ret;
+
+	profile = omci_mcast_profile(&odev->agent, lan_port_entity);
+	if (!profile)
+		return 0;
+	uni_vid = get_unaligned_be16(profile->data + 29) & 0xfff;
+	switch (profile->data[28]) {
+	case OMCI_MCAST_TAG_STRIP:
+		break;
+	case OMCI_MCAST_TAG_REPLACE:
+	case OMCI_MCAST_TAG_REPLACE_VID:
+		if (uni_vid && uni_vid < 4095)
+			break;
+		return 0;
+	default:
+		return 0;
+	}
+
+	count = omci_mcast_profile_vlans(profile, vids);
+	for (i = 0; i < count; i++) {
+		bool strip = profile->data[28] == OMCI_MCAST_TAG_STRIP;
+		u8 row[OMCI_EXT_VLAN_RULE_LEN];
+
+		put_unaligned_be32(15U << 28 | 4096 << 15, row);
+		put_unaligned_be32(strip ? 15U << 28 | 4096 << 15 :
+					   8U << 28 | uni_vid << 15, row + 4);
+		put_unaligned_be32((strip ? 0 : 1U << 30) | 15 << 16, row + 8);
+		put_unaligned_be32(8 << 16 | vids[i] << 3 | 4, row + 12);
+		memset(&table, 0, sizeof(table));
+		omci_attr_vlan_rule_update(&table, row, sizeof(row));
+		vlan.rule = table.rules;
+		ret = omci_agent_stage_service_rule_locked(
+			odev, services, lan_port_entity, uni_entity, gem_iwtp_entity,
+			0, false, &vlan, i + 0x20, default_installed,
+			true, ani_entity_id, ani_valid);
+		if (ret && ret != -EOPNOTSUPP)
+			return ret;
+	}
+	return count != 0;
+}
+
+/*
  * Add the services of one path through the bridge, from a UNI to one GEM port.
  * @mapper is NULL when the path does not go through an 802.1p mapper.
  *
@@ -4162,6 +4226,15 @@ omci_agent_stage_path_locked(struct omci_device *odev,
 			vlan.ani_filter = &object->vlan_filter;
 		else
 			forward = (struct omci_vlan_forward) { OMCI_VLAN_FILTER_ANY, true };
+	}
+
+	if (multicast) {
+		ret = omci_agent_stage_multicast_vlans_locked(
+			odev, services, lan_port->entity_id, uni_entity,
+			gem_iwtp_entity, vlan, default_installed, ani_entity_id,
+			ani_valid);
+		if (ret)
+			return ret < 0 ? ret : 0;
 	}
 
 	/*
@@ -4855,7 +4928,8 @@ static void omci_mcast_table_store(struct omci_mib_object *object, u8 attr,
 {
 	bool ipv4 = object->class_id == OMCI_CLASS_MULTICAST_GEM_IWTP;
 	u8 op = ipv4 ? (memchr_inv(row + 4, 0, len - 4) ? 1 : 2) : row[0] >> 6;
-	u8 key_hi = ipv4 ? row[0] : row[0] & 0x03;
+	/* The row part ID belongs to the key, but a delete takes all parts. */
+	u8 key_mask = ipv4 ? 0xff : op == 2 ? 0x03 : 0x3b;
 	u8 key_len = ipv4 ? 4 : 2;
 	struct omci_mcast_table_row *free_row = NULL;
 	unsigned int i;
@@ -4869,17 +4943,20 @@ static void omci_mcast_table_store(struct omci_mib_object *object, u8 attr,
 		}
 		if (r->attr != attr)
 			continue;
-		if (op == 3 || ((ipv4 ? r->data[0] : r->data[0] & 0x03) == key_hi &&
+		if (op == 3 || (!((r->data[0] ^ row[0]) & key_mask) &&
 				!memcmp(r->data + 1, row + 1, key_len - 1))) {
 			memset(r, 0, sizeof(*r));
 			free_row = free_row ?: r;
 		}
 	}
+	if (op == 3)
+		object->mcast_rows_lost = false;
 	if (op != 1 || len > OMCI_MCAST_TABLE_ROW_LEN)
 		return;
 	if (!free_row) {
 		fprintf(stderr, "omcid: multicast table full on class %u, row not stored\n",
 			object->class_id);
+		object->mcast_rows_lost = true;
 		return;
 	}
 	free_row->attr = attr;
