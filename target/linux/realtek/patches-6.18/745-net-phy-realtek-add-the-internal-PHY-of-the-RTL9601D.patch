@@ -1,0 +1,164 @@
+From 2f48fc23b795bcf50fe834e73438a5b16ccf03f8 Mon Sep 17 00:00:00 2001
+From: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+Date: Tue, 29 Dec 2026 08:07:41 +0530
+Subject: [PATCH] net: phy: realtek: add the internal PHY of the RTL9601D
+
+The RTL9601D has a Gigabit Ethernet PHY inside the switch. It worked with
+the generic driver so far, which has no cable test.
+
+Add a driver for it with the cable test. The PHY has the same control
+register and the same result bits as the RTL8224, and its registers are on
+pages. The results start at 0x802b instead of 0x8026, in the same layout:
+four bytes for each pair, first the state and then the length. The length
+to a fault is in units of 1.25 cm, as in the RTL9607F.
+
+Everything else stays as with the generic driver.
+
+Signed-off-by: Ifran Ali <khanu.i.i.k.2000@gmail.com>
+---
+ drivers/net/phy/realtek/realtek_main.c | 115 +++++++++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+
+diff --git a/drivers/net/phy/realtek/realtek_main.c b/drivers/net/phy/realtek/realtek_main.c
+index 181975e..b06f05b 100644
+--- a/drivers/net/phy/realtek/realtek_main.c
++++ b/drivers/net/phy/realtek/realtek_main.c
+@@ -195,6 +195,11 @@
+ 
+ #define RTL8224_SRAM_RTCT_LEN(pair)		(0x8028 + (pair) * 4)
+ 
++#define RTL9601D_PAGE_GPHY			0xa42
++#define RTL9601D_SRAM_RTCT_FAULT(pair)		(0x802b + (pair) * 4)
++#define RTL9601D_SRAM_RTCT_LEN(pair)		(0x802d + (pair) * 4)
++#define RTL9601D_RTCT_LINK_DOWN_US		USEC_PER_SEC
++
+ #define RTL8224_VND1_SERDES_CMD			0x3f8
+ #define RTL8224_VND1_SERDES_READ		0x3fc
+ #define RTL8224_VND1_SERDES_WRITE		0x400
+@@ -2993,6 +2998,106 @@ static int rtl8224_cable_test_get_status(struct phy_device *phydev, bool *finish
+ 	return rtl8224_cable_test_report(phydev, finished);
+ }
+ 
++/*
++ * The internal PHY of the RTL9601D has the test of the RTL8224, but another place
++ * for the results. It does not start with a link, so force 1000 Mbit/s without
++ * autonegotiation. The PHY library restarts autonegotiation after the test.
++ */
++static int rtl9601d_cable_test_start(struct phy_device *phydev)
++{
++	int bmcr, bmsr, ret;
++
++	bmcr = phy_read(phydev, MII_BMCR);
++	if (bmcr < 0)
++		return bmcr;
++
++	ret = phy_write(phydev, MII_BMCR, BMCR_SPEED1000 | BMCR_FULLDPLX);
++	if (ret)
++		return ret;
++
++	ret = phy_read_poll_timeout(phydev, MII_BMSR, bmsr,
++				    !(bmsr & BMSR_LSTATUS),
++				    10 * USEC_PER_MSEC,
++				    RTL9601D_RTCT_LINK_DOWN_US, true);
++	if (!ret)
++		ret = phy_modify_paged(phydev, RTL9601D_PAGE_GPHY,
++				       RTL8224_MII_RTCT, RTL8224_MII_RTCT_DONE,
++				       RTL8224_MII_RTCT_ENABLE |
++				       RTL8224_MII_RTCT_PAIR_A |
++				       RTL8224_MII_RTCT_PAIR_B |
++				       RTL8224_MII_RTCT_PAIR_C |
++				       RTL8224_MII_RTCT_PAIR_D);
++	if (ret)
++		phy_write(phydev, MII_BMCR, bmcr);
++
++	return ret;
++}
++
++static int rtl9601d_sram_read(struct phy_device *phydev, u16 reg)
++{
++	int page, ret = 0;
++
++	page = phy_select_page(phydev, RTL9601D_PAGE_GPHY);
++	if (page >= 0) {
++		ret = __phy_write(phydev, RTL8224_MII_SRAM_ADDR, reg);
++		if (!ret)
++			ret = __phy_read(phydev, RTL8224_MII_SRAM_DATA);
++	}
++
++	return phy_restore_page(phydev, page, ret);
++}
++
++static int rtl9601d_cable_test_report_pair(struct phy_device *phydev,
++					   unsigned int pair)
++{
++	int result, ret;
++
++	ret = rtl9601d_sram_read(phydev, RTL9601D_SRAM_RTCT_FAULT(pair));
++	if (ret < 0)
++		return ret;
++
++	result = rtl8224_cable_test_result_trans(ret);
++	if (result < 0)
++		result = ETHTOOL_A_CABLE_RESULT_CODE_UNSPEC;
++
++	ret = ethnl_cable_test_result(phydev, pair, result);
++	if (ret || result == ETHTOOL_A_CABLE_RESULT_CODE_OK ||
++	    result == ETHTOOL_A_CABLE_RESULT_CODE_UNSPEC)
++		return ret;
++
++	ret = rtl9601d_sram_read(phydev, RTL9601D_SRAM_RTCT_LEN(pair));
++	if (ret < 0)
++		return ret;
++
++	/* The unit is 1.25 cm */
++	return ethnl_cable_test_fault_length(phydev, pair, ret * 5 / 4);
++}
++
++static int rtl9601d_cable_test_get_status(struct phy_device *phydev,
++					  bool *finished)
++{
++	unsigned int pair;
++	int ret;
++
++	*finished = false;
++
++	ret = phy_read_paged(phydev, RTL9601D_PAGE_GPHY, RTL8224_MII_RTCT);
++	if (ret < 0)
++		return ret;
++	if (!(ret & RTL8224_MII_RTCT_DONE))
++		return 0;
++
++	*finished = true;
++
++	for (pair = ETHTOOL_A_CABLE_PAIR_A; pair <= ETHTOOL_A_CABLE_PAIR_D; pair++) {
++		ret = rtl9601d_cable_test_report_pair(phydev, pair);
++		if (ret)
++			return ret;
++	}
++
++	return 0;
++}
++
+ static int rtl8224_package_modify_mmd(struct phy_device *phydev, int devad,
+ 				      u32 regnum, u16 mask, u16 set)
+ {
+@@ -4567,6 +4672,16 @@ static struct phy_driver realtek_drvs[] = {
+ 		.write_page	= rtl821x_write_page,
+ 		.read_mmd	= rtl822x_read_mmd,
+ 		.write_mmd	= rtl822x_write_mmd,
++	}, {
++		PHY_ID_MATCH_EXACT(0x001cca90),
++		.name		= "RTL9601D internal Gigabit Ethernet",
++		.flags		= PHY_POLL_CABLE_TEST,
++		.suspend	= genphy_suspend,
++		.resume		= genphy_resume,
++		.read_page	= rtl821x_read_page,
++		.write_page	= rtl821x_write_page,
++		.cable_test_start = rtl9601d_cable_test_start,
++		.cable_test_get_status = rtl9601d_cable_test_get_status,
+ 	}, {
+ 		PHY_ID_MATCH_EXACT(0x001ccad0),
+ 		.name		= "RTL8224 2.5Gbps PHY",
+-- 
+2.53.0
+
