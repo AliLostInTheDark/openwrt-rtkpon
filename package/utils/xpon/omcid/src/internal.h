@@ -145,6 +145,9 @@ struct omci_agent {
 	/* Voice calls in progress, reported by the voice application */
 	u8 voice_calls;
 	bool sw_download_seen;	/* an image download began since boot */
+	/* Instances of the software image that the OLT activated and committed */
+	u8 sw_active;
+	u8 sw_committed;
 	/* UNI attributes last handed to the device (set_uni_attrs) */
 	struct xarray uni_attrs;
 	struct delayed_work reboot_work;

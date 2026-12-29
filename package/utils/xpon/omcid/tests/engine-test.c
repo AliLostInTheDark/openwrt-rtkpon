@@ -757,6 +757,40 @@ int main(void)
 		request(&odev, 222, 24, OMCI_CLASS_ONU_G, 0, when, sizeof(when));
 		CHECK(!response[8] && !clock_set);
 	}
+	{
+		/* A software download succeeds, but only changes the flags of the images */
+		u8 start[5] = { 31, 0, 1, 0, 0 }, section[32] = { 7 }, end[8] = { 0 };
+		u8 both[10] = { 15, 0, 1, 0, 0, 2, 0, 0, 0, 1 }, pdu[44] = { 0 };
+
+		request(&odev, 230, 19, OMCI_CLASS_SOFTWARE_IMAGE, 1, start, sizeof(start));
+		CHECK(!response[8] && response[9] == 31 && !response[10]);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_SOFTWARE_IMAGE, 1, &object) &&
+		      !object.data[16]);
+		before = transmissions;
+		put_unaligned_be16(231, pdu);
+		pdu[2] = 20;
+		pdu[3] = 0x0a;
+		pdu[5] = OMCI_CLASS_SOFTWARE_IMAGE;
+		pdu[7] = 1;
+		CHECK(!omci_native_receive(&odev, pdu, sizeof(pdu)) && transmissions == before);
+		request(&odev, 232, 20, OMCI_CLASS_SOFTWARE_IMAGE, 1, section, sizeof(section));
+		CHECK(!response[8] && response[9] == 7);
+		request(&odev, 233, 21, OMCI_CLASS_SOFTWARE_IMAGE, 1, end, sizeof(end));
+		CHECK(!response[8] && !response[9]);
+		before = reboots;
+		request(&odev, 234, 22, OMCI_CLASS_SOFTWARE_IMAGE, 1, NULL, 0);
+		CHECK(!response[8] && !odev.agent.reboot_work.pending && reboots == before);
+		request(&odev, 235, 23, OMCI_CLASS_SOFTWARE_IMAGE, 1, NULL, 0);
+		CHECK(!response[8]);
+		request(&odev, 236, 15, OMCI_CLASS_ONU_DATA, 0, NULL, 0);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_SOFTWARE_IMAGE, 1, &object) &&
+		      object.data[14] == 1 && object.data[15] == 1 && object.data[16] == 1);
+		CHECK(!omci_agent_mib_get(&odev, OMCI_CLASS_SOFTWARE_IMAGE, 0, &object) &&
+		      !object.data[14] && !object.data[15] && object.data[16] == 1);
+		request(&odev, 237, 19, OMCI_CLASS_SOFTWARE_IMAGE, 0xffff, both, sizeof(both));
+		CHECK(!response[8] && response[9] == 15 && response[10] == 2 &&
+		      response[15] == 1 && !response[16]);
+	}
 	omci_agent_cleanup(&odev);
 	CHECK(!odev.agent.mib.count && !odev.agent.services.count);
 	printf("%u native MIB/transaction/rollback/table tests passed\n", checks);

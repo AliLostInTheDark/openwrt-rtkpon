@@ -1825,8 +1825,8 @@ static int omci_agent_populate_defaults(struct omci_device *odev)
 		memset(data, 0, sizeof(data));
 		memcpy(data, agent->config.software_version[i],
 		       OMCI_SOFTWARE_VERSION_LEN);
-		data[14] = i == 0; /* Committed image. */
-		data[15] = i == 0; /* Active image. */
+		data[14] = i == agent->sw_committed;
+		data[15] = i == agent->sw_active;
 		data[16] = 1;      /* Valid image. */
 		ret = omci_mib_add_default_mask(agent, OMCI_CLASS_SOFTWARE_IMAGE,
 						i, GENMASK(15, 12), data,
@@ -2667,6 +2667,11 @@ static int omci_agent_build_message_type_table(u8 **table, size_t *table_len)
 		OMCI_MSG_TYPE_MIB_RESET,
 		OMCI_MSG_TYPE_ALARM_NOTIFICATION,
 		OMCI_MSG_TYPE_TEST,
+		OMCI_MSG_TYPE_START_SW_DOWNLOAD,
+		OMCI_MSG_TYPE_DOWNLOAD_SECTION,
+		OMCI_MSG_TYPE_END_SW_DOWNLOAD,
+		OMCI_MSG_TYPE_ACTIVATE_SW,
+		OMCI_MSG_TYPE_COMMIT_SW,
 		OMCI_MSG_TYPE_SYNC_TIME,
 		OMCI_MSG_TYPE_REBOOT,
 		OMCI_MSG_TYPE_GET_NEXT,
@@ -6150,6 +6155,23 @@ found:
 /* Long enough for the response to leave before services stop */
 #define OMCI_REBOOT_DELAY_MS		2000
 
+/* Move one flag of the software images, which only one of them can have */
+static void omci_agent_move_sw_flag_locked(struct omci_agent *agent, u16 entity_id,
+					   unsigned int flag, u8 *current)
+{
+	struct omci_mib_object *object;
+	unsigned int i;
+
+	if (entity_id >= ARRAY_SIZE(agent->config.software_version))
+		return;
+	*current = entity_id;
+	for (i = 0; i < ARRAY_SIZE(agent->config.software_version); i++) {
+		object = omci_mib_lookup(agent, OMCI_CLASS_SOFTWARE_IMAGE, i);
+		if (object)
+			object->data[flag] = i == entity_id;
+	}
+}
+
 /*
  * Activate Software Image restarts the ONU into that image (G.988), and
  * OLTs use it as their "reboot ONT" (Nokia among them; vendor OMCI daemons
@@ -6168,12 +6190,84 @@ static u8 omci_agent_activate_sw_locked(struct omci_device *odev, u16 entity_id)
 		dev_warn(odev->parent,
 			 "OLT activated software image %#x: no restart (%s)\n", entity_id,
 			 agent->reboot ? "it followed an image download" : "OLT reboots are disabled");
+		omci_agent_move_sw_flag_locked(agent, entity_id, 15, &agent->sw_active);
 		return OMCI_RESULT_SUCCESS;
 	}
 	dev_warn(odev->parent, "OLT activated software image %#x: rebooting in %u ms\n",
 		 entity_id, OMCI_REBOOT_DELAY_MS);
 	schedule_delayed_work(&agent->reboot_work, msecs_to_jiffies(OMCI_REBOOT_DELAY_MS));
 	return OMCI_RESULT_SUCCESS;
+}
+
+/*
+ * List the instances of a parallel download (G.988 A.2.24 and A.2.28), all with
+ * the result 0. A download to a single instance has an empty list.
+ */
+static size_t omci_agent_put_sw_instances(const struct omci_wire_request *request,
+					  size_t offset, u8 *content, size_t capacity)
+{
+	const u8 *entry = request->payload + offset + 1;
+	unsigned int i, count = 0;
+
+	if (request->entity_id == 0xffff && request->payload_len > offset)
+		count = min_t(unsigned int, request->payload[offset], 9);
+	count = min_t(size_t, count, (request->payload_len - min(request->payload_len,
+							      offset + 1)) / 2);
+	count = min_t(size_t, count, (capacity - 1) / 3);
+	content[0] = count;
+	for (i = 0; i < count; i++)
+		memcpy(content + 1 + i * 3, entry + i * 2, 2);
+	return 1 + count * 3;
+}
+
+/*
+ * The firmware is not the one of the operator, so an image from the OLT is
+ * never written to the flash. All steps of the download succeed, or the OLT
+ * would try again or keep the ONU out of service. The flags of the images follow
+ * as in G.988 Figure I.3.1-1. Their versions are those of the configuration,
+ * because the format of the image that would tell a new one is proprietary.
+ */
+static void omci_agent_sw_download_locked(struct omci_device *odev,
+					  const struct omci_wire_request *request,
+					  u8 *content, size_t capacity,
+					  size_t *content_len)
+{
+	struct omci_agent *agent = &odev->agent;
+	u16 entity_id = request->entity_id;
+	struct omci_mib_object *image = omci_mib_lookup(agent, OMCI_CLASS_SOFTWARE_IMAGE,
+							entity_id);
+	const u8 *payload = request->payload;
+
+	content[0] = OMCI_RESULT_SUCCESS;
+	switch (request->message_type & 0x1f) {
+	case OMCI_MSG_TYPE_START_SW_DOWNLOAD:
+		agent->sw_download_seen = true;
+		if (image && !image->data[15])
+			image->data[16] = 0;
+		/* The window size is the one of the OLT, nothing is buffered. */
+		content[1] = request->payload_len ? payload[0] : 0;
+		*content_len = 2 + omci_agent_put_sw_instances(request, 5, content + 2,
+							       capacity - 2);
+		dev_warn(odev->parent,
+			 "OLT downloads software image %#x (%u bytes): it is discarded\n",
+			 entity_id, request->payload_len >= 5 ?
+			 get_unaligned_be32(payload + 1) : 0);
+		break;
+	case OMCI_MSG_TYPE_DOWNLOAD_SECTION:
+		content[1] = request->payload_len ? payload[0] : 0;
+		*content_len = 2;
+		break;
+	case OMCI_MSG_TYPE_END_SW_DOWNLOAD:
+		if (image)
+			image->data[16] = 1;
+		*content_len = 1 + omci_agent_put_sw_instances(request, 8, content + 1,
+							       capacity - 1);
+		break;
+	case OMCI_MSG_TYPE_COMMIT_SW:
+		omci_agent_move_sw_flag_locked(agent, entity_id, 14, &agent->sw_committed);
+		dev_info(odev->parent, "OLT committed software image %#x\n", entity_id);
+		break;
+	}
 }
 
 /*
@@ -7008,18 +7102,19 @@ omci_agent_build_response_locked(struct omci_device *odev,
 			     OMCI_RESULT_SUCCESS : OMCI_RESULT_NOT_SUPPORTED;
 		break;
 	case OMCI_MSG_TYPE_START_SW_DOWNLOAD:
-		agent->sw_download_seen = true;
-		fallthrough;
+	case OMCI_MSG_TYPE_DOWNLOAD_SECTION:
+	case OMCI_MSG_TYPE_END_SW_DOWNLOAD:
 	case OMCI_MSG_TYPE_ACTIVATE_SW:
-		if (action == OMCI_MSG_TYPE_ACTIVATE_SW &&
-		    class_id == OMCI_CLASS_SOFTWARE_IMAGE) {
-			content[0] = omci_agent_activate_sw_locked(odev, entity_id);
+	case OMCI_MSG_TYPE_COMMIT_SW:
+		if (class_id == OMCI_CLASS_SOFTWARE_IMAGE) {
+			if (action == OMCI_MSG_TYPE_ACTIVATE_SW)
+				content[0] = omci_agent_activate_sw_locked(odev, entity_id);
+			else
+				omci_agent_sw_download_locked(odev, request, content,
+							      capacity, content_len);
 			break;
 		}
 		fallthrough;
-	case OMCI_MSG_TYPE_DOWNLOAD_SECTION:
-	case OMCI_MSG_TYPE_END_SW_DOWNLOAD:
-	case OMCI_MSG_TYPE_COMMIT_SW:
 	default:
 		dev_info_ratelimited(odev->parent,
 				     "OMCI message type %u for class %u instance %#x: %s\n",
@@ -7176,6 +7271,10 @@ void omci_agent_receive(struct omci_device *odev, const struct sk_buff *skb)
 
 	ret = omci_wire_decode(skb->data, skb->len, &request);
 	if (ret)
+		return;
+	/* Only the last section of a window asks for a response (G.988 A.2.25). */
+	if ((request.message_type & 0x5f) == OMCI_MSG_TYPE_DOWNLOAD_SECTION &&
+	    request.class_id == OMCI_CLASS_SOFTWARE_IMAGE)
 		return;
 	omci_agent_log_wire(odev, "RX", skb->data, skb->len);
 	ani_g_test = omci_agent_is_ani_g_test(&request);

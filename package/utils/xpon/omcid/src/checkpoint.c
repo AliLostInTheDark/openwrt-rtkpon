@@ -9,7 +9,7 @@
 #include "daemon.h"
 
 #define CHECKPOINT_MAGIC 0x4f4d4331
-#define CHECKPOINT_VERSION 10
+#define CHECKPOINT_VERSION 11
 #define CHECKPOINT_MAX (2U * 1024 * 1024)
 #define CHECKPOINT_MAX_TABLE (256U * 1024)
 
@@ -35,7 +35,7 @@ enum {
 	CP_ENABLED = 1, CP_PERMISSIVE = 2, CP_FAKE = 4, CP_REBOOT = 8,
 	CP_SW_DOWNLOAD = 16, CP_PM_RUNNING = 32, CP_BER_VALID = 64, CP_RESPONSE_FAKE = 128,
 	CP_UNI_KNOWN = 256, CP_UNI_ENABLED = 512,
-	CP_REBOOT_PENDING = 1024,
+	CP_REBOOT_PENDING = 1024, CP_SW_ACTIVE_1 = 2048, CP_SW_COMMITTED_1 = 4096,
 };
 
 /*
@@ -146,6 +146,7 @@ int omcid_checkpoint_save(struct omcid *ctx)
 		(a->sw_download_seen ? CP_SW_DOWNLOAD : 0) | (a->pm_running ? CP_PM_RUNNING : 0) |
 		(a->ber_valid ? CP_BER_VALID : 0) | (a->last_response_fake ? CP_RESPONSE_FAKE : 0);
 	h->flags |= (ctx->uni_known ? CP_UNI_KNOWN : 0) | (ctx->uni_enabled ? CP_UNI_ENABLED : 0);
+	h->flags |= (a->sw_active ? CP_SW_ACTIVE_1 : 0) | (a->sw_committed ? CP_SW_COMMITTED_1 : 0);
 	if (a->reboot_work.pending)
 		h->flags |= CP_REBOOT_PENDING;
 	memcpy(h->serial, a->config.serial_number, sizeof(h->serial));
@@ -452,6 +453,8 @@ int omcid_checkpoint_load(struct omcid *ctx)
 	a->fake_omci = !!(h->flags & CP_FAKE);
 	a->reboot = !!(h->flags & CP_REBOOT);
 	a->sw_download_seen = !!(h->flags & CP_SW_DOWNLOAD);
+	a->sw_active = !!(h->flags & CP_SW_ACTIVE_1);
+	a->sw_committed = !!(h->flags & CP_SW_COMMITTED_1);
 	a->pm_running = !!(h->flags & CP_PM_RUNNING);
 	a->ber_valid = !!(h->flags & CP_BER_VALID);
 	a->last_response_fake = !!(h->flags & CP_RESPONSE_FAKE);

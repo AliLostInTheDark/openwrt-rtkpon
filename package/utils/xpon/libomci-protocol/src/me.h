@@ -302,6 +302,8 @@ struct omci_mib_object;
 #define OMCI_ME_ACTION_MIB_UPLOAD_NEXT	OMCI_BIT(14)
 #define OMCI_ME_ACTION_MIB_RESET	OMCI_BIT(15)
 #define OMCI_ME_ACTION_TEST		OMCI_BIT(18)
+/* Start, section and end of a download, activate and commit */
+#define OMCI_ME_ACTION_SW_DOWNLOAD	OMCI_GENMASK(23, 19)
 #define OMCI_ME_ACTION_GET_CURRENT_DATA	OMCI_BIT(28)
 #define OMCI_ME_ACTION_SET_TABLE	OMCI_BIT(29)
 
