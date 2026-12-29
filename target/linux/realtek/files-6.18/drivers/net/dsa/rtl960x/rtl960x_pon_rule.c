@@ -583,6 +583,9 @@ int rtl960x_pon_set_uni(struct xpon_device *xpon, u16 uni_id,
 		.addresses = cfg->learn_limit,
 		.rx_rate = cfg->us_rate,
 		.tx_rate = cfg->ds_rate,
+		.flood_rate = cfg->flood_rate,
+		.broadcast_rate = cfg->broadcast_rate,
+		.multicast_rate = cfg->multicast_rate,
 	};
 	u32 ageing = SW_L2_CFG_AGEING_DEFAULT;
 	int port, ret;

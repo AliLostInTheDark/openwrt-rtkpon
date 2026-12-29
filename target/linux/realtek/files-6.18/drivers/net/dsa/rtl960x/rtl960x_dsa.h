@@ -175,13 +175,20 @@ struct rtl960x_soc_data {
  * @addresses: number of addresses that are learned
  * @rx_rate: rate of the frames the port receives, in byte/s
  * @tx_rate: rate of the frames the port sends, in byte/s
+ * @flood_rate: rate of the received unicast frames with an unknown destination
+ * @broadcast_rate: rate of the received broadcast frames
+ * @multicast_rate: rate of the received multicast frames
  *
- * There is no limit if a value is 0.
+ * There is no limit if a value is 0, except for broadcast frames, which keep the
+ * default limit of the storm control.
  */
 struct rtl960x_port_limits {
 	u16 addresses;
 	u32 rx_rate;
 	u32 tx_rate;
+	u32 flood_rate;
+	u32 broadcast_rate;
+	u32 multicast_rate;
 };
 
 struct rtl960x_dsa {

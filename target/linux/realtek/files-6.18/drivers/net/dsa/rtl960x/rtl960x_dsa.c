@@ -64,19 +64,26 @@
 #define RTL9601D_RATE_NONE			GENMASK(18, 0)
 
 /* Storm control, each port selects a meter for a class of frames */
+#define RTL9601D_STORM_UC_EN			0x17040
+#define RTL9601D_STORM_MC_EN			0x17044
 #define RTL9601D_STORM_BC_EN			0x17048
+#define RTL9601D_STORM_UC_METER			0x17050
+#define RTL9601D_STORM_MC_METER			0x17054
 #define RTL9601D_STORM_BC_METER			0x17058
 #define RTL9601D_STORM_DHCP_EN			0x17060
 #define RTL9601D_STORM_DHCP_METER		0x1706c
 #define   RTL9601D_STORM_METER_SHIFT(port)	((port) * 4)
-#define RTL9601D_STORM_FIRST_METER		8
+#define RTL9601D_STORM_FIRST_METER		2
 #define RTL9601D_STORM_RATE			256	/* packets/s */
 #define RTL9601D_STORM_BURST			0x3fff
+#define RTL9601D_STORM_FRAME_LEN		(ETH_ZLEN + ETH_FCS_LEN)
+#define RTL9601D_NUM_USER_PORTS			3
 
 #define RTL9601D_METER_TICK			0x25000
 #define   RTL9601D_METER_TICK_VAL		0x12bbd
 #define RTL9601D_METER_RATE(x)			(0x25004 + (x) * 8)
 #define RTL9601D_METER_CFG(x)			(0x25008 + (x) * 8)
+#define   RTL9601D_METER_RATE_MAX		GENMASK(18, 0)
 #define   RTL9601D_METER_CFG_PACKETS		BIT(17)
 #define   RTL9601D_METER_CFG_BURST		GENMASK(16, 1)
 
@@ -1945,17 +1952,6 @@ static int rtl9601d_phy_patch(struct rtl960x_dsa *priv)
 	return rtl960x_phy_ocp_read(priv, 1, 0xb906, &sts);
 }
 
-/* All ports share the limit. The frames of the CPU port also have a tag. */
-static int rtl9601d_set_max_len(struct rtl960x_dsa *priv, int port, u32 len)
-{
-	if (!dsa_is_cpu_port(priv->ds, port))
-		return 0;
-
-	return regmap_write(priv->map, RTL9601D_MAX_LEN_CFG1,
-			    min_t(u32, len + RTL9601D_CPU_TAG_LEN,
-				  RTL960X_MAX_PACKET_LENGTH));
-}
-
 static int rtl9601d_meter_setup(struct rtl960x_dsa *priv, unsigned int meter,
 				u32 rate)
 {
@@ -1971,16 +1967,65 @@ static int rtl9601d_meter_setup(struct rtl960x_dsa *priv, unsigned int meter,
 				       RTL9601D_STORM_BURST));
 }
 
-static int rtl9601d_storm_setup(struct rtl960x_dsa *priv)
+enum rtl9601d_storm_class {
+	RTL9601D_STORM_UC,		/* unknown unicast */
+	RTL9601D_STORM_MC,
+	RTL9601D_STORM_BC,
+	RTL9601D_STORM_DHCP,
+	RTL9601D_STORM_NUM_CLASSES
+};
+
+/*
+ * Limit a class of the frames that a port receives to @rate packets/s, or remove
+ * the limit if @rate is 0. Each class of a port has a meter of its own, so that
+ * a storm does not affect the other ports.
+ */
+static int rtl9601d_storm_set_rate(struct rtl960x_dsa *priv, int port,
+				   enum rtl9601d_storm_class class, u32 rate)
 {
 	static const struct {
 		u32 enable;
 		u32 meter;
-	} classes[] = {
+	} regs[RTL9601D_STORM_NUM_CLASSES] = {
+		{ RTL9601D_STORM_UC_EN, RTL9601D_STORM_UC_METER },
+		{ RTL9601D_STORM_MC_EN, RTL9601D_STORM_MC_METER },
 		{ RTL9601D_STORM_BC_EN, RTL9601D_STORM_BC_METER },
 		{ RTL9601D_STORM_DHCP_EN, RTL9601D_STORM_DHCP_METER },
 	};
-	unsigned int i, meter = RTL9601D_STORM_FIRST_METER;
+	unsigned int shift = RTL9601D_STORM_METER_SHIFT(port);
+	unsigned int meter = RTL9601D_STORM_FIRST_METER +
+			     class * RTL9601D_NUM_USER_PORTS + port;
+	int ret;
+
+	if (!rate)
+		return regmap_clear_bits(priv->map, regs[class].enable, BIT(port));
+
+	ret = rtl9601d_meter_setup(priv, meter,
+				   min(rate, RTL9601D_METER_RATE_MAX));
+	if (ret)
+		return ret;
+
+	ret = regmap_update_bits(priv->map, regs[class].meter, 0xf << shift,
+				 meter << shift);
+	if (ret)
+		return ret;
+
+	return regmap_set_bits(priv->map, regs[class].enable, BIT(port));
+}
+
+/* All ports share the limit. The frames of the CPU port also have a tag. */
+static int rtl9601d_set_max_len(struct rtl960x_dsa *priv, int port, u32 len)
+{
+	if (!dsa_is_cpu_port(priv->ds, port))
+		return 0;
+
+	return regmap_write(priv->map, RTL9601D_MAX_LEN_CFG1,
+			    min_t(u32, len + RTL9601D_CPU_TAG_LEN,
+				  RTL960X_MAX_PACKET_LENGTH));
+}
+
+static int rtl9601d_storm_setup(struct rtl960x_dsa *priv)
+{
 	struct dsa_port *dp;
 	int ret;
 
@@ -1989,31 +2034,45 @@ static int rtl9601d_storm_setup(struct rtl960x_dsa *priv)
 	if (ret)
 		return ret;
 
-	for (i = 0; i < ARRAY_SIZE(classes); i++) {
-		u32 ports = 0, meters = 0;
-
-		/* A meter per port keeps a storm from affecting the others */
-		dsa_switch_for_each_user_port(dp, priv->ds) {
-			ret = rtl9601d_meter_setup(priv, meter,
-						   RTL9601D_STORM_RATE);
-			if (ret)
-				return ret;
-
-			meters |= meter << RTL9601D_STORM_METER_SHIFT(dp->index);
-			ports |= BIT(dp->index);
-			meter++;
-		}
-
-		ret = regmap_write(priv->map, classes[i].meter, meters);
+	dsa_switch_for_each_user_port(dp, priv->ds) {
+		ret = rtl9601d_storm_set_rate(priv, dp->index,
+					      RTL9601D_STORM_BC,
+					      RTL9601D_STORM_RATE);
 		if (ret)
 			return ret;
 
-		ret = regmap_write(priv->map, classes[i].enable, ports);
+		ret = rtl9601d_storm_set_rate(priv, dp->index,
+					      RTL9601D_STORM_DHCP,
+					      RTL9601D_STORM_RATE);
 		if (ret)
 			return ret;
 	}
 
 	return 0;
+}
+
+/*
+ * Apply the storm limits of the OLT. They are in byte/s, but the meters only
+ * count packets here, so take all of them for the shortest ones.
+ */
+static int rtl9601d_storm_set_limits(struct rtl960x_dsa *priv, int port,
+				     const struct rtl960x_port_limits *limits)
+{
+	int ret;
+
+	ret = rtl9601d_storm_set_rate(priv, port, RTL9601D_STORM_UC,
+				      DIV_ROUND_UP(limits->flood_rate, RTL9601D_STORM_FRAME_LEN));
+	if (ret)
+		return ret;
+
+	ret = rtl9601d_storm_set_rate(priv, port, RTL9601D_STORM_MC,
+				      DIV_ROUND_UP(limits->multicast_rate, RTL9601D_STORM_FRAME_LEN));
+	if (ret)
+		return ret;
+
+	return rtl9601d_storm_set_rate(priv, port, RTL9601D_STORM_BC,
+				       DIV_ROUND_UP(limits->broadcast_rate, RTL9601D_STORM_FRAME_LEN) ?:
+				       RTL9601D_STORM_RATE);
 }
 
 /* Prepare the switch for the PON port, before the PON driver probes. */
@@ -2092,6 +2151,10 @@ int rtl9601d_port_set_limits(struct dsa_switch *ds, int port,
 		if (ret)
 			return ret;
 	}
+
+	ret = rtl9601d_storm_set_limits(priv, port, limits);
+	if (ret)
+		return ret;
 
 	priv->max_addresses[port] = limits->addresses;
 
