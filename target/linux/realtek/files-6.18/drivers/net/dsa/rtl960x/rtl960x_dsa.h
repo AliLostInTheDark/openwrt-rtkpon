@@ -77,6 +77,8 @@ struct rtl960x_regs {
 	u32 msti_ctrl;
 	u32 bcast_flood;
 	u32 mcast_flood;
+	u32 mcast_unknown_cfg;
+	u32 mcast_unknown_ip4;
 	u32 ucast_flood;
 	u32 stat_port_reset;
 	u32 stat_reset;
@@ -213,6 +215,7 @@ struct rtl960x_dsa {
 	u16 phy_page[RTL960X_MAX_PORTS];	/* page selected in each PHY */
 	u16 pvid[RTL960X_MAX_PORTS];	/* shadow of each port's PVID */
 	u16 bridge_pvid[RTL960X_MAX_PORTS]; /* PVID set by the bridge, 0 if none */
+	unsigned long mcast_flood_ports; /* LAN ports that get unknown IPv4 groups */
 	void (*pvid_changed)(void *data); /* called with the RTNL lock held */
 	void *pvid_changed_data;
 	u8 vlan_owner[RTL960X_BRIDGE_VID_MIN]; /* bridge.num using the VID */

@@ -63,6 +63,12 @@
 #define RTL9601D_RATE_UNIT			1000	/* byte/s */
 #define RTL9601D_RATE_NONE			GENMASK(18, 0)
 
+/* Received multicast without a table entry: two bits for the action of each port */
+#define RTL9601D_MCAST_UNKNOWN_ACT		GENMASK(1, 0)
+#define RTL9601D_MCAST_UNKNOWN_ACT_DROP	1
+#define RTL9601D_MCAST_UNKNOWN_EXEMPT		GENMASK(4, 3)
+#define RTL9601D_MCAST_UNKNOWN_EXEMPT_LOCAL	BIT(3)	/* 224.0.0.0/24 */
+
 /* Storm control, each port selects a meter for a class of frames */
 #define RTL9601D_STORM_UC_EN			0x17040
 #define RTL9601D_STORM_MC_EN			0x17044
@@ -874,6 +880,37 @@ static int rtl960x_port_set_ucast_flood(struct rtl960x_dsa *priv, int port,
 				  BIT(port), enable);
 }
 
+/*
+ * The flood mask also has the multicast that IPv6 needs to find its neighbours,
+ * and there is no MLD snooping to tell the groups apart. Where the switch can
+ * tell IPv4 groups from the rest, leave the mask alone. Drop unknown IPv4 groups
+ * from the PON port instead, once no other port wants them. The groups of
+ * 224.0.0.0/24 are exempt.
+ */
+static int rtl960x_port_set_ip4_mcast_flood(struct rtl960x_dsa *priv, int port,
+					    bool enable)
+{
+	u32 lan = dsa_user_ports(priv->ds) & ~BIT(priv->soc->pon_port);
+	unsigned int shift = priv->soc->pon_port * 2;
+	int ret;
+
+	if (!(lan & BIT(port)))
+		return 0;
+
+	__assign_bit(port, &priv->mcast_flood_ports, enable);
+
+	ret = regmap_update_bits(priv->map, priv->soc->regs.mcast_unknown_cfg,
+				 RTL9601D_MCAST_UNKNOWN_EXEMPT,
+				 RTL9601D_MCAST_UNKNOWN_EXEMPT_LOCAL);
+	if (ret)
+		return ret;
+
+	return regmap_update_bits(priv->map, priv->soc->regs.mcast_unknown_ip4,
+				  RTL9601D_MCAST_UNKNOWN_ACT << shift,
+				  priv->mcast_flood_ports ? 0 :
+				  RTL9601D_MCAST_UNKNOWN_ACT_DROP << shift);
+}
+
 static int rtl960x_port_set_mcast_flood(struct rtl960x_dsa *priv, int port,
 					bool enable)
 {
@@ -1211,6 +1248,8 @@ static int rtl960x_dsa_setup(struct dsa_switch *ds)
 
 	ds->assisted_learning_on_cpu_port = true;
 
+	priv->mcast_flood_ports = user_ports & ~BIT(priv->soc->pon_port);
+
 	ret = rtl960x_port_mib_reset(priv, user_ports | cpu_ports);
 	if (ret)
 		return ret;
@@ -1409,7 +1448,10 @@ static int rtl960x_port_bridge_flags(struct dsa_switch *ds, int port,
 
 	if (flags.mask & BR_MCAST_FLOOD) {
 		enable = !!(flags.val & BR_MCAST_FLOOD);
-		ret = rtl960x_port_set_mcast_flood(priv, port, enable);
+		if (priv->soc->regs.mcast_unknown_ip4)
+			ret = rtl960x_port_set_ip4_mcast_flood(priv, port, enable);
+		else
+			ret = rtl960x_port_set_mcast_flood(priv, port, enable);
 		if (ret)
 			return ret;
 	}
@@ -2220,6 +2262,8 @@ static const struct rtl960x_soc_data rtl9601d_soc_data = {
 		.msti_ctrl = 0x1702c,
 		.bcast_flood = 0x1c020,
 		.mcast_flood = 0x1c024,
+		.mcast_unknown_cfg = 0x1c01c,
+		.mcast_unknown_ip4 = 0x1c014,
 		.ucast_flood = 0x1c028,
 		.stat_port_reset = 0x34010,
 		.stat_reset = 0x34014,
