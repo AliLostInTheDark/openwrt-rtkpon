@@ -13,6 +13,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 #include "link.h"
+#include "port-stats.h"
 
 #define VEIP_PATH	"/etc/omci/veip"
 
@@ -642,6 +643,7 @@ int main(int argc, char **argv)
 	ctx.parent.pots_count = config.value[OMCI_CONFIG_POTS_COUNT][0];
 	ctx.parent.reboot = reboot_request;
 	ctx.parent.set_time = set_time_request;
+	ctx.parent.port_stats = omcid_port_stats;
 	ctx.engine.parent = &ctx.parent;
 	ctx.engine.priv = &ctx;
 	ctx.engine.ops = &bootstrap_ops;

@@ -15,6 +15,7 @@ struct omcid_transport {
 	int fd;
 	uint16_t family;
 	uint8_t version;
+	uint8_t reply;	/* command of the answers; 0: the one of the request */
 	uint32_t device, sequence, generation;
 	struct omcid_message *pending[OMCID_BACKLOG_MAX];
 	unsigned int head, count;

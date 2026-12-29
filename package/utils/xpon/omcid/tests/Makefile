@@ -21,13 +21,16 @@ test: check-sync
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB)/include \
 		-o $(TEST_BIN)-transport transport-test.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-transport
+	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB)/include \
+		-o $(TEST_BIN)-port-stats port-stats-test.c ../src/transport.c
+	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-port-stats
 	node ownership-test.js | $(CC) $(CFLAGS) $(WARN) -I$(LIB)/include \
 		-x c - -o $(TEST_BIN)-ownership
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-ownership
 	$(CC) $(CFLAGS) $(WARN) -I../src -I$(LIB) -I$(LIB)/include \
 		-o $(TEST_BIN)-lifecycle lifecycle-test.c $(SOURCES) $(LIB_SOURCES) \
 		../src/backend-client.c ../src/link-omci.c ../src/checkpoint.c ../src/control.c \
-		../src/metadata.c ../src/transport.c ../src/olt-watch.c
+		../src/metadata.c ../src/transport.c ../src/port-stats.c ../src/olt-watch.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-lifecycle
 	$(CC) $(CFLAGS) $(WARN) -I$(LIB)/include -o $(TEST_BIN)-proxy proxy-test.c
 	ASAN_OPTIONS=detect_leaks=0 $(TEST_BIN)-proxy

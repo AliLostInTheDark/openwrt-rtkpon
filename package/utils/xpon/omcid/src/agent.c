@@ -2074,18 +2074,26 @@ static const u8 omci_ip_host_pm2_width[] = { 4, 4, 4, 2, 2 };
 static const u8 omci_tcp_udp_pm_width[] = { 2, 2, 2, 2, 2 };
 static const u8 omci_frame_ext_64_width[] = { 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8 };
 
-/* 9.5.2: received-side errors of the UNI, transmit-side ones where defined */
+/*
+ * Names in lower case with an underscore are netdev statistics. The others are
+ * the standard Ethernet counters of the port.
+ */
+
+/* 9.5.2; the SQE test does not exist on a full-duplex port */
 static const char *const omci_ethernet_pm_stats[] = {
-	"rx_crc_errors", "tx_aborted_errors", "tx_window_errors",
-	"rx_length_errors", "rx_over_errors", "tx_fifo_errors", NULL, NULL,
-	NULL, NULL, "tx_errors", "tx_carrier_errors", "rx_frame_errors",
-	"rx_missed_errors",
+	"rx_crc_errors", "FramesAbortedDueToXSColls", "LateCollisions",
+	"etherStatsOversizePkts", "rx_dropped", "tx_dropped",
+	"SingleCollisionFrames", "MultipleCollisionFrames", NULL,
+	"FramesWithDeferredXmissions", "FramesLostDueToIntMACXmitError",
+	"CarrierSenseErrors", "AlignmentErrors", "FramesLostDueToIntMACRcvError",
 };
 
-/* 9.5.3 (class 296): frames received at the UNI */
+/* 9.5.4 (class 296): frames received at the UNI */
 static const char *const omci_ethernet_pm3_stats[] = {
-	"rx_dropped", "rx_bytes", "rx_packets", NULL, "multicast", NULL, NULL,
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	"rx_dropped", "rx_bytes", "rx_packets", "BroadcastFramesReceivedOK",
+	"multicast", "etherStatsUndersizePkts", "etherStatsFragments",
+	"etherStatsJabbers", "rx64", "rx65", "rx128", "rx256",
+	"rx512", "rx1024",
 };
 
 /* 9.3.9: forwarded out of the port, received at it, received and dropped */
@@ -2102,13 +2110,16 @@ static const char *const omci_gal_pm_stats[] = { "rx_dropped" };
 
 /* 9.3.30 to 9.3.34: upstream counts what the UNI receives, downstream what it sends */
 static const char *const omci_frame_ext_us_stats[] = {
-	"rx_dropped", "rx_bytes", "rx_packets", NULL, "multicast",
-	"rx_crc_errors", NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	"rx_dropped", "rx_bytes", "rx_packets", "BroadcastFramesReceivedOK",
+	"multicast", "rx_crc_errors", "etherStatsUndersizePkts",
+	"etherStatsOversizePkts", "rx64", "rx65", "rx128", "rx256",
+	"rx512", "rx1024",
 };
 
 static const char *const omci_frame_ext_ds_stats[] = {
-	"tx_dropped", "tx_bytes", "tx_packets", NULL, NULL, NULL, NULL, NULL,
-	NULL, NULL, NULL, NULL, NULL, NULL,
+	"tx_dropped", "tx_bytes", "tx_packets", "BroadcastFramesXmittedOK",
+	"MulticastFramesXmittedOK", NULL, NULL, NULL, "tx64", "tx65", "tx128", "tx256",
+	"tx512", "tx1024",
 };
 
 static const struct omci_pm_class omci_pm_classes[] = {
@@ -2301,6 +2312,9 @@ static bool omci_agent_pm_read(struct omci_device *odev,
 					    &transmit))
 		return false;
 	names = transmit && pm->tx ? pm->tx : pm->rx;
+	/* Not every port has the standard counters. */
+	if (odev->parent->port_stats)
+		odev->parent->port_stats(ifname, names, pm->count, v);
 	for (i = 0; i < pm->count; i++)
 		if (names[i])
 			omci_native_netdev_counter(ifname, names[i], &v[i]);

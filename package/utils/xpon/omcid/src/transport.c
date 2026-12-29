@@ -169,7 +169,8 @@ int omcid_rpc(struct omcid_transport *t, struct omcid_request *q, bool reply,
 {
 	uint64_t deadline = monotonic_ms() + 2000;
 	bool got_reply = !reply, ack = false;
-	uint8_t expected = q->header.nlmsg_type == GENL_ID_CTRL ? CTRL_CMD_NEWFAMILY : q->generic.cmd;
+	uint8_t expected = q->header.nlmsg_type == GENL_ID_CTRL ? CTRL_CMD_NEWFAMILY :
+			   t->reply ? t->reply : q->generic.cmd;
 	int err = send_request(t, q);
 
 	if (err)
