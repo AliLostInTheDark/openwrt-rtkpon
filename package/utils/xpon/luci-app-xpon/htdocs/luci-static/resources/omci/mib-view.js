@@ -25,16 +25,16 @@ var words = {
  * attributes of an ONU-created instance. Ordered as the origin filter lists them.
  */
 var origins = [
-	[ 'olt', _('OLT-provisioned'),
-	  _('Created by the OLT with an OMCI Create. It lasts until the OLT deletes it or resets the MIB.') ],
-	[ 'olt_written', _('ONU-created, OLT-configured'),
-	  _('Created by the ONU at start-up; the OLT has since changed its attributes with an OMCI Set.') ],
-	[ 'default', _('ONU-created'),
-	  _('Created by the ONU at start-up with its own values; the OLT has not changed it.') ],
-	[ 'local', _('Local override'),
-	  _('Changed on this device in LuCI or with omcictl, not by the OLT.') ],
-	[ 'hardware', _('Hardware-reported'),
-	  _('Filled in from the hardware by the ONU.') ]
+	[ 'olt', _('Created by the OLT'),
+	  _('Created by an OMCI Create message of the OLT. It persists until the OLT deletes it or resets the MIB.') ],
+	[ 'olt_written', _('Created by the ONU, modified by the OLT'),
+	  _('Autonomously instantiated by the ONU at start-up. The OLT has since modified its attributes with an OMCI Set message.') ],
+	[ 'default', _('Created by the ONU'),
+	  _('Autonomously instantiated by the ONU at start-up. The OLT has not modified it.') ],
+	[ 'local', _('Modified locally'),
+	  _('Modified on this device in LuCI or with omcictl, not by the OLT.') ],
+	[ 'hardware', _('Reported by the hardware'),
+	  _('Attribute values are read from the hardware by the ONU.') ]
 ];
 
 function label(name) {
@@ -225,10 +225,10 @@ function object(o, index, open, actions) {
 			actions ? E('div', { 'class': 'omci-mib-actions' }, actions(o)) : '',
 			E('p', { 'class': 'omci-mib-note' }, originHelp(o)),
 			o.fields ? fieldTable(o, index) :
-				E('p', {}, _('The meaning of the data of this class is not known. The bytes are below.')),
-			rules.length ? E('h5', {}, _('VLAN rules, the first match applies')) : '',
+				E('p', {}, _('The attributes of this class are not documented. The raw data follows.')),
+			rules.length ? E('h5', {}, _('VLAN tagging operations, first match applies')) : '',
 			rules.length ? rulesTable(rules) : '',
-			users.length ? E('p', { 'class': 'omci-mib-users' }, [ E('strong', {}, _('Used by')) ].concat(users.map(link))) : '',
+			users.length ? E('p', { 'class': 'omci-mib-users' }, [ E('strong', {}, _('Referenced by')) ].concat(users.map(link))) : '',
 			E('details', { 'class': 'omci-mib-raw', 'open': o.fields ? null : '' }, [
 				E('summary', {}, _('Raw data, attribute mask %s').format('0x%04X'.format(o.attr_mask || 0))),
 				E('pre', {}, [ hexDump(o.data) ])
@@ -249,13 +249,13 @@ var sectionOrder = [
 
 var sectionLabels = {
 	equipment: _('Equipment'),
-	ani: _('GPON line'),
-	uni: _('LAN ports, bridges and VLANs'),
+	ani: _('ANI and traffic management'),
+	uni: _('UNIs, MAC bridges and VLANs'),
 	multicast: _('Multicast (IPTV)'),
 	voice: _('Voice'),
-	performance: _('Performance counters'),
-	management: _('Management'),
-	standard_other: _('Other standard classes'),
+	performance: _('Performance monitoring'),
+	management: _('General purpose'),
+	standard_other: _('Other ITU-T G.988 classes'),
 	vendor_nokia: _('Vendor: Nokia / ALCL'),
 	vendor_huawei: _('Vendor: Huawei'),
 	vendor_zte: _('Vendor: ZTE'),

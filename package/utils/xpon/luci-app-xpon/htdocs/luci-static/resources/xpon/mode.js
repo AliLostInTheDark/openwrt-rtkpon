@@ -40,19 +40,19 @@ return baseclass.extend({
 		}).then(function() {
 			return callReboot();
 		}).then(function() {
-			ui.showModal(_('Rebooting…'), [
+			ui.showModal(_('Restarting…'), [
 				E('p', { 'class': 'spinning' },
-					_('The device restarts in %s mode. This page reconnects when it is back.').format(names[mode]))
+					_('The device restarts in %s mode. This page reconnects when the device is available again.').format(names[mode]))
 			]);
 			ui.awaitReconnect();
 		}).catch(function(e) {
-			ui.addNotification(null, E('p', _('Switching to %s failed: %s').format(names[mode], e.message)), 'error');
+			ui.addNotification(null, E('p', _('Cannot change the mode to %s: %s').format(names[mode], e.message)), 'error');
 		});
 	},
 
 	confirmSwitch: function(mode) {
-		ui.showModal(_('Switch to %s?').format(names[mode]), [
-			E('p', _('The device saves the PON mode and reboots. The ONU only registers on the OLT in the mode that matches the fibre network; in the wrong mode the internet connection stays down until you switch back.')),
+		ui.showModal(_('Change the PON mode to %s?').format(names[mode]), [
+			E('p', _('The device stores the PON mode and restarts. The ONU can be activated only in the mode of the connected OLT. If the mode does not match, no service is available.')),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'btn', 'click': ui.hideModal }, _('Cancel')),
 				' ',
@@ -69,12 +69,12 @@ return baseclass.extend({
 		return [
 			E('h2', {}, names[mode]),
 			E('div', { 'class': 'cbi-map-descr' },
-				_('The PON port runs in %s mode, so %s is off.').format(names[mode == 'gpon' ? 'epon' : 'gpon'], names[mode])),
+				_('The PON interface operates in %s mode. %s is not active.').format(names[mode == 'gpon' ? 'epon' : 'gpon'], names[mode])),
 			E('div', { 'class': 'xpon-actions' }, [
 				E('button', {
 					'class': 'btn cbi-button-action important',
 					'click': L.bind(function() { this.confirmSwitch(mode); }, this)
-				}, _('Switch to %s').format(names[mode]))
+				}, _('Change to %s').format(names[mode]))
 			])
 		];
 	}

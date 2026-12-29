@@ -3,6 +3,7 @@
 'require fs';
 'require rpc';
 'require ui';
+'require dom';
 
 /*
  * Shared GPON/EPON widgets: optical readings against the module's own warning
@@ -11,9 +12,9 @@
  */
 
 var costs = {
-	live: [ _('Applies at once'), _('takes effect when saved, without an interruption') ],
-	next: [ _('At next registration'), _('saved now; the OLT reads it when the ONU registers again') ],
-	drop: [ _('Interrupts service'), _('the service stops for some seconds, until the ONU has registered again') ]
+	live: [ _('Immediate'), _('takes effect when saved, without service interruption') ],
+	next: [ _('Next activation'), _('takes effect at the next activation of the ONU') ],
+	drop: [ _('Service-affecting'), _('interrupts the service for several seconds until the ONU is activated again') ]
 };
 
 var callPublic = rpc.declare({
@@ -23,6 +24,8 @@ var callPublic = rpc.declare({
 });
 
 var limitsCache;
+
+var zoneNames = { ok: _('Normal'), warn: _('Warning'), bad: _('Alarm') };
 
 /* bosa_thresholds in nW, as xpon.public passes them, to dBm levels. */
 function levels(t, dir) {
@@ -83,6 +86,15 @@ return baseclass.extend({
 		return Number.isFinite(n) && n > 0 ? 10 * Math.log10(n / 1e6) : null;
 	},
 
+	/* The speed of a LAN port in Mbit/s, as a colour and in words. */
+	speedTone: function(speed) {
+		return { 10: 'bad', 100: 'warn', 2500: 'info' }[speed] || 'ok';
+	},
+
+	speedText: function(speed) {
+		return speed < 1000 ? _('%d Mbit/s').format(speed) : _('%s Gbit/s').format(speed / 1000);
+	},
+
 	/* The module's RX and TX levels, read once per page; null fields without them. */
 	limits: function() {
 		if (!limitsCache)
@@ -97,71 +109,127 @@ return baseclass.extend({
 		return E('div', { 'class': 'xpon-panel' }, children);
 	},
 
+	/* A titled part of a page. @aside stands opposite the title. */
+	section: function(title, children, aside) {
+		return E('div', { 'class': 'xpon-section' }, [
+			E('div', { 'class': 'xpon-head' }, [ E('h3', {}, title), aside ? E('span', {}, aside) : '' ]),
+			this.panel(children)
+		]);
+	},
+
+	/* A part that is closed until one needs it. */
+	drawer: function(title, text, children) {
+		return E('details', { 'class': 'xpon-panel xpon-drawer' }, [
+			E('summary', {}, [ E('strong', {}, title), E('span', { 'class': 'xpon-note' }, text) ]),
+			E('div', {}, children)
+		]);
+	},
+
+	/* Replaces the content of @node only if it differs: this keeps the selection and the focus. */
+	refresh: function(node, next) {
+		if (!node.firstChild || !next.isEqualNode(node.firstChild))
+			dom.content(node, next);
+	},
+
 	/*
-	 * @g: title, value (or null), unit (dBm by default), wavelength, digits, scale
-	 * min/max, the rated window lo/hi with the names of its edges, how close
-	 * to an edge is worth a warning (near), the level below lo that still works
-	 * (floor), note, the text for no reading, and the module's levels (limits),
-	 * which replace the rated window when known.
+	 * The zones of a gauge from @min to @max, as [ tone, from, to ]. Between the
+	 * two values of @g.safe a reading is normal, beyond those of @g.hard it is an
+	 * alarm. The levels of the module (limits) replace both when they are known.
+	 */
+	zones: function(g, min, max) {
+		var m = g.limits, safe = m ? [ m.warnLo, m.warnHi ] : g.safe, hard = m ? [ m.alarmLo, m.alarmHi ] : g.hard;
+
+		return [
+			[ 'bad', -Infinity, hard[0] ], [ 'warn', hard[0], safe[0] ], [ 'ok', safe[0], safe[1] ],
+			[ 'warn', safe[1], hard[1] ], [ 'bad', hard[1], Infinity ]
+		].map(function(z) {
+			return [ z[0], Math.max(min, z[1]), Math.min(max, z[2]) ];
+		}).filter(function(z) { return z[1] < z[2]; });
+	},
+
+	/* Where a reading stands, as [ words, class ]. */
+	level: function(g) {
+		var v = g.value, tone;
+
+		if (v == null)
+			return [ g.empty, g.emptyBad ? 'xpon-bad' : 'xpon-off' ];
+		/* A value on a limit is still in the better zone. */
+		tone = [ 'ok', 'warn', 'bad' ].filter(function(t) {
+			return this.zones(g, -Infinity, Infinity).some(function(z) { return z[0] == t && v >= z[1] && v <= z[2]; });
+		}, this)[0];
+		return [ zoneNames[tone], 'xpon-' + tone ];
+	},
+
+	/*
+	 * A reading on a ruled scale with its zones and their legend. @g as for
+	 * zones(), and: value (or null), title, unit, wavelength, digits, scale
+	 * min/max, the text for no reading (empty) and the source of the limits (note).
 	 */
 	gauge: function(g) {
 		var span = g.max - g.min, pct = function(v) { return clamp((v - g.min) / span * 100, 0, 100); };
-		var v = g.value, m = g.limits, pill, cls, margin = '', ticks = [], note = g.note, i;
-		var lo = m ? m.warnLo : g.lo, hi = m ? m.warnHi : g.hi;
-		var floor = m ? null : g.floor;
-		var unit = g.unit || 'dBm', digits = g.digits == null ? 2 : g.digits;
-		var distance = function(d) { return '%s %s'.format(d.toFixed(g.unit ? digits : 1), g.unit || 'dB'); };
-		var loName = m ? _('the low warning') : g.loName, hiName = m ? _('the high warning') : g.hiName;
-
-		if (v == null) {
-			pill = g.empty;
-			cls = g.emptyBad ? 'xpon-bad' : '';
-		} else if (m && (v < m.alarmLo || v > m.alarmHi)) {
-			pill = _('Alarm');
-			cls = 'xpon-bad';
-		} else if (floor != null && v < lo && v >= floor) {
-			pill = _('Weak');
-			cls = 'xpon-warn';
-		} else if (v < lo || v > hi) {
-			pill = m ? _('Warning') : v < lo ? _('Below window') : _('Above window');
-			cls = m ? 'xpon-warn' : 'xpon-bad';
-		} else if (!m && Math.min(floor == null ? v - lo : Infinity, hi - v) < g.near) {
-			pill = _('Near limit');
-			cls = 'xpon-warn';
-		} else {
-			pill = m ? _('In range') : _('In window');
-			cls = 'xpon-ok';
-		}
-
-		if (v != null)
-			margin = (v >= lo ? _('%s above %s').format(distance(v - lo), loName) : _('%s below %s').format(distance(lo - v), loName)) +
-				', ' +
-				(v <= hi ? _('%s below %s').format(distance(hi - v), hiName) : _('%s above %s').format(distance(v - hi), hiName));
-		if (m)
-			note = _('Module: warning %.1f to %.1f dBm, alarm %.1f / %.1f dBm').format(m.warnLo, m.warnHi, m.alarmLo, m.alarmHi);
+		var v = g.value, level = this.level(g), zones = this.zones(g, g.min, g.max), ticks = [], i;
+		var number = function(n) { return String(+n.toFixed(3)); };
 
 		/* Round steps; scales are chosen so that the step divides them. */
-		var step = [ 0.2, 1, 2, 5, 10, 25 ].filter(function(s) { return span / s <= 6; })[0];
+		var step = [ 0.2, 1, 2, 5, 10, 20, 25 ].filter(function(s) { return span / s <= 6; })[0];
 		for (i = 0; i <= Math.round(span / step); i++)
 			ticks.push(E('span', { 'style': 'left:%.2f%%'.format(i * step / span * 100) }, String(+(g.min + i * step).toFixed(1))));
 
-		return E('div', { 'class': 'xpon-gauge' }, [
+		return E('div', { 'class': 'xpon-panel xpon-gauge ' + level[1] }, [
 			E('div', { 'class': 'xpon-gauge-head' }, [
-				E('span', { 'class': 'xpon-gauge-title' }, g.title),
-				E('span', { 'class': 'xpon-pill ' + cls }, pill)
+				E('strong', {}, g.title), g.wavelength ? E('span', { 'class': 'xpon-note' }, g.wavelength) : ''
 			]),
-			E('div', { 'class': 'xpon-gauge-value' }, v == null ? '–' : [ v.toFixed(digits), E('small', {}, g.wavelength ? '%s, %s'.format(unit, g.wavelength) : unit) ]),
+			E('div', { 'class': 'xpon-gauge-value' }, v == null ? g.empty : [
+				v.toFixed(g.digits), E('small', {}, g.unit), E('span', { 'class': 'xpon-gauge-state' }, level[0])
+			]),
 			E('div', { 'class': 'xpon-gauge-bar', 'role': 'img',
-				   'aria-label': '%s: %s'.format(g.title, v == null ? pill : '%s %s'.format(v.toFixed(digits), unit)) }, [
-				floor == null ? '' : E('div', { 'class': 'xpon-gauge-weak', 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(floor), pct((lo + hi) / 2) - pct(floor)) }),
-				E('div', { 'class': 'xpon-gauge-window', 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(lo), pct(hi) - pct(lo)) }),
-				m ? E('div', { 'class': 'xpon-gauge-alarm', 'style': 'left:%.2f%%'.format(pct(m.alarmLo)) }) : '',
-				m ? E('div', { 'class': 'xpon-gauge-alarm', 'style': 'left:%.2f%%'.format(pct(m.alarmHi)) }) : '',
-				v == null ? '' : E('div', { 'class': 'xpon-gauge-mark', 'style': 'left:%.2f%%'.format(pct(v)) })
-			]),
+				   'aria-label': '%s: %s'.format(g.title, v == null ? g.empty : '%s %s, %s'.format(v.toFixed(g.digits), g.unit, level[0])) },
+				zones.map(function(z) {
+					return E('div', { 'class': 'xpon-zone xpon-' + z[0], 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(z[1]), pct(z[2]) - pct(z[1])) });
+				}).concat(v == null ? [] : E('div', { 'class': 'xpon-gauge-mark', 'style': 'left:%.2f%%'.format(pct(v)) }))),
 			E('div', { 'class': 'xpon-gauge-scale' }, ticks),
-			E('div', { 'class': 'xpon-note' }, margin ? [ margin, E('br'), note ] : note)
+			E('div', { 'class': 'xpon-gauge-legend' }, [ 'ok', 'warn', 'bad' ].map(function(tone) {
+				var ranges = zones.filter(function(z) { return z[0] == tone; }).map(function(z) {
+					return z[0] != 'bad' ? _('%s to %s').format(number(z[1]), number(z[2])) :
+						z[1] == g.min ? _('below %s').format(number(z[2])) : _('above %s').format(number(z[1]));
+				});
+
+				return E('span', {}, [
+					E('i', { 'class': 'xpon-zone xpon-' + tone }), E('b', {}, zoneNames[tone]), ' ', '%s %s'.format(ranges.join(', '), g.unit)
+				]);
+			})),
+			E('p', { 'class': 'xpon-note' }, g.limits ? _('Limits: thresholds of the transceiver') : g.note)
 		]);
+	},
+
+	/*
+	 * The readings of the optical module: the gauges for the light, then its
+	 * temperature, laser current and supply. The hard limits of these three are
+	 * the operating conditions of the GN25L95 laser driver.
+	 */
+	gauges: function(rx, tx, temperature, current, voltage) {
+		return [ rx, tx, {
+			title: _('Temperature'), value: temperature, unit: '°C', digits: 1, min: -50, max: 100,
+			safe: [ 0, 70 ], hard: [ -40, 95 ], empty: _('No measurement'),
+			note: _('Normal: commercial temperature range. Alarm: limits of the laser driver')
+		}, {
+			title: _('Laser bias current'), value: tx.value == null ? null : current, unit: 'mA', digits: 1, min: 0, max: 120,
+			safe: [ 1, 80 ], hard: [ 1, 100 ], empty: _('Transmitter off'),
+			note: _('Alarm: limits of the laser driver. Warning: last 20 mA. Increases as the laser ages')
+		}, {
+			title: _('Supply voltage'), value: voltage, unit: 'V', digits: 2, min: 2.8, max: 3.8,
+			safe: [ 3.135, 3.465 ], hard: [ 2.97, 3.63 ], empty: _('No measurement'),
+			note: _('Normal: 3.3 V ± 5 %. Alarm: beyond ± 10 %, limits of the laser driver')
+		} ];
+	},
+
+	optics: function(rx, tx, temperature, current, voltage) {
+		return E('div', { 'class': 'xpon-gauges' }, this.gauges(rx, tx, temperature, current, voltage).map(this.gauge, this));
+	},
+
+	/* A number from the driver in thousandths or millionths; null without one. */
+	reading: function(value, div) {
+		return value == null || value === '' ? null : Number(value) / div;
 	},
 
 	/* @items: [ label, title ] pairs; stages before @current are done, and so is the last one. */
@@ -181,7 +249,7 @@ return baseclass.extend({
 	annotate: function(option, kind, now) {
 		option.description = (option.description || '') +
 			'<div class="xpon-meta"><span class="xpon-cost xpon-cost-%s">%s</span>%s</div>'.format(kind, costs[kind][0],
-				now == null || now === '' ? '' : '<span>%s <strong>%h</strong></span>'.format(_('In use now:'), now));
+				now == null || now === '' ? '' : '<span>%s <strong>%h</strong></span>'.format(_('Currently in use:'), now));
 	},
 
 	/* The meaning of the badges, below the description of the form. */
@@ -208,9 +276,8 @@ return baseclass.extend({
 	report: function() {
 		var downloadFile = this.download;
 
-		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, _('Diagnostics')),
-			E('p', {}, _('Collects the PON state, settings and the kernel log into one text file to attach to a bug report. Serial numbers, passwords and LOIDs are masked.')),
+		return this.section(_('Diagnostic report'), [
+			E('p', {}, _('Collects the PON state, the settings and the kernel log in a text file for a fault report. Serial numbers, passwords and LOIDs are masked.')),
 			E('div', { 'class': 'xpon-actions' }, E('button', {
 				'class': 'cbi-button cbi-button-action',
 				'type': 'button',
@@ -218,7 +285,7 @@ return baseclass.extend({
 					return fs.exec_direct('/usr/sbin/xpon-report', [ '-o', '-' ]).then(function(text) {
 						downloadFile(text, 'xpon-report-%s.txt'.format(new Date().toISOString().replace(/[:.]/g, '-')), 'text/plain');
 					}).catch(function(e) {
-						ui.addNotification(null, E('p', _('Could not collect the report: %s').format(e.message || e)), 'error');
+						ui.addNotification(null, E('p', _('Cannot create the report: %s').format(e.message || e)), 'error');
 					});
 				})
 			}, _('Download diagnostic report')))

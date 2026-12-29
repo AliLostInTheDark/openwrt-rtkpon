@@ -6,6 +6,9 @@
 				"xpon.public": [
 					"status"
 				],
+				"xpon.agent": [
+					"history"
+				],
 				"omci.agent": [
 					"status",
 					"class_list",
@@ -17,6 +20,12 @@
 				],
 				"omci.vlan": [
 					"status"
+				],
+				"network.device": [
+					"status"
+				],
+				"system": [
+					"board"
 				]
 			},
 			"file": {

@@ -46,30 +46,30 @@ return view.extend({
 		var m, s, o;
 
 		m = new form.Map('epon', _('EPON OAM Configuration'),
-			_('IEEE 802.3ah and China Telecom (CTC) extended OAM settings. Each option indicates when a saved change takes effect on the OLT.'));
+			_('IEEE 802.3ah OAM and China Telecom (CTC) extended OAM settings. Each option shows when a saved change takes effect.'));
 		s = m.section(form.NamedSection, 'main', 'epon', _('Authentication'));
 		o = s.option(form.Flag, 'enabled', _('Enable IEEE 802.3ah OAM'),
-			_('Respond to OLT OAM discovery and provisioning. Without OAM, MPCP registration completes but user service remains down.'));
+			_('Responds to the OAM discovery and provisioning of the OLT. Without OAM, the MPCP registration completes, but the service remains down.'));
 		o.default = '1';
-		o = s.option(form.Flag, 'active_discovery', _('Active OAM Discovery'),
-			_('Initiate IEEE 802.3ah OAM discovery instead of waiting for the OLT. Keep disabled unless OAM discovery stalls after MPCP registration.'));
+		o = s.option(form.Flag, 'active_discovery', _('Active OAM discovery'),
+			_('Initiates the OAM discovery (active mode) instead of waiting for the OLT (passive mode). Enable it only if the discovery does not complete after the MPCP registration.'));
 		o.default = '0';
-		o = s.option(form.Value, 'onu_mac', _('ONU MAC Address'),
-			_('LLID 0 MAC address registered with the OLT. Leave empty to use the factory MAC address. Changes take effect on the next MPCP registration.'));
+		o = s.option(form.Value, 'onu_mac', _('ONU MAC address'),
+			_('MAC address used in the MPCP registration of LLID 0. Leave empty to use the factory MAC address. Changes take effect at the next MPCP registration.'));
 		o.datatype = 'macaddr';
 		limitLength(o, 17);
 		o = s.option(form.Value, 'loid', _('LOID'),
-			_('Logical ONU ID provisioned on the OLT (up to 24 ASCII characters).'));
+			_('Logical ONU ID as provisioned on the OLT. Up to 24 ASCII characters.'));
 		asciiField(o, 24);
-		o = s.option(form.Value, 'loid_password', _('LOID Password'),
-			_('Logical ONU ID password (up to 12 ASCII characters).'));
+		o = s.option(form.Value, 'loid_password', _('LOID password'),
+			_('Password of the logical ONU ID. Up to 12 ASCII characters.'));
 		o.password = true;
 		asciiField(o, 12);
 
 		s = m.section(form.NamedSection, 'main', 'epon', _('LAN VLAN'));
-		o = s.option(form.ListValue, 'vlan_mode', _('VLAN Mode'),
-			_('OLT Managed applies the CTC Port VLAN mode from the OLT; Transparent passes frames unmodified; Tagged adds the VLAN ID below upstream and strips it downstream.'));
-		o.value('olt', _('OLT Managed'));
+		o = s.option(form.ListValue, 'vlan_mode', _('VLAN mode'),
+			_('OLT managed: the CTC port VLAN mode set by the OLT applies. Transparent: frames are forwarded unmodified. Tagged: the VLAN tag below is added upstream and removed downstream.'));
+		o.value('olt', _('OLT managed'));
 		o.value('transparent', _('Transparent'));
 		o.value('tag', _('Tagged'));
 		o.default = 'olt';
@@ -77,38 +77,38 @@ return view.extend({
 		o.datatype = 'range(1,4094)';
 		o.depends('vlan_mode', 'tag');
 
-		s = m.section(form.NamedSection, 'main', 'epon', _('ONU Identity'),
-			_('Reported to the OLT via CTC ONU Serial Number attributes. Leave empty to use built-in defaults.'));
+		s = m.section(form.NamedSection, 'main', 'epon', _('ONU identification'),
+			_('Reported to the OLT in the CTC attribute ONU Serial Number. Leave empty to use the default values.'));
 		o = s.option(form.Value, 'vendor_id', _('Vendor ID'), _('Up to 4 ASCII characters.'));
 		asciiField(o, 4);
 		o = s.option(form.Value, 'model', _('Model'), _('Up to 4 ASCII characters.'));
 		asciiField(o, 4);
-		o = s.option(form.Value, 'hardware_version', _('Hardware Version'), _('Up to 8 ASCII characters.'));
+		o = s.option(form.Value, 'hardware_version', _('Hardware version'), _('Up to 8 ASCII characters.'));
 		asciiField(o, 8);
-		o = s.option(form.Value, 'software_version', _('Software Version'), _('Up to 16 ASCII characters.'));
+		o = s.option(form.Value, 'software_version', _('Software version'), _('Up to 16 ASCII characters.'));
 		asciiField(o, 16);
-		o = s.option(form.Value, 'extended_model', _('Extended Model'),
-			_('Reported on CTC 3.0 links (up to 16 ASCII characters).'));
+		o = s.option(form.Value, 'extended_model', _('Extended model'),
+			_('Reported with CTC OAM version 3.0. Up to 16 ASCII characters.'));
 		asciiField(o, 16);
 
-		s = m.section(form.NamedSection, 'main', 'epon', _('Emulated ONU Identity'),
-			_('Optional OAM identifiers copied from a replaced ONU. Leave empty to advertise this device\'s native identifiers.'));
-		o = s.option(form.Value, 'oam_oui', _('OAM OUI'), _('6 hexadecimal digits (e.g. b48618).'));
+		s = m.section(form.NamedSection, 'main', 'epon', _('Emulated ONU identification'),
+			_('OAM identifiers of the ONU that this device replaces. Leave empty to report the identifiers of this device.'));
+		o = s.option(form.Value, 'oam_oui', _('OAM OUI'), _('6 hexadecimal digits, for example b48618.'));
 		hexField(o, 6);
-		o = s.option(form.Value, 'oam_vendor_info', _('OAM Vendor-Specific Info'), _('8 hexadecimal digits.'));
+		o = s.option(form.Value, 'oam_vendor_info', _('OAM vendor-specific information'), _('8 hexadecimal digits.'));
 		hexField(o, 8);
 		o = s.option(form.Value, 'chipset_id', _('CTC Chipset ID'), _('16 hexadecimal digits.'));
 		hexField(o, 16);
 
-		s = m.section(form.NamedSection, 'main', 'epon', _('VSOL Inter-Authentication'),
-			_('Shared secret used by VSOL OLTs to derive the authentication key from the ONU MAC address. Leave empty unless required by the OLT.'));
-		o = s.option(form.Value, 'interauth_secret', _('Shared Secret'), _('Up to 64 ASCII characters.'));
+		s = m.section(form.NamedSection, 'main', 'epon', _('VSOL inter-authentication'),
+			_('Shared secret from which VSOL OLTs derive the authentication key, together with the ONU MAC address. Leave empty unless the OLT requires it.'));
+		o = s.option(form.Value, 'interauth_secret', _('Shared secret'), _('Up to 64 ASCII characters.'));
 		o.password = true;
 		asciiField(o, 64);
 
 		s = m.section(form.NamedSection, 'main', 'epon', _('Logging'));
-		o = s.option(form.ListValue, 'debug', _('Log Level'),
-			_('Normal logs state transitions and errors; Debug also logs unsupported OLT requests, churning key updates, and VLAN changes.'));
+		o = s.option(form.ListValue, 'debug', _('Log level'),
+			_('Normal: state transitions and errors. Debug: additionally unsupported requests of the OLT, churning key updates and VLAN changes.'));
 		o.value('0', _('Normal'));
 		o.value('1', _('Debug'));
 

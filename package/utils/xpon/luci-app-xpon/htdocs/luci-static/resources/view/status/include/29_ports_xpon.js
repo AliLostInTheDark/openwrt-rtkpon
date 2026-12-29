@@ -1,7 +1,10 @@
 'use strict';
 'require baseclass';
 'require rpc';
-'require network';
+'require xpon.ports as ports';
+'require xpon.widgets as widgets';
+
+/* The sockets of the device on the status overview, in place of LuCI's own list of ports. */
 
 const callStatus = rpc.declare({
 	object: 'xpon.public',
@@ -9,50 +12,37 @@ const callStatus = rpc.declare({
 	expect: { '': {} }
 });
 
+function ponPort(ddm, up) {
+	var rx = widgets.dbm(ddm.rx_nw), tx = widgets.dbm(ddm.tx_nw);
+
+	return {
+		detail: [
+			rx == null ? _('Loss of signal') : 'RX %.2f dBm'.format(rx),
+			tx == null ? _('Transmitter off') : 'TX %.2f dBm'.format(tx)
+		].join(', '),
+		tone: up ? 'ok' : rx == null ? 'bad' : 'warn',
+		state: up ? _('Online') : rx == null ? _('Loss of signal') : _('Offline')
+	};
+}
+
 return baseclass.extend({
-	title: '',
+	title: _('Ports'),
 
 	load: function() {
 		return Promise.all([
 			L.resolveDefault(callStatus(), {}),
-			L.resolveDefault(network.getDevices(), [])
+			ports.devices(),
+			widgets.style()
 		]);
 	},
 
 	render: function(data) {
-		var status = (data && data[0]) || {};
-		var devs = (data && data[1]) || [];
-		var pon0 = devs.filter(function(d) { return d.getName() == 'pon0'; })[0];
-		var up = pon0 ? pon0.getCarrier() : false;
-		var mode = status.mode;
+		var status = data[0], devices = data[1];
 
-		document.querySelectorAll('.ifacebox').forEach(function(box) {
-			var head = box.querySelector('.ifacebox-head');
-			var body = box.querySelector('.ifacebox-body');
-			var img = body && body.querySelector('img');
-			if (!head || !body || !img || head.textContent.trim() != 'pon0')
-				return;
+		if (!devices.pon0)
+			return null;
 
-			img.src = L.resource('xpon/pon_%s.svg').format(up ? 'up' : 'down');
-			var label = body.lastChild;
-			if (!label || label.nodeType !== 3)
-				return;
-
-			if (!up) {
-				label.textContent = _('no link');
-			} else if (mode == 'gpon') {
-				var span = E('span', {
-					'title': _('GPON nominal optical line rate: 2.488 Gbit/s downstream, 1.244 Gbit/s upstream')
-				}, [ '2.5\u202fGbE' ]);
-				body.replaceChild(span, label);
-			} else if (mode == 'epon') {
-				var wspan = E('span', {
-					'title': _('EPON nominal optical line rate: 1.25 Gbit/s both ways, 1 Gbit/s of data')
-				}, [ '1\u202fGbE' ]);
-				body.replaceChild(wspan, label);
-			}
-		});
-
-		return null;
+		return E('div', { 'class': 'xpon-page xpon-overview' },
+			ports.tiles(ponPort(status.ddm || {}, devices.pon0.carrier), devices, status.mode == 'epon' ? 'epon' : 'gpon'));
 	}
 });

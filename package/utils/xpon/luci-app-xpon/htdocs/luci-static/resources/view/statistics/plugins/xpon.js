@@ -3,8 +3,8 @@
 'require form';
 
 return baseclass.extend({
-	title: _('xPON Optical Telemetry Plugin Configuration'),
-	description: _('The xpon plugin collects SFF-8472 optical transceiver DDM telemetry (RX/TX optical power, BOSA temperature, laser bias current, and supply voltage) through the hwmon device of the PON interface (/sys/class/net/<device>/device/hwmon).'),
+	title: _('PON Optical Transceiver Plugin Configuration'),
+	description: _('The xpon plugin collects the diagnostic values of the optical transceiver (SFF-8472): received and transmitted optical power, temperature, laser bias current and supply voltage. The source is the hwmon device of the PON interface (/sys/class/net/<device>/device/hwmon).'),
 
 	addFormOptions(s) {
 		let o;
@@ -20,6 +20,6 @@ return baseclass.extend({
 	},
 
 	configSummary(section) {
-		return _('Monitoring xPON optical telemetry on %s').format(section.Device || 'pon0');
+		return _('Monitoring the optical transceiver of %s').format(section.Device || 'pon0');
 	}
 });

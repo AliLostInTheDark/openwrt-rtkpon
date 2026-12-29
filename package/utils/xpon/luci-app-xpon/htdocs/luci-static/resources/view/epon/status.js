@@ -1,19 +1,20 @@
 'use strict';
 'require view';
 'require poll';
-'require dom';
 'require fs';
 'require uci';
 'require ui';
+'require xpon.history as history';
+'require xpon.ports as ports';
 'require xpon.widgets as widgets';
 
 var DEV = '/sys/class/net/pon0/device/';
 var ROGUE = '/etc/xpon-rogue';
 
 var authReasons = {
-	1: _('LOID not found on the OLT'),
-	2: _('Wrong password'),
-	3: _('LOID already in use')
+	1: _('LOID does not exist on the OLT'),
+	2: _('LOID password incorrect'),
+	3: _('LOID already in use (conflict)')
 };
 
 function text(value) {
@@ -35,7 +36,7 @@ function parseState(raw) {
 function oamText(s) {
 	switch (s.oam) {
 	case 'send_any': return _('Up');
-	case 'send_local_remote': return _('Discovering');
+	case 'send_local_remote': return _('Discovery in progress');
 	default: return s.registered ? _('Waiting for the OLT') : _('Down');
 	}
 }
@@ -50,74 +51,61 @@ function authText(s) {
 }
 
 function vlanText(s) {
-	var modes = [ _('Transparent'), _('Tag'), _('Translation'), _('N:1 aggregation'), _('Trunk') ];
+	var modes = [ _('Transparent'), _('Tagged'), _('Translation'), _('N:1 aggregation'), _('Trunk') ];
 	var olt = (modes[s.vlan_mode] || '-') + (s.vlan_mode ? ', VLAN %d'.format(s.vlan_default) : '');
 
 	if (s.vlan_override && s.vlan_override != 'olt')
-		return _('%s (OLT asks for: %s)').format(s.vlan_override == 'tag' ? _('Tag, set locally') : _('Transparent, set locally'), olt);
+		return _('%s (requested by the OLT: %s)').format(s.vlan_override == 'tag' ? _('Tagged, set locally') : _('Transparent, set locally'), olt);
 	return olt;
-}
-
-/* bosa_ddm: SFF-8472 values in nW, uA, uV and m°C. */
-function dbm(nw) {
-	return +nw > 0 ? '%.2f dBm'.format(10 * Math.log10(nw / 1e6)) : '-';
-}
-
-function opticsText(d) {
-	if (d.rx_nw == null)
-		return '-';
-	return _('RX %s, TX %s, bias %.1f mA, %.1f °C, %.2f V').format(
-		dbm(d.rx_nw), dbm(d.tx_nw), d.bias_ua / 1000, d.temp_mc / 1000, d.vcc_uv / 1e6);
 }
 
 /* Bring-up order: light, MPCP registration, OAM discovery, LOID check, service. */
 var bringUp = [
-	[ _('Light'), _('Optical signal') ], [ _('MPCP'), _('Registration') ],
-	[ _('OAM'), _('Discovery') ], [ _('Auth'), _('LOID check') ], [ _('Service'), _('Up') ]
+	[ _('Signal'), _('Optical signal') ], [ _('MPCP'), _('Registration') ],
+	[ _('OAM'), _('Discovery') ], [ _('Authentication'), _('LOID') ], [ _('Service'), _('Up') ]
 ];
 
 function stage(s, hw) {
 	if (hw.signal != '1')
-		return [ 0, true, _('No light from the OLT: check the fibre and its connectors.') ];
+		return [ 0, true, _('Loss of signal (LOS): no optical signal from the OLT. Check the fibre and the connectors.') ];
 	if (!(+hw.registered & 1))
 		return hw.nack_silent == '1' ?
-			[ 1, true, _('The OLT refused the registration; the ONU stays silent for 60 s, then tries again.') ] :
-			[ 1, false, _('Light present; registering with the OLT (MPCP).') ];
+			[ 1, true, _('Registration rejected by the OLT (REGISTER with NACK). The ONU retries after 60 s.') ] :
+			[ 1, false, _('Optical signal present. MPCP registration in progress.') ];
 	if (s.oam != 'send_any')
-		return [ 2, false, _('Registered as LLID 0; discovering OAM with the OLT.') ];
+		return [ 2, false, _('MPCP registration completed. OAM discovery in progress.') ];
 	if (s.auth == 'failed')
-		return [ 3, true, _('The OLT rejected the LOID: %s.').format(authReasons[s.auth_fail_reason] || _('unknown reason')) ];
+		return [ 3, true, _('LOID authentication rejected by the OLT: %s.').format(authReasons[s.auth_fail_reason] || _('unknown reason')) ];
 	if (s.auth == 'sent')
-		return [ 3, false, _('Waiting for the OLT to accept the LOID.') ];
-	return [ 4, false, _('OAM link up with OLT %s; the service is up.').format(text(s.olt_mac)) ];
+		return [ 3, false, _('LOID sent. Waiting for the authentication result of the OLT.') ];
+	return [ 4, false, _('OAM link established with OLT %s. The service is up.').format(text(s.olt_mac)) ];
 }
 
-function line(s, hw, ddm, limits) {
-	var st = stage(s, hw);
-
-	return E([], [
-		E('h4', {}, _('Bring-up')),
-		widgets.stages(bringUp, st[0], st[1], st[2]),
-		E('div', { 'class': 'xpon-grid' }, [
-			widgets.panel(widgets.gauge({
-				title: _('Receive'), value: widgets.dbm(ddm.rx_nw), limits: limits.rx,
-				min: -35, max: -5, lo: -27, hi: -3, loName: _('sensitivity'), hiName: _('overload'), near: 2,
-				note: _('PX20+ receive window, -27 to -3 dBm'), empty: _('No light'), emptyBad: true
-			})),
-			widgets.panel(widgets.gauge({
-				title: _('Transmit'), value: widgets.dbm(ddm.tx_nw), limits: limits.tx,
-				min: -4, max: 6, lo: -1, hi: 4, loName: _('minimum'), hiName: _('maximum'), near: 0.5,
-				note: _('PX20 launch power, -1 to 4 dBm'), empty: _('Laser off')
-			}))
-		])
-	]);
+/* bosa_ddm: SFF-8472 values in nW, uA, uV and m°C. */
+function gauges(ddm, limits) {
+	return [ {
+		title: _('Received optical power'), wavelength: '1490 nm', value: widgets.dbm(ddm.rx_nw), limits: limits.rx,
+		unit: 'dBm', digits: 2, min: -30, max: 0, safe: [ -25, -5 ], hard: [ -27, -3 ],
+		note: _('Receiver: -27 to -3 dBm (1000BASE-PX20+)'), empty: _('Loss of signal'), emptyBad: true
+	}, {
+		title: _('Transmitted optical power'), wavelength: '1310 nm', value: widgets.dbm(ddm.tx_nw), limits: limits.tx,
+		unit: 'dBm', digits: 2, min: -4, max: 6, safe: [ -0.5, 3.5 ], hard: [ -1, 4 ],
+		note: _('Average launch power: -1 to 4 dBm (1000BASE-PX20)'), empty: _('Transmitter off')
+	} ];
 }
 
-function row(label, value) {
-	return E('tr', { 'class': 'tr' }, [
-		E('td', { 'class': 'td left', 'width': '33%' }, label),
-		E('td', { 'class': 'td left' }, value)
-	]);
+function ponPort(st, light) {
+	var level = widgets.level(light[0]);
+	var detail = light.map(function(g, i) {
+		return g.value == null ? g.empty : '%s %s dBm'.format(i ? 'TX' : 'RX', g.value.toFixed(2));
+	}).join(', ');
+
+	if (st[1])
+		return { detail: detail, tone: 'bad', state: st[0] == 0 ? _('Loss of signal') : _('Registration rejected') };
+	if (st[0] < 4)
+		return { detail: detail, tone: 'warn', state: _('Registration in progress') };
+	return level[1] == 'xpon-ok' ? { detail: detail, tone: 'ok', state: _('Online') } :
+		{ detail: detail, tone: 'warn', state: level[0] };
 }
 
 return view.extend({
@@ -131,6 +119,8 @@ return view.extend({
 			L.resolveDefault(fs.read(DEV + 'tx_hold'), null),	/* 5 */
 			L.resolveDefault(fs.stat(ROGUE), null),
 			widgets.limits(),
+			ports.devices(),
+			ports.model(),
 			widgets.style()
 		]);
 	},
@@ -140,23 +130,19 @@ return view.extend({
 		return L.resolveDefault(fs.remove(ROGUE), null).then(function() {
 			return fs.write(DEV + 'tx_hold', '0');
 		}).then(function() {
-			ui.addNotification(null, E('p', _('Transmitter hold released.')), 'info');
+			ui.addNotification(null, E('p', _('The transmitter has been enabled.')), 'info');
 		}).catch(function(e) {
-			ui.addNotification(null, E('p', _('Could not release the hold: %s').format(e.message)), 'error');
+			ui.addNotification(null, E('p', _('Cannot enable the transmitter: %s').format(e.message)), 'error');
 		});
 	},
 
-	renderTable: function(data) {
-		var mode = uci.get('xpon', 'main', 'mode') || 'gpon';
-		var s = {}, hw = parseState(data[2]);
+	/* The parts of the page: sockets, optics, and the bring-up with its details. */
+	parts: function(data) {
+		var s = {}, hw = parseState(data[2]), ddm = parseState(data[3]);
+		var tx, st, light = gauges(ddm, data[7]);
 
 		try { s = JSON.parse(data[1] || '{}'); } catch (e) { s = {}; }
-
-		if (mode != 'epon')
-			return E('div', { 'class': 'alert-message warning' },
-				_('The PON interface is currently operating in GPON mode. Switch modes under PON → PON Mode.'));
-
-		var tx;
+		st = stage(s, hw);
 
 		if (text(data[5]).trim() == '1')
 			tx = E('span', {}, [
@@ -164,48 +150,74 @@ return view.extend({
 				' ',
 				E('button', {
 					'class': 'btn cbi-button cbi-button-negative',
+					'disabled': !L.hasViewPermission() || null,
 					'click': ui.createHandlerFn(this, 'handleRelease')
-				}, _('Release'))
+				}, _('Enable'))
 			]);
 		else
-			tx = data[4] == null ? '-' : text(data[4]).trim() == '1' ? _('Enabled') : _('Off');
+			tx = data[4] == null ? '-' : text(data[4]).trim() == '1' ? _('Enabled') : _('Disabled');
 
-		return E([], [ line(s, hw, parseState(data[3]), data[7] || {}), E('table', { 'class': 'table' }, [
-			row(_('Optical Transmitter'), tx),
-			row(_('Optical Holdover'), +hw.holdover_ms > 0 ? _('%d ms').format(hw.holdover_ms) : _('Off')),
-			row(_('Quiet-Zone Backoff (MPCP NACK)'), hw.nack_silent == '1' ? _('Active') : _('Inactive')),
-			row(_('Optical Signal'), hw.signal == '1' ? _('Present') : _('LOS')),
-			row(_('Optical Telemetry'), opticsText(parseState(data[3]))),
-			row(_('Downstream Sync'), hw.sync == '1' ? _('Locked') : _('Unlocked')),
-			row(_('MPCP Registration'), (+hw.registered & 1) ? _('Registered') : _('Unregistered')),
-			row(_('IEEE 802.3ah OAM Link'), oamText(s)),
-			row(_('CTC Extended OAM'), s.ctc == 'ok' ? _('Version 0x%02X').format(s.ctc_version) : text(s.ctc)),
-			row(_('LOID Authentication'), authText(s)),
-			row(_('VSOL Inter-Authentication'), {
-				'off': _('Off'), 'not-asked': _('Not requested by the OLT'),
-				'ok': _('Accepted'), 'mismatch': _('Key mismatch — verify shared secret and ONU MAC address')
-			}[s.interauth] || '-'),
-			row(_('OLT MAC Address'), s.oam == 'send_any' ? text(s.olt_mac) : '-'),
-			row(_('ONU MAC Address'), text(s.onu_mac || hw.mac)),
-			row(_('LAN VLAN'), vlanText(s)),
-			row(_('OAMPDUs Received / Transmitted'), '%s / %s'.format(text(s.rx_pdus), text(s.tx_pdus))),
-			row(_('Unsupported Attributes Requested'), text(s.unknown_leaves))
-		]) ]);
+		return [
+			ports.panel(data[9], _('EPON'), ponPort(st, light), data[8], 'epon'),
+			widgets.optics(light[0], light[1], widgets.reading(ddm.temp_mc, 1e3),
+				widgets.reading(ddm.bias_ua, 1e3), widgets.reading(ddm.vcc_uv, 1e6)),
+			E('div', {}, [
+				widgets.stages(bringUp, st[0], st[1], st[2]),
+				widgets.rows([
+					[ _('Optical transmitter'), tx ],
+					[ _('Holdover'), +hw.holdover_ms > 0 ? _('%d ms').format(hw.holdover_ms) : _('Disabled') ],
+					[ _('Silence time after a registration NACK'), hw.nack_silent == '1' ? _('Active') : _('Inactive') ],
+					[ _('Optical signal'), hw.signal == '1' ? _('Present') : _('Loss of signal') ],
+					[ _('Downstream synchronization'), hw.sync == '1' ? _('Synchronized') : _('Not synchronized') ],
+					[ _('MPCP registration'), (+hw.registered & 1) ? _('Registered') : _('Not registered') ],
+					[ _('IEEE 802.3ah OAM link'), oamText(s) ],
+					[ _('CTC extended OAM'), s.ctc == 'ok' ? _('Version 0x%02X').format(s.ctc_version) : text(s.ctc) ],
+					[ _('LOID authentication'), authText(s) ],
+					[ _('VSOL inter-authentication'), {
+						'off': _('Disabled'), 'not-asked': _('Not requested by the OLT'),
+						'ok': _('Accepted'), 'mismatch': _('Key mismatch. Check the shared secret and the ONU MAC address.')
+					}[s.interauth] || '-' ],
+					[ _('OLT MAC address'), s.oam == 'send_any' ? text(s.olt_mac) : '-' ],
+					[ _('ONU MAC address'), text(s.onu_mac || hw.mac) ],
+					[ _('LAN VLAN'), vlanText(s) ],
+					[ _('OAMPDUs received / transmitted'), '%s / %s'.format(text(s.rx_pdus), text(s.tx_pdus)) ],
+					[ _('Unsupported attributes requested'), text(s.unknown_leaves) ]
+				].map(function(r) { return widgets.row(r[0], r[1]); }))
+			])
+		];
 	},
 
 	render: function(data) {
-		var node = E('div', { 'class': 'cbi-section' }, this.renderTable(data));
+		var descr = E('div', { 'class': 'cbi-map-descr' }, _('The ONU registers with the OLT by MPCP (IEEE 802.3ah). OAM discovery and LOID authentication (CTC) follow before the service is up.'));
+		var nodes, draw;
+
+		if (uci.get('xpon', 'main', 'mode') != 'epon')
+			return widgets.page([ E('h2', {}, _('EPON Status')), descr, E('div', { 'class': 'alert-message warning' },
+				_('The PON interface operates in GPON mode. The mode is selected under PON → PON Mode.')) ]);
+
+		nodes = [ E('div'), E('div'), E('div') ];
+		draw = L.bind(function() {
+			this.parts(data).forEach(function(part, i) { widgets.refresh(nodes[i], part); });
+		}, this);
+		draw();
 
 		poll.add(L.bind(function() {
-			return this.load().then(L.bind(function(fresh) {
-				dom.content(node, this.renderTable(fresh));
-			}, this));
+			return this.load().then(function(fresh) {
+				data = fresh;
+				draw();
+			});
 		}, this), 10);
 
 		return widgets.page([
-			E('h2', {}, _('EPON Status')),
-			E('div', { 'class': 'cbi-map-descr' }, _('IEEE 802.3ah MPCP registration runs in hardware; OAM discovery and CTC LOID authentication then bring up the data service.')),
-			node
+			E('div', { 'class': 'xpon-head' }, [
+				E('h2', {}, _('EPON Status')),
+				E('div', { 'class': 'xpon-tools' }, [ E('span', {}, _('Connector')), ports.selector(draw) ])
+			]),
+			descr,
+			nodes[0],
+			E('div', { 'class': 'xpon-section' }, [ E('h3', {}, _('Optical transceiver')), nodes[1] ]),
+			widgets.section(_('Registration and OAM'), nodes[2]),
+			history.section(function() { return gauges({}, data[7]); })
 		]);
 	},
 

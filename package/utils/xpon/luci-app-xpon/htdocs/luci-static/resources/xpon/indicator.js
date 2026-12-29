@@ -34,7 +34,7 @@ function parse(raw) {
 
 function power(nw) {
 	var dbm = widgets.dbm(nw);
-	return dbm == null ? _('no light') : '%.1f dBm'.format(dbm);
+	return dbm == null ? _('loss of signal') : '%.1f dBm'.format(dbm);
 }
 
 function gpon() {
@@ -57,13 +57,13 @@ function epon() {
 
 		try { oam = JSON.parse(data[2] || '{}'); } catch (e) {}
 		if (hw.signal != '1')
-			stage = _('no light');
+			stage = _('loss of signal');
 		else if (!(+hw.registered & 1))
-			stage = _('registering');
+			stage = _('activation in progress');
 		else if (oam.oam != 'send_any')
 			stage = _('OAM down');
 		else if (oam.auth == 'failed' || oam.auth == 'sent')
-			stage = _('LOID check');
+			stage = _('LOID authentication');
 		else
 			return [ 'EPON · %s'.format(power(ddm.rx_nw)), true ];
 

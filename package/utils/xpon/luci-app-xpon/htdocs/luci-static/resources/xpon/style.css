@@ -1,48 +1,56 @@
 /*
- * The PON pages: one filled surface for each section, with the type and the
- * spacing of Material Design 3. Text, lines and surfaces are shades of the text
- * colour that the theme sets, and each status colour is mixed with it, so that
- * they keep their contrast on a light and on a dark background in any theme.
+ * The PON pages, drawn like the scales and sockets of a test instrument: thin
+ * lines and small corners, and colour only for a state. Text, lines and surfaces
+ * are shades of the text colour that the theme sets, and each status colour is
+ * mixed with it, so that they keep their contrast on a light and on a dark
+ * background in any theme.
  */
 :root {
-	--xpon-ok: #1e8e3e;
-	--xpon-warn: #e37400;
-	--xpon-bad: #d93025;
-	--xpon-info: #1a73e8;
-	--xpon-idle: #80868b;
-	--xpon-accent: var(--primary-color-medium, var(--main-color, #1a73e8));
-	--xpon-surface: color-mix(in srgb, currentColor 6%, transparent);
+	--xpon-ok: #15803d;
+	--xpon-warn: #d97706;
+	--xpon-bad: #dc2626;
+	--xpon-info: #0284c7;
+	--xpon-idle: #808790;
+	--xpon-green: #2ea043;
+	--xpon-blue: #2563eb;
+	--xpon-yellow: #eab308;
+	--xpon-dark: #17202e;
+	--xpon-accent: var(--primary-color-medium, var(--main-color, #0284c7));
+	--xpon-surface: color-mix(in srgb, currentColor 3%, transparent);
+	--xpon-bar: color-mix(in srgb, currentColor 6%, transparent);
 	--xpon-muted: color-mix(in srgb, currentColor 76%, transparent);
-	--xpon-line: color-mix(in srgb, currentColor 16%, transparent);
-	--xpon-check: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 18 4 12.5l1.5-1.5 4 4L18.5 6 20 7.5z"/></svg>');
-	--xpon-alert: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 5h2v7h-2zm0 8.5h2v2h-2z"/></svg>');
+	--xpon-line: color-mix(in srgb, currentColor 13%, transparent);
+	--xpon-border: color-mix(in srgb, currentColor 22%, transparent);
 	--xpon-chevron: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6-1.4-1.4L12.2 12 7.6 7.4z"/></svg>');
 }
 
-.xpon-page { container: xpon-page / inline-size; }
+.xpon-page { container: xpon-page / inline-size; padding-bottom: 24px; }
 :where(.xpon-page) p { margin: 0 0 12px; }
-.xpon-page > :is(p, .cbi-map-descr), .xpon-page .cbi-section > p { max-width: 110ch; }
-.xpon-page h3 { font-size: 18px; line-height: 24px; }
-.xpon-page h4, .xpon-page h5 { margin: 20px 0 8px; font-size: 14px; line-height: 20px; }
-.xpon-page .cbi-section h4:first-child { margin-top: 0; }
+:where(.xpon-panel, .xpon-panel > div) > p:last-child { margin-bottom: 0; }
+.xpon-page > :is(p, .cbi-map-descr), .xpon-page :is(.cbi-section, .xpon-panel) > p { max-width: 110ch; }
+.xpon-page h3 { font-size: 16px; line-height: 24px; }
+.xpon-page :is(h4, h5) { margin: 0 0 8px; font-size: 14px; line-height: 20px; }
 .xpon-page :is(h3, h4, h5) { padding: 0; border: 0; font-weight: 600; }
 
-/* Surfaces, in place of what the theme draws around a section */
+/* A section is a title and a box; the theme's own frame around both goes. */
 .xpon-page > :is(h2, .cbi-map-descr) { padding: 0; border: 0; background: none; box-shadow: none; }
 .xpon-page > h2 { margin-bottom: 8px; }
 .xpon-page > .cbi-map-descr { margin: 0 0 16px; }
-.xpon-page .cbi-section, .xpon-panel { box-sizing: border-box; min-width: 0; margin: 0 0 16px; padding: 20px 24px; border: 0; border-radius: 16px; background: var(--xpon-surface); box-shadow: none; }
-.xpon-page .cbi-section .cbi-section { margin: 24px 0 0; padding: 0; background: none; }
-.xpon-page .cbi-section > h3 { margin: 0 0 8px; padding: 0; border: 0; box-shadow: none; }
-.xpon-page .cbi-section .cbi-tabmenu { display: flex; flex-wrap: wrap; gap: 0; margin: 0 0 16px; padding: 0; border: 0; border-bottom: 1px solid var(--xpon-line); border-radius: 0; background: none; box-shadow: none; }
+.xpon-page .cbi-section, .xpon-section { min-width: 0; margin: 24px 0 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.xpon-page :is(.cbi-section, .xpon-section) > h3, .xpon-section > .xpon-head > h3 { margin: 0 0 8px; padding: 0; border: 0; background: none; box-shadow: none; }
+.xpon-section > .xpon-head { margin: 0 0 8px; }
+.xpon-section > .xpon-head > h3 { margin: 0; }
+.xpon-panel, .xpon-page .cbi-section > .cbi-section-node, .xpon-page .cbi-section > .xpon-scroll { box-sizing: border-box; min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--xpon-border); border-radius: 3px; background: var(--xpon-surface); box-shadow: none; }
+.xpon-page .cbi-section .cbi-tabmenu { display: flex; flex-wrap: wrap; gap: 0; margin: 0; padding: 0; border: 1px solid var(--xpon-border); border-radius: 3px 3px 0 0; background: var(--xpon-bar); box-shadow: none; }
+.xpon-page .cbi-section .cbi-tabmenu + .cbi-section-node { border-top: 0; border-radius: 0 0 3px 3px; }
 .xpon-page .cbi-section .cbi-tabmenu > li { height: auto; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
-.xpon-page .cbi-section .cbi-tabmenu > li > a { display: block; padding: 12px 16px; border: 0; border-radius: 0; background: none; color: inherit; line-height: 20px; }
-.xpon-page .cbi-section .cbi-tabmenu > .cbi-tab { box-shadow: inset 0 -3px var(--xpon-accent); font-weight: 600; }
-.xpon-page .cbi-section .cbi-tabmenu > .cbi-tab > a { color: color-mix(in srgb, var(--xpon-accent) 45%, currentColor); }
-.xpon-page .cbi-section .cbi-value:last-child { margin-bottom: 0; padding-bottom: 0; border: 0; }
-.xpon-page .cbi-section :is(.cbi-section-node, .cbi-section-node-tabbed, div[data-tab]) { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
-.xpon-page .cbi-section .xpon-panel { padding: 0; background: none; }
-.xpon-page .cbi-section .xpon-grid { gap: 24px 48px; margin: 24px 0; }
+.xpon-page .cbi-section .cbi-tabmenu > li > a { display: block; padding: 10px 16px; border: 0; border-radius: 0; background: none; color: inherit; line-height: 20px; }
+.xpon-page .cbi-section .cbi-tabmenu > .cbi-tab { box-shadow: inset 0 -2px currentColor; font-weight: 600; }
+.xpon-page .cbi-section div[data-tab] { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.xpon-page .cbi-tab-descr { margin: 0 0 16px; }
+.xpon-page .cbi-section-node .cbi-value { margin: 0; padding: 14px 0; border: 0; border-bottom: 1px solid var(--xpon-line); }
+.xpon-page .cbi-section-node .cbi-value:first-child { padding-top: 0; }
+.xpon-page .cbi-section-node .cbi-value:nth-last-child(1 of .cbi-value:not(.hidden)) { padding-bottom: 0; border: 0; }
 
 /* The pages are read-outs: an arrow, not the text I-beam, except where one types. */
 body[data-page^="admin-pon"] #maincontent { cursor: default; }
@@ -50,127 +58,236 @@ body[data-page^="admin-pon"] #maincontent :is(input:not([type=checkbox], [type=r
 body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, label[for], .cbi-button, .btn) { cursor: pointer; }
 
 /* Status colours */
-.xpon-ok, .xpon-cost-live, .xpon-stage.done { --xpon-tone: var(--xpon-ok); }
+.xpon-ok, .xpon-stage.done { --xpon-tone: var(--xpon-ok); }
 .xpon-warn, .xpon-cost-drop, .omci-origin-local { --xpon-tone: var(--xpon-warn); }
 .xpon-bad, .xpon-stage.fail { --xpon-tone: var(--xpon-bad); }
-.xpon-cost-next, .omci-origin-olt, .omci-origin-olt_written { --xpon-tone: var(--xpon-info); }
+.xpon-off { --xpon-tone: var(--xpon-idle); }
+.xpon-info, .omci-origin-olt, .omci-origin-olt_written { --xpon-tone: var(--xpon-info); }
 
-/* A state in words */
-.xpon-pill, .xpon-cost { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 8px; background: color-mix(in srgb, var(--xpon-tone, currentColor) 14%, transparent); color: color-mix(in srgb, var(--xpon-tone, currentColor) 30%, currentColor); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
-.xpon-pill:is(.xpon-ok, .xpon-warn, .xpon-bad) { padding-left: 8px; }
-:is(.xpon-pill, .xpon-verdict):is(.xpon-ok, .xpon-warn, .xpon-bad)::before { content: ""; flex: none; width: 16px; height: 16px; background: var(--xpon-tone); -webkit-mask: var(--xpon-alert) center / contain; mask: var(--xpon-alert) center / contain; }
-:is(.xpon-pill, .xpon-verdict).xpon-ok::before { -webkit-mask-image: var(--xpon-check); mask-image: var(--xpon-check); }
+/* A state in words. Only the setting that interrupts the service gets a badge. */
+.xpon-pill, .xpon-cost-drop { display: inline-block; padding: 1px 7px; border: 1px solid color-mix(in srgb, var(--xpon-tone, currentColor) 45%, transparent); border-radius: 2px; background: color-mix(in srgb, var(--xpon-tone, currentColor) 14%, transparent); color: color-mix(in srgb, var(--xpon-tone, currentColor) 30%, currentColor); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.xpon-cost { font-size: 12px; line-height: 16px; white-space: nowrap; }
+.xpon-cost-live { color: var(--xpon-muted); }
+.xpon-cost-next { color: color-mix(in srgb, var(--xpon-info) 45%, currentColor); font-weight: 600; }
+.xpon-tone { color: color-mix(in srgb, var(--xpon-tone, currentColor) 45%, currentColor); font-weight: 600; }
 
 /* Text */
 .xpon-note, .xpon-row small, .omci-mib-fields small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--xpon-muted); }
 .xpon-lead { overflow-wrap: anywhere; }
-.xpon-lead > .xpon-pill { margin-right: 4px; vertical-align: middle; }
-.xpon-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; }
+.xpon-lead > .xpon-pill { margin-right: 4px; }
+.xpon-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 12px; }
 .xpon-head > h2 { margin-bottom: 0; padding: 0; border: 0; }
+.xpon-head > h4 { margin: 0; }
+.xpon-head > span { color: var(--xpon-muted); }
+.xpon-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.xpon-tools .cbi-button { margin: 0; }
 .xpon-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+.xpon-actions:first-child { margin-top: 0; }
 .xpon-actions + pre { margin-top: 16px; }
 
-/* The state of the line, on a surface in its colour */
-.xpon-state { padding: 24px; }
-.xpon-state:has(.xpon-verdict.xpon-ok) { background: color-mix(in srgb, var(--xpon-ok) 11%, transparent); }
-.xpon-state:has(.xpon-verdict.xpon-warn) { background: color-mix(in srgb, var(--xpon-warn) 13%, transparent); }
-.xpon-state:has(.xpon-verdict.xpon-bad) { background: color-mix(in srgb, var(--xpon-bad) 11%, transparent); }
-.xpon-verdict { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 4px 12px; margin: 0 0 24px; }
-.xpon-verdict:is(.xpon-ok, .xpon-warn, .xpon-bad)::before { width: 32px; height: 32px; }
-.xpon-verdict > strong { font-size: 28px; font-weight: 500; line-height: 36px; }
-.xpon-verdict > p { grid-column: 2; margin: 0; }
+/* The sockets. The housing keeps the colour of the real part while it has a link. */
+.xpon-bar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin: -16px -16px 16px; padding: 8px 16px; border-bottom: 1px solid var(--xpon-line); background: var(--xpon-bar); }
+.xpon-bar > span { color: var(--xpon-muted); }
+.xpon-ports { display: grid; grid-template-columns: minmax(0, 1.55fr) repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.xpon-port { display: grid; grid-template-columns: 52px minmax(0, 1fr) max-content; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--xpon-line); border-radius: 3px; }
+.xpon-port:has(.xpon-led.xpon-warn) { border-color: var(--xpon-warn); background: color-mix(in srgb, var(--xpon-warn) 7%, transparent); }
+.xpon-port:has(.xpon-led.xpon-bad) { border-color: var(--xpon-bad); background: color-mix(in srgb, var(--xpon-bad) 7%, transparent); }
+.xpon-port strong { font-weight: 600; }
+.xpon-port-upc, .xpon-port-fast { --xpon-housing: var(--xpon-blue); }
+.xpon-port-apc { --xpon-housing: var(--xpon-green); }
+.xpon-port-gigabit { --xpon-housing: var(--xpon-yellow); }
+.xpon-port-off { --xpon-housing: var(--xpon-idle); }
+.xpon-jack { display: grid; place-items: center; height: 44px; border: 1px solid color-mix(in srgb, var(--xpon-housing) 40%, transparent); border-radius: 3px; background: color-mix(in srgb, var(--xpon-housing) 12%, transparent); }
+.xpon-jack svg { display: block; height: 28px; }
+.xpon-housing { fill: var(--xpon-housing); stroke: color-mix(in srgb, var(--xpon-housing) 65%, var(--xpon-dark)); }
+.xpon-cavity { fill: color-mix(in srgb, var(--xpon-housing) 22%, var(--xpon-dark)); }
+.xpon-ferrule { fill: color-mix(in srgb, var(--xpon-housing) 20%, white); }
+.xpon-pins { fill: none; stroke: color-mix(in srgb, var(--xpon-yellow) 70%, white); }
+.xpon-latch { fill: color-mix(in srgb, var(--xpon-housing) 65%, var(--xpon-dark)); }
+.xpon-speeds { grid-column: 1 / -1; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 4px; font-size: 12px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.xpon-speeds > span { padding-top: 4px; border-top: 4px solid var(--xpon-line); color: var(--xpon-muted); }
+.xpon-speeds > [class] { border-top-color: var(--xpon-tone); color: color-mix(in srgb, var(--xpon-tone) 45%, currentColor); font-weight: 600; }
+.xpon-traffic { grid-column: 1 / -1; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; font-size: 12px; line-height: 16px; color: var(--xpon-muted); font-variant-numeric: tabular-nums; }
+.xpon-port-off .xpon-pins { stroke: color-mix(in srgb, var(--xpon-idle) 40%, white); }
+.xpon-led, .xpon-bar > .xpon-led { align-self: start; color: color-mix(in srgb, var(--xpon-tone) 45%, currentColor); font-size: 13px; font-weight: 600; line-height: 20px; }
+.xpon-led::before { content: ""; display: inline-block; box-sizing: border-box; width: 8px; height: 8px; margin-right: 6px; border: 2px solid var(--xpon-tone); border-radius: 50%; background: var(--xpon-tone); }
+.xpon-led.xpon-off { color: var(--xpon-muted); font-weight: 400; }
+.xpon-led.xpon-off::before { background: none; }
+.xpon-connector { margin: 16px -16px -16px; padding: 10px 16px; border-top: 1px solid var(--xpon-line); font-size: 12px; line-height: 18px; }
+.xpon-connector dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 16px; margin: 0; }
+.xpon-connector dl > div { display: flex; gap: 8px; }
+.xpon-connector dl > :nth-child(2) { justify-content: center; }
+.xpon-connector dl > :last-child { justify-content: flex-end; }
+.xpon-connector dt { margin: 0; font-weight: 400; color: var(--xpon-muted); }
+.xpon-connector dd { margin: 0; font-weight: 600; }
+.xpon-connector p { margin: 4px 0 0; max-width: none; text-align: center; color: var(--xpon-muted); }
+.xpon-segments [class^="xpon-connector-"]::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--xpon-blue); }
+.xpon-segments .xpon-connector-apc::before { background: var(--xpon-green); }
 
-/* The line from the home to the OLT: three devices and the links between them */
-.xpon-link { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr) max-content; align-items: center; gap: 16px; }
-.xpon-device { max-width: 130px; text-align: center; line-height: 20px; }
-.xpon-device svg { display: block; width: 40px; height: 40px; margin: 0 auto 4px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.xpon-device strong { display: block; font-weight: 600; }
-.xpon-cables { display: grid; gap: 12px; }
-.xpon-cable { padding-bottom: 8px; border-bottom: 3px solid var(--xpon-tone, var(--xpon-line)); text-align: center; line-height: 18px; font-variant-numeric: tabular-nums; }
-.xpon-cable:is(.xpon-warn, .xpon-bad) { font-weight: 600; }
-.xpon-cable:is(.xpon-bad, .xpon-off) { border-bottom-style: dashed; }
-.xpon-cable.xpon-off { color: var(--xpon-muted); }
+/* On the status overview the sockets take the place of LuCI's own list of ports. */
+.xpon-overview { padding: 16px; }
+[data-page="admin-status-overview"] .cbi-section:has(.ifacebox):has(+ .cbi-section .xpon-ports) { display: none; }
+
+/* The last 24 hours: a column of titles, the graph, and the ends of its scale. */
+.xpon-history-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.xpon-history-summary > div { padding-left: 12px; border-left: 3px solid var(--xpon-tone); }
+.xpon-history-summary strong { display: block; font-size: 18px; font-weight: 600; line-height: 26px; font-variant-numeric: tabular-nums; }
+.xpon-history { position: relative; display: grid; touch-action: pan-y; gap: 12px; margin-bottom: 16px; }
+.xpon-history-row { display: grid; grid-template-columns: 184px minmax(0, 1fr) 28px; align-items: center; gap: 2px 12px; }
+.xpon-history-row strong { font-weight: 600; }
+.xpon-history-row > div { min-width: 0; }
+.xpon-history-plot, .xpon-history-strip, .xpon-history-axis { position: relative; }
+.xpon-history-plot { height: 80px; border: solid var(--xpon-line); border-width: 1px 0; }
+.xpon-history-plot > .xpon-zone { position: absolute; left: 0; right: 0; opacity: .16; }
+.xpon-history-plot > .xpon-ok { opacity: .07; }
+.xpon-history-plot > .xpon-bad { opacity: .3; }
+.xpon-history-plot svg { position: relative; display: block; width: 100%; height: 100%; }
+.xpon-history-plot path { fill: none; stroke: color-mix(in srgb, var(--xpon-info) 70%, currentColor); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.xpon-history-plot g + g path { stroke: color-mix(in srgb, var(--xpon-warn) 80%, currentColor); }
+.xpon-history-plot .xpon-history-grid { stroke: var(--xpon-border); stroke-width: 1; stroke-dasharray: 1 4; }
+.xpon-history-plot .xpon-history-dots { stroke-width: 5; stroke-linecap: round; }
+.xpon-history-scale { position: relative; align-self: stretch; font-size: 12px; line-height: 16px; color: var(--xpon-muted); font-variant-numeric: tabular-nums; }
+.xpon-history-scale > span { position: absolute; left: 0; }
+.xpon-history-strip { height: 12px; background: var(--xpon-line); overflow: hidden; }
+.xpon-history-strip > span { position: absolute; top: 0; bottom: 0; background: var(--xpon-tone); }
+.xpon-history-strip > .xpon-off { background: none; }
+.xpon-history-strip > .xpon-history-drop { width: 3px; background: var(--xpon-bad); }
+.xpon-history-axis { height: 16px; font-size: 12px; line-height: 16px; color: var(--xpon-muted); font-variant-numeric: tabular-nums; }
+.xpon-history-axis > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.xpon-history-point, .xpon-history-tip { display: none; position: absolute; pointer-events: none; }
+.xpon-history-point { z-index: 1; left: calc(var(--x) * 100%); width: 9px; height: 9px; margin: -4.5px 0 0 -4px; border-radius: 50%; background: var(--xpon-info); outline: 2px solid currentColor; }
+.xpon-history-on :is(.xpon-history-point, .xpon-history-tip) { display: block; }
+.xpon-history-tip { z-index: 2; min-width: 200px; padding: 8px 12px; border: 1px solid var(--xpon-border); border-radius: 4px; background: var(--background-color-high, #fff); color: var(--text-color-high, #222); font-size: 12px; line-height: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.xpon-history-tip > div { display: flex; align-items: center; gap: 8px; }
+.xpon-history-tip b { margin-left: auto; padding-left: 16px; font-weight: 600; }
+.xpon-history-tip b:is(.xpon-warn, .xpon-bad) { color: color-mix(in srgb, var(--xpon-tone) 60%, currentColor); }
+.xpon-history-key { width: 8px; height: 8px; border-radius: 50%; background: var(--xpon-tone, var(--xpon-info)); }
+.xpon-history-second { background: var(--xpon-warn); }
+.xpon-history-point ~ .xpon-history-point { background: var(--xpon-warn); }
+.xpon-history-name { display: flex; align-items: center; gap: 6px; }
+.xpon-history-key.xpon-off { background: var(--xpon-idle); }
+.xpon-history-on :is(.xpon-history-plot, .xpon-history-strip)::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--x) * 100%); border-left: 1px solid currentColor; }
 
 /* The steps of the registration */
-.xpon-stages { display: flex; margin: 28px 0 0; }
+.xpon-stages { display: flex; margin: 8px 0 0; }
 .xpon-stage { position: relative; flex: 1 1 0; min-width: 0; padding: 24px 4px 0; text-align: center; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--xpon-muted); }
 .xpon-stage span { display: block; overflow: hidden; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
 .xpon-stage::before { content: ""; position: absolute; top: 7px; right: 50%; width: 100%; height: 2px; background: var(--xpon-line); }
 .xpon-stage:is(.done, .current, .fail)::before { background: var(--xpon-ok); }
 .xpon-stage:first-child::before { display: none; }
-.xpon-stage::after { content: ""; position: absolute; top: 2px; left: calc(50% - 6px); width: 12px; height: 12px; border-radius: 50%; background: var(--xpon-tone, var(--xpon-idle)); }
+.xpon-stage::after { content: ""; position: absolute; top: 3px; left: calc(50% - 5px); width: 10px; height: 10px; border-radius: 50%; background: var(--xpon-tone, var(--xpon-idle)); }
 .xpon-stage.current:not(.done) { --xpon-tone: var(--xpon-warn); }
 .xpon-stage:is(.current, .fail) { color: inherit; }
-.xpon-stage:is(.current, .fail)::after { top: 0; left: calc(50% - 8px); width: 16px; height: 16px; }
-.xpon-stages + .xpon-stage-text { margin: 16px 0 0; }
+.xpon-stage:is(.current, .fail)::after { outline: 2px solid var(--xpon-tone); outline-offset: 2px; }
+.xpon-stages + .xpon-stage-text { margin: 12px 0 0; }
 
-/* A reading as a slider: the range that is good, and a handle at the value */
-.xpon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0 0 16px; }
-.xpon-grid > .xpon-panel { margin: 0; }
-.xpon-gauge-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.xpon-gauge-title { font-weight: 600; }
-.xpon-gauge-value { margin: 4px 0 16px; font-size: 32px; line-height: 40px; font-variant-numeric: tabular-nums; }
-.xpon-gauge-value small { margin-left: 8px; font-size: 14px; line-height: 1; color: var(--xpon-muted); }
-.xpon-gauge-bar { position: relative; height: 12px; border-radius: 6px; background: var(--xpon-line); }
-.xpon-gauge-weak, .xpon-gauge-window { position: absolute; top: 0; bottom: 0; border-radius: 6px; }
-.xpon-gauge-weak { background: var(--xpon-warn); }
-.xpon-gauge-window { background: color-mix(in srgb, var(--xpon-ok) 75%, var(--xpon-idle)); }
-.xpon-gauge-alarm { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--xpon-bad); }
-.xpon-gauge-mark { position: absolute; top: -6px; bottom: -6px; width: 4px; margin-left: -2px; border-radius: 2px; background: currentColor; }
-.xpon-gauge-scale { position: relative; height: 16px; margin: 12px 0; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
+/* The alarms: quiet while clear */
+.xpon-panel > div + #omci-alarms-root { margin: 16px -16px 0; padding: 16px 16px 0; border-top: 1px solid var(--xpon-line); }
+.xpon-alarms { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.xpon-alarms li { margin: 0; padding: 8px 4px; border: 1px solid var(--xpon-line); border-radius: 3px; text-align: center; font-size: 12px; line-height: 16px; color: var(--xpon-muted); }
+.xpon-alarms small { display: block; font-size: 11px; line-height: 14px; }
+.xpon-alarms li:is(.xpon-warn, .xpon-bad), .xpon-alarm-text { border: 1px solid var(--xpon-tone); background: color-mix(in srgb, var(--xpon-tone) 9%, transparent); color: inherit; }
+.xpon-alarms li:is(.xpon-warn, .xpon-bad) { box-shadow: inset 0 2px var(--xpon-tone); font-weight: 600; }
+.xpon-alarm-text { margin: 8px 0 0; padding: 8px 12px; border-radius: 3px; line-height: 18px; }
+
+/* Who talks to whom, in one line */
+.xpon-strip { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 32px; margin: 24px 0 12px; padding: 12px 16px; }
+.xpon-strip dl { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; }
+.xpon-strip dl > div { display: flex; gap: 6px; }
+.xpon-strip dt { margin: 0; font-weight: 400; color: var(--xpon-muted); }
+.xpon-strip dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.xpon-strip dd button { height: auto; min-height: 0; margin: -2px 0; padding: 1px 6px; border: 1px solid var(--xpon-line); border-radius: 2px; box-shadow: none; background: var(--xpon-bar); color: inherit; font: inherit; font-family: monospace; line-height: 18px; text-transform: none; }
+
+/* A reading on a ruled scale: the good range, its limits and a needle */
+.xpon-gauges { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.xpon-gauges > .xpon-gauge { grid-column: span 2; margin: 0; padding: 12px 16px; }
+.xpon-gauges > .xpon-gauge:nth-child(-n+2) { grid-column: span 3; }
+.xpon-gauge:is(.xpon-warn, .xpon-bad) { border-color: var(--xpon-tone); background: color-mix(in srgb, var(--xpon-tone) 7%, transparent); }
+.xpon-gauge-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.xpon-gauge-value { margin: 0 0 8px; font-size: 26px; font-weight: 600; line-height: 34px; font-variant-numeric: tabular-nums; }
+.xpon-gauge-value small { margin-left: 4px; font-size: 14px; font-weight: 400; color: var(--xpon-muted); }
+.xpon-gauge:is(.xpon-warn, .xpon-bad) .xpon-gauge-value { color: color-mix(in srgb, var(--xpon-tone) 55%, currentColor); }
+.xpon-gauge-state { margin-left: 12px; font-size: 14px; color: color-mix(in srgb, var(--xpon-tone) 55%, currentColor); }
+.xpon-gauge-bar { position: relative; height: 20px; }
+.xpon-gauge-bar > .xpon-zone { position: absolute; bottom: 0; height: 9px; box-shadow: inset -1px 0 var(--background-color-high, #fff); }
+/* The colours of the limits. An alarm is striped too, for those who cannot tell red from green. */
+.xpon-zone { background: var(--xpon-tone); }
+.xpon-zone.xpon-bad { background: repeating-linear-gradient(135deg, var(--xpon-bad) 0 4px, color-mix(in srgb, var(--xpon-bad) 45%, transparent) 4px 7px); }
+.xpon-gauge-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-bottom: 4px; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.xpon-gauge-legend i { display: inline-block; width: 12px; height: 9px; margin-right: 6px; }
+.xpon-gauge-legend b { font-weight: 600; }
+.xpon-gauge-mark { position: absolute; top: 0; bottom: -4px; width: 2px; margin-left: -1px; background: currentColor; }
+.xpon-gauge-mark::before { content: ""; position: absolute; top: -1px; left: -4px; border: 5px solid transparent; border-top: 6px solid currentColor; border-bottom: 0; }
+.xpon-gauge-scale { position: relative; height: 16px; margin: 5px 0 6px; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
 .xpon-gauge-scale span { position: absolute; transform: translateX(-50%); }
 .xpon-gauge-scale span:first-child { transform: none; }
 .xpon-gauge-scale span:last-child { transform: translateX(-100%); }
+.xpon-gauge > p { margin: 0; font-size: 13px; line-height: 18px; }
 
 /* What saving a setting costs */
 .xpon-legend { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 0 0 16px; }
 .xpon-legend .xpon-cost { justify-self: start; }
 .xpon-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; }
 
-/* Names with an explanation on the left, their values on the right */
-.xpon-rows, .omci-mib-fields { margin: 0; }
-.xpon-row, .omci-mib-fields > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-content: start; gap: 2px 24px; padding: 12px 0; border-top: 1px solid var(--xpon-line); }
+/*
+ * Names on the left edge, their values on the right one. The lines go from side
+ * to side of the box, and a wide page has two halves with a line between them.
+ */
+.xpon-rows, .omci-mib-object .omci-mib-fields { margin: 0 -16px; border: solid var(--xpon-line); border-width: 1px 0; }
+.omci-mib-fields { margin: 0; }
+.xpon-row, .omci-mib-fields > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 9px 16px; border-top: 1px solid var(--xpon-line); line-height: 18px; }
 .xpon-row[hidden] { display: none; }
 .xpon-row:nth-child(1 of :not([hidden])), .omci-mib-fields > div:first-child { border-top: 0; }
-.xpon-row > dt, .omci-mib-fields dt { margin: 0; font-weight: 400; color: inherit; }
-.xpon-row > dd, .omci-mib-fields dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.xpon-row > dd { font-weight: 600; }
+.xpon-row > dt, .omci-mib-fields dt { flex: 1 1 0; min-width: 40%; margin: 0; font-weight: 400; color: inherit; }
+.xpon-row > dd, .omci-mib-fields dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .xpon-row .xpon-pill { white-space: normal; }
-.xpon-lamps .xpon-row { grid-template-columns: minmax(0, 1fr) auto; }
-.xpon-lamps .xpon-pill.xpon-ok { padding: 0; background: none; }
-.xpon-ends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.omci-mib-main > .omci-mib-fields > div { padding: 9px 0; }
+.omci-mib-main > .omci-mib-fields dd { flex: 2 1 0; font-weight: 400; text-align: left; }
+:is(.xpon-scroll, .table) + .xpon-rows { border-top: 0; }
+.xpon-stage-text + .xpon-rows { margin-top: 16px; }
+.xpon-ends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: -16px; }
+.xpon-ends > .xpon-group { padding: 16px 16px 0; }
+.xpon-ends > .xpon-group + .xpon-group { border-left: 1px solid var(--xpon-line); }
+.xpon-ends .xpon-rows { margin-bottom: -1px; }
+.xpon-group + .xpon-group:not(.xpon-ends > *), .xpon-group:not(:first-child):not(.xpon-ends > *), #omci-olt-details-root { margin-top: 24px; }
 
-/* The way of a service, step by step */
-.xpon-path { display: flex; margin: 16px 0 0; padding: 0; list-style: none; }
-.xpon-path > li { position: relative; flex: 1 1 0; min-width: 0; margin: 0; padding: 20px 16px 8px 0; line-height: 20px; color: inherit; }
-.xpon-path > li::before { content: ""; position: absolute; top: 5px; left: 0; right: 0; height: 2px; background: var(--xpon-accent); }
-.xpon-path > li::after { content: ""; position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--xpon-accent); }
-/* The last step stands at the right edge, where the line ends. */
-.xpon-path > li:last-child { flex: none; max-width: 40%; padding-right: 0; text-align: right; }
-.xpon-path > li:last-child::after { left: auto; right: 0; }
+/* A table has its lines from side to side as well, and equal columns. */
+:is(.xpon-panel, .xpon-page .cbi-section-node) .xpon-scroll { max-width: none; margin: 0 -16px; border: solid var(--xpon-line); border-width: 1px 0; }
+:is(.xpon-panel, .xpon-panel > div, .xpon-panel > div > :only-child) > :is(.xpon-scroll, .xpon-rows):first-child { margin-top: -16px; border-top: 0; border-radius: 2px 2px 0 0; }
+:is(.xpon-panel, .xpon-panel > div:last-child, .xpon-panel > div > :only-child, .cbi-section-node > div:last-child) > :is(.xpon-scroll, .xpon-rows):last-child { margin-bottom: -16px; border-bottom: 0; }
+#omci-vlanscan-results { margin-top: 16px; }
+
+/* The way of a frame: one box for each device on it */
+.xpon-now { margin: 0 0 16px; }
+.xpon-now > strong { margin-right: 8px; font-size: 16px; }
+.xpon-path { display: flex; gap: 28px; margin: 0; padding: 0; list-style: none; }
+.xpon-path > li { position: relative; flex: 1 1 0; min-width: 0; margin: 0; padding: 10px 14px; border: 1px solid var(--xpon-line); border-radius: 3px; line-height: 20px; color: inherit; }
+.xpon-path > li + li::before { content: ""; position: absolute; top: calc(50% - 10px); left: -25px; width: 20px; height: 20px; background: var(--xpon-muted); -webkit-mask: var(--xpon-chevron) center / contain; mask: var(--xpon-chevron) center / contain; }
 .xpon-path strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
 /* The link colour of some themes is made for a white page. */
-.xpon-path a, .omci-mib-fields a { color: color-mix(in srgb, var(--xpon-accent) 60%, currentColor); text-decoration: underline; text-underline-offset: 2px; }
-.xpon-path + .xpon-rows { margin-top: 12px; }
+.xpon-page .table a, .omci-mib-fields a, .omci-mib-main p a { color: color-mix(in srgb, var(--xpon-accent) 60%, currentColor); text-decoration: underline; text-underline-offset: 2px; }
 
 /*
  * Where a theme goes its own way: faded or grey descriptions, a monospace font
  * for all that is in a field, and centred tables with stripes.
  */
 :is(.xpon-page, .omci-mib-editor) .cbi-value-description { opacity: 1; }
-.xpon-page :is(.cbi-map-descr, .cbi-section-descr) { color: inherit; }
+.xpon-page :is(.cbi-map-descr, .cbi-section-descr) { padding: 0; color: inherit; }
+.xpon-page .cbi-section-descr { margin: 0 0 8px; }
 .xpon-page :is(.cbi-value-description, .cbi-radio > span) :not(code) { font-family: var(--fs-font-sans, inherit); }
-.xpon-page .table { margin: 8px 0 0; border: 0; background: none; box-shadow: none; }
-.xpon-page .cbi-section .table :is(.tr, .th, .td):nth-child(n) { background: none; }
-.xpon-page .table :is(.th, .td) { padding: 10px 12px 10px 0; border: 0; border-bottom: 1px solid var(--xpon-line); }
+.xpon-page .table { margin: 0; border: 0; background: none; box-shadow: none; }
+.xpon-page .table :is(.tr, .th, .td):nth-child(n) { background: none; }
+.xpon-page .table :is(.th, .td) { padding: 10px 6px; border: 0; border-bottom: 1px solid var(--xpon-line); }
 .xpon-page .table .th { font-weight: 600; color: var(--xpon-muted); }
 .xpon-page .table .tr:last-child .td { border-bottom: 0; }
-.xpon-page .table :is(.th, .td):where(:not(.right)) { text-align: left; }
+.xpon-page .xpon-scroll > .table .th { background: var(--xpon-bar); }
+.xpon-page .table :is(.th, .td):where(:not(.right)) { text-align: center; }
 
 /*
  * Themes fold tables at different widths, and some then lose the column names.
  * Keep them as tables here; the narrow layout below folds them with the names.
  */
+.xpon-page .table:not(.cbi-section-table, .omci-mib-rules) { table-layout: fixed; }
 .xpon-page .table:not(.cbi-section-table) { display: table; width: 100%; font-size: inherit !important; }
 .xpon-page .table:not(.cbi-section-table) .tr { display: table-row; }
 .xpon-page .table:not(.cbi-section-table) :is(.th, .td) { display: table-cell; vertical-align: top; overflow-wrap: break-word; }
@@ -181,46 +298,52 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 :is(.xpon-page, .omci-mib-editor) :is(input, select, textarea, .cbi-dynlist, .control-group) { box-sizing: border-box; max-width: 100%; }
 :is(.xpon-page, .omci-mib-editor) :is(.cbi-value-title, .cbi-value-description, .cbi-map-descr, .cbi-section-descr) { overflow-wrap: anywhere; }
 .xpon-page .cbi-value-field > .cbi-dropdown:not(.btn, .cbi-button) { min-width: min(280px, 100%); max-width: 100%; width: auto; }
-.xpon-page pre { padding: 12px; border: 0; border-radius: 8px; background: var(--xpon-surface); white-space: pre-wrap; overflow-wrap: anywhere; }
+.xpon-page pre { padding: 12px; border: 1px solid var(--xpon-line); border-radius: 3px; background: var(--xpon-bar); white-space: pre-wrap; overflow-wrap: anywhere; }
+.xpon-page .xpon-panel > pre:last-child { margin-bottom: 0; }
 .xpon-page pre.xpon-output { max-height: 32em; overflow: auto; white-space: pre; }
 .xpon-scroll { max-width: 100%; overflow-x: auto; }
 
 /* Sections and objects that fold */
 .xpon-page summary { cursor: pointer; }
-.xpon-page :is(details.cbi-section, .omci-mib-object) > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; list-style: none; }
-.xpon-page :is(details.cbi-section, .omci-mib-object) > summary::before { content: ""; flex: none; width: 24px; height: 24px; margin: 0 -6px 0 -6px; background: currentColor; -webkit-mask: var(--xpon-chevron) center / contain; mask: var(--xpon-chevron) center / contain; }
-.xpon-page :is(details.cbi-section, .omci-mib-object)[open] > summary::before { transform: rotate(90deg); }
-.xpon-page summary > h3 { margin: 0; }
-.xpon-page details.cbi-section > summary > .xpon-note { flex: 1 1 100%; margin: 0; padding-left: 24px; }
+.xpon-page :is(.xpon-drawer, .omci-mib-object) > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; list-style: none; }
+.xpon-page :is(.xpon-drawer, .omci-mib-object) > summary::before { content: ""; flex: none; width: 20px; height: 20px; margin: 0 -6px; background: currentColor; -webkit-mask: var(--xpon-chevron) center / contain; mask: var(--xpon-chevron) center / contain; }
+.xpon-page :is(.xpon-drawer, .omci-mib-object)[open] > summary::before { transform: rotate(90deg); }
+.xpon-drawer { margin-top: 12px; padding: 0; }
+.xpon-drawer > summary { padding: 10px 16px; background: var(--xpon-bar); }
+.xpon-drawer > summary > .xpon-note { margin: 0 0 0 auto; }
+.xpon-drawer > div { padding: 16px; border-top: 1px solid var(--xpon-line); }
 
 /* MIB pages: the classes on the left, the objects of one class on the right. */
 .omci-mib-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 .omci-mib-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 16px 0; }
 .xpon-page .omci-mib-toolbar input { flex: 1 1 240px; width: auto; max-width: 420px; margin: 0; }
 .omci-mib-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.omci-segments { display: flex; flex-wrap: wrap; gap: 8px; }
-.omci-segments button { min-height: 0; margin: 0; padding: 5px 12px; border: 1px solid var(--xpon-line); border-radius: 8px; box-shadow: none; background: none; color: inherit; font: inherit; }
-.omci-segments button span { margin-left: 8px; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
-.omci-segments button[aria-pressed="true"], .omci-mib-nav a[aria-current] { border-color: transparent; background: color-mix(in srgb, var(--xpon-accent) 32%, transparent); font-weight: 600; }
-.omci-segments button:focus-visible, .omci-mib-nav a:focus-visible, .xpon-page summary:focus-visible { outline: 2px solid var(--xpon-accent); outline-offset: -2px; }
+.xpon-segments { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border: 1px solid var(--xpon-border); border-radius: 3px; background: var(--xpon-bar); }
+.xpon-segments button { height: auto; min-height: 0; margin: 0; padding: 4px 10px; border: 1px solid transparent; border-radius: 2px; box-shadow: none; background: none; color: inherit; font: inherit; line-height: 18px; text-transform: none; }
+.xpon-segments button span { margin-left: 8px; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
+.xpon-segments button[aria-pressed="true"] { border-color: var(--xpon-idle); background: var(--xpon-line); font-weight: 600; }
+.xpon-segments button:focus-visible, .xpon-strip dd button:focus-visible, .omci-mib-nav a:focus-visible, .xpon-page summary:focus-visible { outline: 2px solid var(--xpon-accent); outline-offset: -2px; }
 @media (hover: hover) {
-	.omci-segments button:not([aria-pressed="true"]):hover, .omci-mib-nav a:not([aria-current]):hover { background: var(--xpon-surface); }
+	.xpon-segments button:not([aria-pressed="true"]):hover, .omci-mib-nav a:not([aria-current]):hover { background: var(--xpon-line); }
 }
 .omci-mib-explorer { display: grid; grid-template-columns: minmax(210px, 280px) minmax(0, 1fr); gap: 24px; align-items: start; }
-.omci-mib-nav { position: sticky; top: 56px; max-height: calc(100vh - 80px); overflow-y: auto; scrollbar-width: thin; }
-.omci-mib-nav h4 { margin: 16px 0 4px; padding: 0 16px; font-size: 12px; color: var(--xpon-muted); }
+.omci-mib-nav { position: sticky; top: 56px; box-sizing: border-box; max-height: calc(100vh - 80px); padding: 8px 0; overflow-y: auto; border: 1px solid var(--xpon-border); border-radius: 3px; background: var(--xpon-surface); scrollbar-width: thin; }
+.omci-mib-nav h4 { margin: 12px 0 4px; padding: 0 14px; font-size: 12px; color: var(--xpon-muted); }
 .omci-mib-nav div:first-child h4 { margin-top: 0; }
 .omci-mib-nav ul { margin: 0; padding: 0; list-style: none; }
 .omci-mib-nav li { margin: 0; padding: 0; color: inherit; }
-.omci-mib-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 16px; border-radius: 16px; color: inherit; line-height: 20px; text-decoration: none; }
+.omci-mib-nav a { display: flex; justify-content: space-between; gap: 8px; padding: 5px 14px; color: inherit; line-height: 20px; text-decoration: none; }
+.omci-mib-nav a[aria-current] { box-shadow: inset 3px 0 var(--xpon-accent); background: color-mix(in srgb, var(--xpon-accent) 14%, transparent); font-weight: 600; }
 .omci-mib-nav a small { font-size: 12px; line-height: inherit; font-variant-numeric: tabular-nums; color: var(--xpon-muted); }
-.omci-segments button[aria-pressed="true"] span, .omci-mib-nav a[aria-current] small { color: inherit; }
+.xpon-segments button[aria-pressed="true"] span, .omci-mib-nav a[aria-current] small { color: inherit; }
 .omci-mib-main { min-width: 0; }
 .omci-mib-main > h3 { margin: 0 0 4px; }
 .omci-mib-note { font-size: 12px; color: var(--xpon-muted); }
 .omci-mib-object { margin: 0 0 12px; padding: 0; }
-.omci-mib-object > summary { padding: 12px 20px; }
-.omci-mib-object > div { padding: 0 20px 16px; }
+.omci-mib-object > summary { padding: 10px 16px; }
+.omci-mib-object[open] > summary { border-bottom: 1px solid var(--xpon-line); background: var(--xpon-bar); }
+.omci-mib-object > div { padding: 12px 16px 16px; }
+.omci-mib-object > div:empty { display: none; }
 .omci-mib-gist { flex: 1 1 200px; min-width: 0; color: var(--xpon-muted); overflow-wrap: anywhere; }
 .omci-mib-target { outline: 2px solid var(--xpon-accent); }
 .omci-mib-users { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 12px 0 0; }
@@ -233,9 +356,30 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 
 /* LAN VLANs */
 .xpon-page .cbi-value-field .cbi-radio { display: flex; height: auto; align-items: flex-start; gap: 8px; margin: 0 0 8px; }
+.xpon-page .cbi-value-field > :last-child > .cbi-radio:nth-last-child(1 of .cbi-radio) { margin-bottom: 0; }
 .xpon-page .cbi-radio + br, .xpon-page .cbi-radio > label { display: none; }
-.xpon-page .cbi-radio > input { flex: none; margin: 3px 0 0; }
+.xpon-page .cbi-radio > input[type=radio] { flex: none; height: 14px; min-height: 0; margin: 3px 0 0; }
 .xpon-page .cbi-radio > span { cursor: pointer; }
+.omci-vlan-page .cbi-radio > span > span { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 2px 16px; }
+.omci-vlan-page .cbi-radio .xpon-note { margin: 0; line-height: 20px; }
+
+/* PON mode: a box for each standard, the button in the bar of the box */
+.xpon-modes { padding-bottom: 0; }
+.xpon-modes .cbi-section > .cbi-section-node { padding: 0; border: 0; background: none; }
+.xpon-modes .cbi-value { display: block; padding: 0; }
+.xpon-modes .cbi-value-title { display: none; }
+.xpon-modes .cbi-value-field { display: block; width: 100%; margin: 0; padding: 0; }
+.xpon-modes div:has(> .cbi-radio) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.xpon-modes .cbi-value-field .cbi-radio { position: relative; display: block; margin: 0; border: 1px solid var(--xpon-border); border-radius: 3px; background: var(--xpon-surface); }
+.xpon-modes .cbi-radio > input[type=radio] { position: absolute; top: 12px; left: 16px; margin: 0; }
+.xpon-modes .cbi-radio > span { display: block; }
+.xpon-modes .xpon-bar { margin: 0; padding: 9px 16px 9px 42px; line-height: 20px; }
+.xpon-modes .xpon-rows { display: block; margin: 0; border: 0; }
+.xpon-modes .cbi-radio:has(input:checked) { border-color: var(--xpon-accent); }
+.xpon-modes .cbi-radio:has(input:checked) .xpon-bar { background: color-mix(in srgb, var(--xpon-accent) 8%, transparent); }
+.xpon-modes input:not(:checked) ~ span .xpon-led.xpon-warn { display: none; }
+.xpon-modes + .xpon-page .xpon-strip { align-items: center; flex-wrap: nowrap; margin-top: 12px; }
+.xpon-modes + .xpon-page .xpon-strip p { margin: 0; }
 .omci-vlan-page .cbi-section-table { display: table; table-layout: auto; min-width: 56rem; width: 100%; }
 .omci-vlan-page .cbi-section-table thead { display: table-header-group; }
 .omci-vlan-page .cbi-section-table tbody { display: table-row-group; }
@@ -249,42 +393,54 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 .omci-vlan-page .cbi-section-table input[type="text"] { min-width: 5rem; width: 6rem; }
 
 @container xpon-page (min-width: 960px) {
-	.xpon-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
+	.xpon-rows, .omci-mib-object .omci-mib-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.xpon-ends .xpon-rows { display: block; }
-	.xpon-row:not(.xpon-ends *):nth-child(2 of :not([hidden])) { border-top: 0; }
+	:is(.xpon-row:not(.xpon-ends *, .xpon-modes *), .omci-mib-object .omci-mib-fields > div):nth-child(odd of :not([hidden])) { border-right: 1px solid var(--xpon-line); }
+	:is(.xpon-row:not(.xpon-ends *, .xpon-modes *), .omci-mib-object .omci-mib-fields > div):nth-child(2 of :not([hidden])) { border-top: 0; }
+	:is(.xpon-row:not(.xpon-ends *, .xpon-modes *), .omci-mib-object .omci-mib-fields > div):nth-child(odd of :not([hidden])):nth-last-child(1 of :not([hidden])) { grid-column: 1 / -1; border-right: 0; }
 }
-@container xpon-page (min-width: 1160px) {
-	.xpon-grid:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container xpon-page (max-width: 960px) {
+	.xpon-ports { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.xpon-port { grid-template-columns: 52px minmax(0, 1fr); gap: 2px 12px; }
+	.xpon-jack { grid-row: 1 / 3; }
 }
 @container xpon-page (max-width: 700px) {
+	.xpon-history-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) { display: block; margin-inline: 0; }
-	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .tr { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0; padding: 8px 0; border-bottom: 1px solid var(--xpon-line); }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .tr { display: block; margin: 0; padding: 7px 16px; border-bottom: 1px solid var(--xpon-line); }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .tr:last-child { border-bottom: 0; }
 	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .table-titles { display: none; }
-	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .td { display: block; flex: 1 1 40%; min-width: 0; width: auto; padding: 0; border: 0; }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .td { display: flow-root; width: auto; padding: 3px 0; border: 0; text-align: right; }
 	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .td:empty { display: none; }
-	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .td[data-title]::before { content: attr(data-title); display: block; font-weight: 600; }
-	.xpon-page .cbi-section, .xpon-panel, .xpon-state { padding: 16px; }
-	.xpon-path { display: block; }
-	.xpon-path > li, .xpon-path > li:last-child { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; max-width: none; padding: 8px 0 8px 28px; text-align: left; }
-	.xpon-path > li::before { top: 0; bottom: 0; left: 5px; right: auto; width: 2px; height: auto; }
-	.xpon-path > li::after, .xpon-path > li:last-child::after { top: 12px; left: 0; right: auto; }
-	.xpon-path > li:first-child::before { top: 18px; }
-	.xpon-path > li:last-child::before { bottom: calc(100% - 18px); }
+	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .omci-mib-rules) .td[data-title]::before { content: attr(data-title); display: block; float: left; margin-right: 16px; font-weight: 400; color: var(--xpon-muted); }
+	.xpon-ports { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.xpon-port:first-child { grid-column: 1 / -1; }
+	.xpon-gauges > .xpon-gauge { grid-column: span 3; }
+	.xpon-gauges > .xpon-gauge:last-child { grid-column: 1 / -1; }
+	.xpon-alarms { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.xpon-modes div:has(> .cbi-radio) { grid-template-columns: minmax(0, 1fr); }
+	.omci-vlan-page .cbi-radio > span > span { grid-template-columns: minmax(0, 1fr); }
+	.xpon-path { flex-direction: column; }
+	.xpon-path > li + li::before { top: -24px; left: calc(50% - 10px); transform: rotate(90deg); }
 	.xpon-ends { grid-template-columns: minmax(0, 1fr); }
-	.xpon-link { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-	.xpon-device { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-content: center; column-gap: 12px; max-width: none; text-align: left; }
-	.xpon-device svg { grid-row: 1 / 3; width: 32px; height: 32px; margin: 0; }
-	.xpon-device strong:last-child { grid-row: 1 / 3; align-self: center; }
-	.xpon-cables { gap: 0; padding-left: 15px; }
-	.xpon-cable { padding: 4px 0 4px 26px; border-bottom: 0; border-left: 3px solid var(--xpon-tone, var(--xpon-line)); text-align: left; }
-	.xpon-cable:is(.xpon-bad, .xpon-off) { border-left-style: dashed; }
+	.xpon-ends > .xpon-group + .xpon-group { border-left: 0; }
+	.xpon-drawer > summary > .xpon-note { flex-basis: 100%; margin: 0; }
 	.omci-mib-explorer { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 	.omci-mib-nav { position: static; max-height: 260px; }
 	.omci-mib-buttons { margin-left: 0; }
 	.omci-mib-object { padding: 0; }
 }
 @container xpon-page (max-width: 560px) {
-	.xpon-grid, .omci-mib-fields > div { grid-template-columns: minmax(0, 1fr); }
+	.xpon-history-row { grid-template-columns: minmax(0, 1fr) 28px; row-gap: 6px; }
+	.xpon-history-row > :first-child { grid-column: 1 / -1; }
+	.xpon-history-minor { display: none; }
+	.xpon-history-plot .xpon-history-dots { stroke-width: 3; }
+	.xpon-ports { grid-template-columns: minmax(0, 1fr); }
+	.xpon-gauges > .xpon-gauge:nth-child(n) { grid-column: 1 / -1; }
+	.xpon-connector dl { display: block; }
+	.xpon-connector dl > :nth-child(n) { justify-content: space-between; }
+	.xpon-strip dl { flex: 1 1 100%; flex-direction: column; }
+	.xpon-strip dl > div { justify-content: space-between; }
 	.xpon-stage span { display: none; }
 	.xpon-legend { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 	.xpon-legend .xpon-cost:not(:first-child) { margin-top: 8px; }

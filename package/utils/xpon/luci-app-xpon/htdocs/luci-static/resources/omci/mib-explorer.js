@@ -219,8 +219,8 @@ function searchText(o) {
 function render(objects, edit) {
 	var index, origin = 'all';
 	var search = E('input', { 'class': 'cbi-input-text', 'type': 'search', 'aria-label': _('Search'),
-				  'placeholder': _('Search a VLAN, name, number or value') });
-	var filters = E('div', { 'class': 'omci-segments', 'role': 'group', 'aria-label': _('Origin') });
+				  'placeholder': _('Search by VLAN, name, number or value') });
+	var filters = E('div', { 'class': 'xpon-segments', 'role': 'group', 'aria-label': _('Origin') });
 	var nav = E('nav', { 'class': 'omci-mib-nav', 'aria-label': _('Classes') });
 	var main = E('div', { 'class': 'omci-mib-main' });
 
@@ -261,7 +261,7 @@ function render(objects, edit) {
 			return reload();
 		}, function(error) {
 			dom.content(errorNode, E('div', { 'class': 'alert-message error' },
-				[ _('The ONU refused the change: %s').format(error.message || error) ]));
+				[ _('The ONU rejected the change: %s').format(error.message || error) ]));
 		});
 	}
 
@@ -287,18 +287,18 @@ function render(objects, edit) {
 
 		if ((cls.flag_names || []).indexOf('datapath') >= 0)
 			out.push(E('div', { 'class': 'alert-message warning' },
-				_('This class carries traffic. A wrong value can stop the internet service until the ONU registers again.')));
+				_('This class carries traffic. An incorrect value can interrupt the service until the ONU is activated again.')));
 		if (item && tableClasses.indexOf(cls.class_id) >= 0)
 			out.push(E('div', { 'class': 'alert-message warning' },
-				_('The table of this object cannot be edited here, and saving removes its rows, such as VLAN rules. Only the OLT can write them again.')));
+				_('The table of this managed entity cannot be edited here. Saving removes its entries, such as VLAN tagging rules, and only the OLT can write them again.')));
 		return out;
 	}
 
 	function advanced(form, mask) {
 		return E('details', { 'class': 'omci-mib-raw' }, [
 			E('summary', {}, _('Raw data')),
-			row(_('Attribute mask'), mask, _('One bit for each attribute that has a value. The highest bit is attribute 1.')),
-			row(_('Bytes'), form.raw, _('The same data as the fields above, in hexadecimal. At most %d bytes.').format(MAX_DATA))
+			row(_('Attribute mask'), mask, _('One bit for each attribute that has a value. The most significant bit represents attribute 1.')),
+			row(_('Bytes'), form.raw, _('The same data as the fields above, in hexadecimal notation. Maximum length: %d bytes.').format(MAX_DATA))
 		]);
 	}
 
@@ -306,7 +306,7 @@ function render(objects, edit) {
 		var data = form.getData(), bits = parseUint(mask.value, 0xffff);
 
 		if (data == null || bits == null)
-			return invalid(errorNode, _('Correct the marked fields first.'));
+			return invalid(errorNode, _('Correct the highlighted fields first.'));
 		return submit(omci.mibSet(0, classId, entityId, bits, data), errorNode);
 	}
 
@@ -316,14 +316,14 @@ function render(objects, edit) {
 			var mask = E('input', { 'id': 'omci-edit-mask', 'class': 'cbi-input-text', 'value': hex(item.attr_mask, 4) });
 
 			dialog(_('Edit %s %s').format(item.name, hex(item.entity_id, 4)), warnings(cls, item).concat([
-				E('p', {}, _('The change applies at once and is lost with a MIB reset or a restart. The OLT can overwrite it at any time.')),
+				E('p', {}, _('The change takes effect immediately and is lost after a MIB reset or a restart. The OLT can overwrite it at any time.')),
 				E('div', { 'class': 'omci-edit-fields' }, form.rows(item.class_id)),
 				advanced(form, mask)
 			]), _('Save'), 'positive', function(errorNode) {
 				return save(form, mask, item.class_id, item.entity_id, errorNode);
 			});
 		}).catch(function(error) {
-			ui.addNotification(null, E('p', {}, [ _('Cannot read the object: %s').format(error.message || error) ]), 'error');
+			ui.addNotification(null, E('p', {}, [ _('Cannot read the managed entity: %s').format(error.message || error) ]), 'error');
 		});
 	}
 
@@ -369,10 +369,10 @@ function render(objects, edit) {
 			select.addEventListener('change', choose);
 			choose();
 
-			dialog(_('Create an object'), [
-				E('p', {}, _('Adds an object to the MIB of this ONU, as if the OLT had created it. This is for tests: a MIB reset or a restart removes it.')),
+			dialog(_('Create a managed entity'), [
+				E('p', {}, _('Creates a managed entity in the MIB of this ONU, as an OMCI Create message of the OLT would. For test purposes only: a MIB reset or a restart removes it.')),
 				row(_('Class'), select),
-				row(_('Entity ID'), entity, _('Identifies the object within its class. Related objects often share the same ID.')),
+				row(_('Entity ID'), entity, _('Identifies the instance within its class. Related managed entities often share the same entity ID.')),
 				body
 			], _('Create'), 'positive', function(errorNode) {
 				var id = parseUint(entity.value, 0xffff);
@@ -382,7 +382,7 @@ function render(objects, edit) {
 				if (!form)
 					return invalid(errorNode, _('The class is not loaded yet.'));
 				if (index.byKey[cls.class_id + ':' + id])
-					return invalid(errorNode, _('This object exists already. Edit it instead.'));
+					return invalid(errorNode, _('This managed entity already exists. Edit it instead.'));
 				return save(form, mask, cls.class_id, id, errorNode);
 			});
 		});
@@ -393,8 +393,8 @@ function render(objects, edit) {
 			var users = index.usedBy[o.class_id + ':' + o.entity_id] || [];
 
 			dialog(_('Delete %s %s').format(o.name, hex(o.entity_id, 4)), warnings(cls).concat([
-				E('p', {}, _('Removes the object from the MIB of this ONU. The OLT does not know about it, and creates the object again only with its next provisioning.')),
-				users.length ? E('p', {}, [ _('Still used by: %s').format(users.map(function(u) {
+				E('p', {}, _('Deletes the managed entity from the MIB of this ONU. The OLT is not notified, and creates it again only with its next provisioning.')),
+				users.length ? E('p', {}, [ _('Referenced by: %s').format(users.map(function(u) {
 					return '%s %s'.format(u.name, hex(u.entity_id, 4));
 				}).join(', ')) ]) : ''
 			]), _('Delete'), 'negative', function(errorNode) {
@@ -406,10 +406,10 @@ function render(objects, edit) {
 	}
 
 	function showReset() {
-		dialog(_('Reset the MIB'), [
-			E('div', { 'class': 'alert-message warning' }, _('The internet service stops until the OLT provisions the ONU again.')),
-			E('p', {}, _('Removes everything that the OLT has provisioned and all local changes, and restores the objects that the ONU creates at start-up. If the OLT does not provision the ONU again by itself, use Register again on the Overview page.'))
-		], _('Reset the MIB'), 'negative', function(errorNode) {
+		dialog(_('MIB reset'), [
+			E('div', { 'class': 'alert-message warning' }, _('The service is interrupted until the OLT provisions the ONU again.')),
+			E('p', {}, _('Deletes all managed entities created by the OLT and all local changes, and restores the MIB that the ONU creates at start-up. If the OLT does not provision the ONU again, restart the activation on the Overview page.'))
+		], _('MIB reset'), 'negative', function(errorNode) {
 			return submit(omci.mibReset(0), errorNode);
 		});
 	}
@@ -430,9 +430,9 @@ function render(objects, edit) {
 		var local = function(o) { return mibView.originKey(o) == 'local'; };
 
 		dom.content(filters, [
-			[ 'all', _('All'), objects.length, _('Every object of the MIB') ],
-			[ 'olt', _('From the OLT'), count(olt), _('Objects that the OLT has created or changed') ],
-			[ 'local', _('Local changes'), count(local), _('Objects that were changed on this ONU') ]
+			[ 'all', _('All'), objects.length, _('All managed entities of the MIB') ],
+			[ 'olt', _('From the OLT'), count(olt), _('Managed entities created or modified by the OLT') ],
+			[ 'local', _('Local changes'), count(local), _('Managed entities modified on this ONU') ]
 		].map(function(f) {
 			return E('button', { 'type': 'button', 'title': f[3], 'aria-pressed': String(origin == f[0]),
 					     'click': function() { origin = f[0]; draw(); } }, [ f[1], E('span', {}, String(f[2])) ]);
@@ -465,15 +465,15 @@ function render(objects, edit) {
 
 	function intro() {
 		return [
-			E('h3', {}, _('What the MIB is')),
-			E('p', {}, _('The Management Information Base (MIB) is the list of settings that the OLT and this ONU share. Each entry is an object of a class, for example a GEM port or a VLAN filter, with an entity ID and a set of attributes. The OLT reads and writes them over OMCI, as defined in ITU-T G.988.')),
-			E('p', {}, _('Select a class on the left. Blue values lead to the object that they point to.')),
-			E('h4', {}, _('The path of a service')),
+			E('h3', {}, _('About the MIB')),
+			E('p', {}, _('The management information base (MIB) describes the ONU to the OLT as a set of managed entities (MEs). Each ME is an instance of a class, such as a GEM port or a VLAN tagging filter, with an entity ID and attributes. The OLT reads and writes the MEs over the ONT management and control interface (OMCI), as specified in ITU-T G.988.')),
+			E('p', {}, _('Select a class on the left. Highlighted values are pointers to other managed entities.')),
+			E('h4', {}, _('Data path of a service')),
 			E('p', {}, [ [ 268, _('GEM port') ], [ 266, _('Interworking') ], [ 130, _('802.1p mapper') ],
 				     [ 47, _('Bridge port') ], [ 84, _('VLAN filter') ], [ 262, _('T-CONT') ] ].reduce(function(out, step, i) {
 				return out.concat(i ? ' → ' : '', E('a', { 'href': '#' + step[0] }, step[1]));
 			}, []) ),
-			E('h4', {}, _('Where an object comes from')),
+			E('h4', {}, _('Origin of a managed entity')),
 			E('dl', { 'class': 'omci-mib-fields' }, mibView.origins.map(function(o) {
 				return E('div', {}, [ E('dt', {}, E('span', { 'class': 'xpon-pill omci-origin-' + o[0] }, o[1])), E('dd', {}, o[2]) ]);
 			}))
@@ -491,19 +491,19 @@ function render(objects, edit) {
 
 		if (!shown.length)
 			return dom.content(main, E('p', {}, origin == 'local' && !search.value ?
-				_('Nothing was changed on this ONU.') : _('No object matches the search and the filter.')));
+				_('No managed entity has been modified on this ONU.') : _('No managed entity matches the search and the filter.')));
 		if (at.class_id == null)
 			return dom.content(main, intro());
 
 		list = shown.filter(function(o) { return o.class_id == at.class_id; });
 		if (!list.length)
-			return dom.content(main, E('p', {}, _('The MIB has no object of class %d.').format(at.class_id)));
+			return dom.content(main, E('p', {}, _('The MIB contains no managed entity of class %d.').format(at.class_id)));
 
 		text = help.forClass(at.class_id);
 		dom.content(main, [
 			E('h3', {}, [ list[0].name || _('Unknown class') ]),
 			E('p', { 'class': 'omci-mib-note' }, at.class_id >= 240 && at.class_id < 256 || at.class_id >= 65280 ?
-				_('Class %d, defined by a vendor').format(at.class_id) : _('Class %d of ITU-T G.988').format(at.class_id)),
+				_('Class %d, vendor-specific').format(at.class_id) : _('Class %d of ITU-T G.988').format(at.class_id)),
 			E('p', {}, text || _('No description is available for this class.'))
 		].concat(list.map(function(o) {
 			return mibView.object(o, index, list.length <= 3 || o.entity_id == at.entity_id, edit ? actions : null);
@@ -535,14 +535,14 @@ function render(objects, edit) {
 	return widgets.page([
 		E('h2', {}, edit ? _('MIB Editor') : _('MIB Browser')),
 		E('p', {}, edit ?
-			_('Changes what this ONU holds in its MIB, for tests and for services that the OLT provisions wrongly. Changes apply at once and are not saved across a restart.') :
-			_('Shows what the OLT has set up on this ONU, and what the ONU reports to the OLT. Nothing can be changed here.')),
+			_('Modifies the MIB of this ONU, for test purposes and to correct an incomplete provisioning. Changes take effect immediately and do not persist across a restart.') :
+			_('Shows the managed entities that the OLT has provisioned on this ONU and those that the ONU reports to the OLT. Read-only.')),
 		E('div', { 'class': 'omci-mib-toolbar' }, [
 			search, filters,
 			E('span', { 'class': 'omci-mib-buttons' }, [
 				button(_('Refresh'), 'neutral', reload),
-				edit ? button(_('Create an object'), 'action', showCreate) : '',
-				edit ? button(_('Reset the MIB'), 'negative', showReset) : ''
+				edit ? button(_('Create a managed entity'), 'action', showCreate) : '',
+				edit ? button(_('MIB reset'), 'negative', showReset) : ''
 			])
 		]),
 		E('div', { 'class': 'omci-mib-explorer' }, [ nav, main ])

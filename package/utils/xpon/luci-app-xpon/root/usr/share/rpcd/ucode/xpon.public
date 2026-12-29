@@ -72,16 +72,6 @@ function ddm() {
 	return out;
 }
 
-/* The bus clock of the laser driver, a big endian cell in the device tree. */
-function i2c_frequency() {
-	let freq = readfile('/sys/class/bob/bob0/device/of_node/../clock-frequency');
-
-	if (length(freq) != 4)
-		return null;
-	return ord(freq, 0) * 0x1000000 + ord(freq, 1) * 0x10000 +
-	       ord(freq, 2) * 0x100 + ord(freq, 3);
-}
-
 function epon() {
 	let oam = {};
 	let out = { mac: words(read(`${PON}/epon_state`)), oam: {} };
@@ -104,7 +94,6 @@ const methods = {
 			let out = {
 				mode,
 				ddm: ddm(),
-				i2c_frequency: i2c_frequency(),
 				/* The module's alarm and warning levels, in nW. */
 				thresholds: words(read(`${PON}/bosa_thresholds`))
 			};

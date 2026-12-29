@@ -93,26 +93,26 @@ function provisionedVlans(objects) {
 			entries = (o.vlan_filter || {}).entries;
 			if (entries && entries.length) {
 				entries.forEach(function(e) {
-					remember(+e.vid, _('VLAN filter (ME 84)'), o.entity_id, +e.pbit);
+					remember(+e.vid, _('VLAN tagging filter (ME 84)'), o.entity_id, +e.pbit);
 				});
 			} else {
 				b = hexBytes(o.data);
 				n = Math.min(b[25] || 0, 12);
 				for (i = 0; i < n; i++)
-					remember(be16(b, 2 * i) & 0xfff, _('VLAN filter (ME 84)'),
+					remember(be16(b, 2 * i) & 0xfff, _('VLAN tagging filter (ME 84)'),
 						o.entity_id, be16(b, 2 * i) >> 13);
 			}
 		} else if (o.class_id == 171) {
 			((o.extended_vlan || {}).rules || []).forEach(function(r) {
 				if (r.delete || r.tags_to_remove == 3)
 					return;
-				remember(+r.filter_inner_vid, _('Extended VLAN filter (ME 171)'),
+				remember(+r.filter_inner_vid, _('Extended VLAN tagging operation, filter (ME 171)'),
 					o.extended_vlan.associated_me, +r.filter_inner_pbit);
-				remember(+r.filter_outer_vid, _('Extended VLAN filter (ME 171)'),
+				remember(+r.filter_outer_vid, _('Extended VLAN tagging operation, filter (ME 171)'),
 					o.extended_vlan.associated_me, +r.filter_outer_pbit);
-				remember(+r.treat_inner_vid, _('Extended VLAN treatment (ME 171)'),
+				remember(+r.treat_inner_vid, _('Extended VLAN tagging operation, treatment (ME 171)'),
 					o.extended_vlan.associated_me, +r.treat_inner_pbit);
-				remember(+r.treat_outer_vid, _('Extended VLAN treatment (ME 171)'),
+				remember(+r.treat_outer_vid, _('Extended VLAN tagging operation, treatment (ME 171)'),
 					o.extended_vlan.associated_me, +r.treat_outer_pbit);
 			});
 		}
@@ -157,11 +157,11 @@ function oltPriority(objects, vid) {
 
 			accept = !tagged ? _('untagged') :
 				r.filter_inner_pbit <= 7 ? _('accepts priority %d only').format(r.filter_inner_pbit) : _('accepts priority 0-7');
-			send = r.treat_inner_pbit <= 7 ? _('sets it to %d').format(r.treat_inner_pbit) :
-				r.treat_inner_pbit == 8 ? _('keeps it') :
-				r.treat_inner_pbit == 9 ? _('copies it from the outer tag') :
-				r.treat_inner_pbit == 10 ? _('sets it from DSCP') :
-				r.tags_to_remove ? _('removes the tag') : _('keeps it');
+			send = r.treat_inner_pbit <= 7 ? _('set to %d').format(r.treat_inner_pbit) :
+				r.treat_inner_pbit == 8 ? _('unchanged') :
+				r.treat_inner_pbit == 9 ? _('copied from the outer tag') :
+				r.treat_inner_pbit == 10 ? _('derived from DSCP') :
+				r.tags_to_remove ? _('tag removed') : _('unchanged');
 			texts.push(_('OLT: %s, %s').format(accept, send));
 		});
 	});
@@ -385,11 +385,11 @@ function uniPorts(objects) {
 
 		if (o.class_id == 11) {
 			if (f.max_frame_size)
-				details.push(_('Max frame %d B').format(f.max_frame_size));
+				details.push(_('Maximum frame size %d bytes').format(f.max_frame_size));
 			if (f.pppoe_filter)
-				details.push(_('PPPoE filter on'));
+				details.push(_('PPPoE filter enabled'));
 			if (f.bridged_or_ip != null)
-				details.push(f.bridged_or_ip == 0 ? _('Bridged') :
+				details.push(f.bridged_or_ip == 0 ? _('MAC bridged') :
 					f.bridged_or_ip == 1 ? _('IP router') : _('Inherited (parent circuit pack)'));
 			list.push({
 				kind: 'Ethernet UNI',
@@ -408,7 +408,7 @@ function uniPorts(objects) {
 				kind: 'VEIP',
 				entity_id: o.entity_id,
 				entity: '0x%04X'.format(o.entity_id),
-				type: _('Virtual Ethernet'),
+				type: _('Virtual Ethernet interface'),
 				admin: f.admin_state || '-',
 				oper: f.oper_state || '-',
 				olt_written: !!o.olt_written,
