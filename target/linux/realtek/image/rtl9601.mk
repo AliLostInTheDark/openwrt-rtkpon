@@ -10,7 +10,7 @@ define Device/vsol_v2802rh
   DEVICE_MODEL := V2802RH
   $(Device/kernel-lzma)
   IMAGE_SIZE := 3904k
-  DEVICE_PACKAGES := omcid xpon-agent kmod-xpon-diag -ethtool -firewall4 -odhcp6c -urngd
+  DEVICE_PACKAGES := omcid xpon-agent kmod-xpon-diag -firewall4 -odhcp6c -urngd
   # The full bootloader, and the U-Boot image SPL receives over YMODEM.
   ARTIFACTS := u-boot-with-spl.bin u-boot.img
   ARTIFACT/u-boot-with-spl.bin := append-rtl9601-uboot u-boot-with-spl.bin | \
