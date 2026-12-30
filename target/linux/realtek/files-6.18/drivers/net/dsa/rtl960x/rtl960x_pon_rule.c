@@ -109,6 +109,35 @@ static int rtl960x_pon_select_tag(struct rtl960x_pon *pon, unsigned int idx,
 }
 
 /*
+ * Tell if the PVID of a LAN port makes a downstream row useless.
+ *
+ * An OLT can offer a service both on its own VLAN and, by translation, on
+ * another one. Both use the same VLAN on the PON, so a downstream frame does not
+ * tell which of the two the subscriber uses. The classifier comes before the VLAN
+ * table and changes the tag in either case.
+ *
+ * A LAN port whose PVID is the VLAN of the PON shows that the subscriber uses it
+ * without the translation. The VLAN table then finds the port by this VLAN and
+ * removes the tag, for which the tag has to stay as it is.
+ */
+static bool rtl960x_pon_row_is_unused(struct rtl960x_pon *pon,
+				      const struct rtl960x_pon_row *row)
+{
+	u16 vid = FIELD_GET(CF_MATCH_VID, row->match);
+	int port;
+
+	if (!pon->ds || !(row->match & CF_MATCH_DS) ||
+	    !(row->match & CF_MATCH_CTAG))
+		return false;
+
+	for (port = 0; port < RTL9601D_PORT_PON; port++)
+		if (rtl960x_vlan_get_pvid(pon->ds, port) == vid)
+			return true;
+
+	return false;
+}
+
+/*
  * Write a row of the software table to the classifier, or clear it if the
  * software table has no such row.
  */
@@ -121,7 +150,7 @@ static int rtl960x_pon_write_row(struct rtl960x_pon *pon, unsigned int i)
 
 	/* A row that is being changed must not match */
 	ret = otto_table_write(RTL9601D_TBL_CF_RULE, idx, &rule);
-	if (ret || i >= pon->num_rows)
+	if (ret || i >= pon->num_rows || rtl960x_pon_row_is_unused(pon, row))
 		return ret;
 
 	if (!(row->match & CF_MATCH_DS)) {
@@ -591,7 +620,7 @@ static int rtl960x_pon_insert_port_rows(struct rtl960x_pon *pon,
 	return n ? rtl960x_pon_insert_rows(pon, rows, n) : 0;
 }
 
-/* Replace the rows for the settings of the ports */
+/* Replace the rows that depend on the settings of the ports */
 int rtl960x_pon_update_port_rows(struct rtl960x_pon *pon)
 {
 	unsigned int i, old;
@@ -610,6 +639,15 @@ int rtl960x_pon_update_port_rows(struct rtl960x_pon *pon)
 			return ret;
 		/* The new rows are before this one */
 		i += pon->num_rows - old;
+	}
+
+	/* A new PVID can turn a downstream row on or off, so write them all again */
+	for (i = 0; i < pon->num_rows; i++) {
+		if (!(pon->rows[i].match & CF_MATCH_DS))
+			continue;
+		ret = rtl960x_pon_write_row(pon, i);
+		if (ret)
+			return ret;
 	}
 
 	return 0;
