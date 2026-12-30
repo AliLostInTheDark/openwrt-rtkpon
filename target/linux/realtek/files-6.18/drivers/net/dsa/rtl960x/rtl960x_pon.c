@@ -799,6 +799,20 @@ static void rtl960x_gpon_set_key_switch_time(struct xpon_device *xpon,
 }
 
 /*
+ * The MAC counts bit errors from the moment it sees a signal, also while the
+ * receiver still adapts to it. Those errors do not come from the line, so they
+ * must not get into the totals. The counters clear on read, so reading them once
+ * is enough to discard the values.
+ */
+static void rtl960x_pon_drop_line_errors(struct rtl960x_pon *pon)
+{
+	rtl960x_pon_read_counter(pon, GPON_DS_CNT_BIP);
+	rtl960x_pon_read_counter(pon, GPON_DS_CNT_FEC_BYTES);
+	rtl960x_pon_read_counter(pon, GPON_DS_CNT_FEC_CW);
+	rtl960x_pon_read_counter(pon, GPON_DS_CNT_FEC_UNCOR);
+}
+
+/*
  * Tell the MAC about the state of the activation, which decides about the
  * grants it answers.
  */
@@ -819,6 +833,10 @@ static void rtl960x_gpon_state_changed(struct xpon_device *xpon,
 		rtl960x_pon_serdes_relock_tx(pon);
 		rtl960x_pon_serdes_reset_tx(pon);
 	}
+
+	/* The totals only cover O5, see rtl960x_pon_update_stats() */
+	if (pon->state == GPON_O4_RANGING && state == GPON_O5_OPERATION)
+		rtl960x_pon_drop_line_errors(pon);
 
 	regmap_update_bits(pon->gpon, GPON_DS_ONU_ID, GPON_ONU_STATE_MASK,
 			   FIELD_PREP(GPON_ONU_STATE_MASK, state));
