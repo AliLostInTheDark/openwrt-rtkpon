@@ -25,6 +25,9 @@ var callPublic = rpc.declare({
 
 var limitsCache;
 
+/* The gauges whose limits are open on a narrow page, by title: a redraw keeps them. */
+var openLimits = {};
+
 var zoneNames = { ok: _('Normal'), warn: _('Warning'), bad: _('Alarm') };
 
 /* bosa_thresholds in nW, as xpon.public passes them, to dBm levels. */
@@ -186,28 +189,37 @@ return baseclass.extend({
 		for (i = 0; i <= Math.round(span / step); i++)
 			ticks.push(E('span', { 'style': 'left:%.2f%%'.format(i * step / span * 100) }, String(+(g.min + i * step).toFixed(1))));
 
+		var toggle = E('button', {
+			'type': 'button', 'class': 'xpon-gauge-more', 'aria-expanded': String(!!openLimits[g.title]),
+			'aria-label': _('Limits: %s').format(g.title),
+			'click': function(ev) {
+				openLimits[g.title] = !openLimits[g.title];
+				ev.currentTarget.setAttribute('aria-expanded', String(openLimits[g.title]));
+			}
+		}, _('Limits'));
+
 		return E('div', { 'class': 'xpon-panel xpon-gauge ' + level[1] }, [
 			E('div', { 'class': 'xpon-gauge-head' }, [
 				E('strong', {}, g.title), g.wavelength ? E('span', { 'class': 'xpon-note' }, g.wavelength) : ''
 			]),
-			E('div', { 'class': 'xpon-gauge-value' }, v == null ? g.empty : [
+			E('div', { 'class': 'xpon-gauge-value' }, (v == null ? [ g.empty ] : [
 				v.toFixed(g.digits), E('small', {}, g.unit), E('span', { 'class': 'xpon-gauge-state' }, level[0])
-			]),
+			]).concat(toggle)),
 			E('div', { 'class': 'xpon-gauge-bar', 'role': 'img',
 				   'aria-label': '%s: %s'.format(g.title, v == null ? g.empty : '%s %s, %s'.format(v.toFixed(g.digits), g.unit, level[0])) },
 				zones.map(function(z) {
 					return E('div', { 'class': 'xpon-zone xpon-' + z[0], 'style': 'left:%.2f%%;width:%.2f%%'.format(pct(z[1]), pct(z[2]) - pct(z[1])) });
 				}).concat(v == null ? [] : E('div', { 'class': 'xpon-gauge-mark', 'style': 'left:%.2f%%'.format(pct(v)) }))),
 			E('div', { 'class': 'xpon-gauge-scale' }, ticks),
-			E('div', { 'class': 'xpon-gauge-legend' }, [ 'ok', 'warn', 'bad' ].map(function(tone) {
+			E('dl', { 'class': 'xpon-gauge-limits' }, [ 'ok', 'warn', 'bad' ].map(function(tone) {
 				var ranges = zones.filter(function(z) { return z[0] == tone; }).map(function(z) {
 					return z[0] != 'bad' ? _('%s to %s').format(number(z[1]), number(z[2])) :
 						z[1] == g.min ? _('below %s').format(number(z[2])) : _('above %s').format(number(z[1]));
 				});
 
-				return E('span', {}, [
-					E('i', { 'class': 'xpon-zone xpon-' + tone }), E('b', {}, zoneNames[tone]), ' ', '%s %s'.format(ranges.join(', '), g.unit)
-				]);
+				return E('div', {}, [
+					E('dt', {}, [ E('i', { 'class': 'xpon-zone xpon-' + tone }), zoneNames[tone] ])
+				].concat(ranges.map(function(range) { return E('dd', {}, '%s %s'.format(range, g.unit)); })));
 			})),
 			E('p', { 'class': 'xpon-note' }, g.limits ? _('Limits: thresholds of the transceiver') : g.note)
 		]);

@@ -18,8 +18,12 @@ var SVG = 'http://www.w3.org/2000/svg';
 /* A dot for each sample would touch the next one. */
 var DOT_INTERVAL = 15 * 60;
 
-function clockTime(time) {
-	return new Date(time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/* A full hour: "18:00", or the shorter "6 PM" where the clock has 12 hours. */
+function clockHour(hour) {
+	var short = new Intl.DateTimeFormat([], { hour: 'numeric' });
+
+	return short.resolvedOptions().hour12 ? short.format(hour) :
+		hour.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function dateTime(time, coarse) {
@@ -342,8 +346,8 @@ function axis(now) {
 	return E('div', { 'class': 'xpon-history-axis' }, hours(now).map(function(hour) {
 		return E('span', {
 			'class': hour.getHours() % 6 ? 'xpon-history-minor' : null,
-			'style': 'left:%.2f%%'.format(percent(now, hour / 1000))
-		}, clockTime(hour / 1000));
+			'style': '--at:%.2f'.format(percent(now, hour / 1000))
+		}, clockHour(hour));
 	}));
 }
 

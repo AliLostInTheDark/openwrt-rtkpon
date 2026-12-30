@@ -198,8 +198,8 @@ function rulesTable(rules) {
 		var s = r.summary;
 
 		return E('tr', { 'class': 'tr' }, [ r.index, s.filter_outer, s.filter_inner, s.ethertype,
-			s.action, s.add_outer, s.add_inner ].map(function(cell) {
-			return E('td', { 'class': 'td' }, [ String(cell) ]);
+			s.action, s.add_outer, s.add_inner ].map(function(cell, i) {
+			return E('td', { 'class': 'td', 'data-title': heads[i] }, [ String(cell) ]);
 		}));
 	}))));
 }

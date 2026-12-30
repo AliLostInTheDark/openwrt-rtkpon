@@ -97,7 +97,7 @@ function gauges(ddm, limits) {
 function ponPort(st, light) {
 	var fault = widgets.lightFault(light[0], light[1]);
 	var detail = light.map(function(g, i) {
-		return g.value == null ? g.empty : '%s %s dBm'.format(i ? 'TX' : 'RX', g.value.toFixed(2));
+		return g.value == null ? g.empty : '%s %s\u00a0dBm'.format(i ? 'TX' : 'RX', g.value.toFixed(2));
 	}).join(', ');
 
 	if (st[1])

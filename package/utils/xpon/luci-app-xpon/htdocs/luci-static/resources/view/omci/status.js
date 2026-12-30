@@ -209,7 +209,7 @@ function optics(status) {
 function ponPort(status) {
 	var rx = rxGauge(status), tx = txGauge(status), fault = widgets.lightFault(rx, tx);
 	var detail = [ rx, tx ].map(function(g) {
-		return g.value == null ? g.empty : '%s %s dBm'.format(g == rx ? 'RX' : 'TX', g.value.toFixed(2));
+		return g.value == null ? g.empty : '%s %s\u00a0dBm'.format(g == rx ? 'RX' : 'TX', g.value.toFixed(2));
 	}).join(', ');
 
 	if (rx.value == null || status.state == 1 || status.state == 6)

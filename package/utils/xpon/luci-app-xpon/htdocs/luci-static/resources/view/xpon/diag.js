@@ -31,9 +31,30 @@ var deviceStatus = rpc.declare({
 	object: 'network.device', method: 'status', params: [ 'name' ], expect: { statistics: {} }
 });
 
+/* The rows with full numbers on a narrow page, by counter: a refresh keeps them. */
+var fullRows = {};
+
+/* A narrow page has no room for a large number: it shows "1.2 M" until one taps it. */
+function counterCell(key, value) {
+	if (value < 1e5)
+		return String(value);
+	return E('div', {}, [
+		E('span', {}, String(value)),
+		E('button', {
+			'type': 'button', 'aria-expanded': String(!!fullRows[key]),
+			'click': function(ev) {
+				fullRows[key] = !fullRows[key];
+				ev.currentTarget.closest('.tr').querySelectorAll('button').forEach(function(b) {
+					b.setAttribute('aria-expanded', String(fullRows[key]));
+				});
+			}
+		}, [ E('span', {}, '%1000.1m'.format(value).trim()), E('span', {}, String(value)) ])
+	]);
+}
+
 function counterRow(stats, counter) {
 	return [ counter[1] ].concat(stats.map(function(s) {
-		return s[counter[0]] == null ? '–' : String(s[counter[0]]);
+		return s[counter[0]] == null ? '–' : counterCell(counter[0], s[counter[0]]);
 	}));
 }
 
@@ -137,7 +158,7 @@ return view.extend({
 
 	render: function(data) {
 		var readonly = !L.hasViewPermission() || null;
-		var table = E('table', { 'class': 'table' }, [
+		var table = E('table', { 'class': 'table xpon-rejects' }, [
 			E('tr', { 'class': 'tr table-titles' }, [
 				E('th', { 'class': 'th', 'width': '10%' }, [ _('Rejected by') ]),
 				E('th', { 'class': 'th', 'width': '12%' }, [ _('Layer') ]),
@@ -154,7 +175,7 @@ return view.extend({
 				E('th', { 'class': 'th' }, [ _('Distance to the fault') ])
 			])
 		]);
-		var counts = E('table', { 'class': 'table' }, [
+		var counts = E('table', { 'class': 'table xpon-counts' }, [
 			E('tr', { 'class': 'tr table-titles' }, [ _('Counter'), 'LAN1', 'LAN2', 'PON' ].map(function(title) {
 				return E('th', { 'class': 'th' }, [ title ]);
 			}))

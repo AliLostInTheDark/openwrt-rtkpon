@@ -479,7 +479,7 @@ function render(objects, edit) {
 		return [
 			E('h3', {}, _('About the MIB')),
 			E('p', {}, _('The management information base (MIB) describes the ONU to the OLT as a set of managed entities (MEs). Each ME is an instance of a class, such as a GEM port or a VLAN tagging filter, with an entity ID and attributes. The OLT reads and writes the MEs over the ONT management and control interface (OMCI), as specified in ITU-T G.988.')),
-			E('p', {}, _('Select a class on the left. Highlighted values are pointers to other managed entities.')),
+			E('p', {}, _('Select a class in the list. Highlighted values are pointers to other managed entities.')),
 			E('h4', {}, _('Data path of a service')),
 			E('p', {}, [ [ 268, _('GEM port') ], [ 266, _('Interworking') ], [ 130, _('802.1p mapper') ],
 				     [ 47, _('Bridge port') ], [ 84, _('VLAN filter') ], [ 262, _('T-CONT') ] ].reduce(function(out, step, i) {
