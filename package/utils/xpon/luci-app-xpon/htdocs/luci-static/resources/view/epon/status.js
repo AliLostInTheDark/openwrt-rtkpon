@@ -89,13 +89,13 @@ function gauges(ddm, limits) {
 		note: _('Receiver: -27 to -3 dBm (1000BASE-PX20+)'), empty: _('Loss of signal'), emptyBad: true
 	}, {
 		title: _('Transmitted optical power'), wavelength: '1310 nm', value: widgets.dbm(ddm.tx_nw), limits: limits.tx,
-		unit: 'dBm', digits: 2, min: -4, max: 6, safe: [ -0.5, 3.5 ], hard: [ -1, 4 ],
+		unit: 'dBm', digits: 2, min: -4, max: 6, step: 1, safe: [ -0.5, 3.5 ], hard: [ -1, 4 ],
 		note: _('Average launch power: -1 to 4 dBm (1000BASE-PX20)'), empty: _('Transmitter off')
 	} ];
 }
 
 function ponPort(st, light) {
-	var level = widgets.level(light[0]);
+	var fault = widgets.lightFault(light[0], light[1]);
 	var detail = light.map(function(g, i) {
 		return g.value == null ? g.empty : '%s %s dBm'.format(i ? 'TX' : 'RX', g.value.toFixed(2));
 	}).join(', ');
@@ -104,8 +104,7 @@ function ponPort(st, light) {
 		return { detail: detail, tone: 'bad', state: st[0] == 0 ? _('Loss of signal') : _('Registration rejected') };
 	if (st[0] < 4)
 		return { detail: detail, tone: 'warn', state: _('Registration in progress') };
-	return level[1] == 'xpon-ok' ? { detail: detail, tone: 'ok', state: _('Online') } :
-		{ detail: detail, tone: 'warn', state: level[0] };
+	return { detail: detail, tone: fault ? 'warn' : 'ok', state: fault || _('Online') };
 }
 
 return view.extend({

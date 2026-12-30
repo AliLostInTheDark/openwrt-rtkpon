@@ -188,12 +188,15 @@ function rxGauge(status) {
 	};
 }
 
-/* Normal is what both the rating (0 to 4 dBm) and class B+ (0.5 to 5 dBm) allow. */
+/*
+ * ITU-T G.984.2 class B+ launches 0.5 to 5 dBm. The next dB above that is the
+ * warning, and below it the range down to the rating of the module, 0 dBm.
+ */
 function txGauge(status) {
 	return {
 		title: _('Transmitted optical power'), wavelength: '1310 nm', value: widgets.dbm(status.bosa_tx_power_nw), limits: limits.tx,
-		unit: 'dBm', digits: 2, min: -2, max: 8, safe: [ 0.5, 4 ], hard: [ 0, 5 ],
-		note: _('Transmitter rating: 0 to 4 dBm. Class B+: 0.5 to 5 dBm'), empty: _('Transmitter off')
+		unit: 'dBm', digits: 2, min: -2, max: 8, step: 1, safe: [ 0.5, 5 ], hard: [ 0, 6 ],
+		note: _('Class B+: launch power 0.5 to 5 dBm'), empty: _('Transmitter off')
 	};
 }
 
@@ -204,7 +207,7 @@ function optics(status) {
 
 /* The fibre port in the picture of the sockets. */
 function ponPort(status) {
-	var rx = rxGauge(status), tx = txGauge(status), level = widgets.level(rx);
+	var rx = rxGauge(status), tx = txGauge(status), fault = widgets.lightFault(rx, tx);
 	var detail = [ rx, tx ].map(function(g) {
 		return g.value == null ? g.empty : '%s %s dBm'.format(g == rx ? 'RX' : 'TX', g.value.toFixed(2));
 	}).join(', ');
@@ -215,8 +218,7 @@ function ponPort(status) {
 		return { detail: detail, tone: 'bad', state: _('Disabled by the OLT') };
 	if (status.state != 5 || !status.agent_operational)
 		return { detail: detail, tone: 'warn', state: status.state >= 2 ? _('Activation in progress') : _('Off') };
-	return level[1] == 'xpon-ok' ? { detail: detail, tone: 'ok', state: _('Online') } :
-		{ detail: detail, tone: 'warn', state: level[0] };
+	return { detail: detail, tone: fault ? 'warn' : 'ok', state: fault || _('Online') };
 }
 
 function mibLink(label, class_id, entity_id) {

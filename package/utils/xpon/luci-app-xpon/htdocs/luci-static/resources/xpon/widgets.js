@@ -160,10 +160,21 @@ return baseclass.extend({
 		return [ zoneNames[tone], 'xpon-' + tone ];
 	},
 
+	/* The worse of the two levels of the light in words, or null if both are normal. */
+	lightFault: function(rx, tx) {
+		var levels = [ [ 'RX', this.level(rx) ], [ 'TX', this.level(tx) ] ];
+		var worst = [ 'xpon-bad', 'xpon-warn' ].map(function(tone) {
+			return levels.filter(function(l) { return l[1][1] == tone; })[0];
+		}).filter(Boolean)[0];
+
+		return worst ? '%s: %s'.format(worst[0], worst[1][0]) : null;
+	},
+
 	/*
 	 * A reading on a ruled scale with its zones and their legend. @g as for
 	 * zones(), and: value (or null), title, unit, wavelength, digits, scale
-	 * min/max, the text for no reading (empty) and the source of the limits (note).
+	 * min/max and optionally its step, the text for no reading (empty) and the
+	 * source of the limits (note).
 	 */
 	gauge: function(g) {
 		var span = g.max - g.min, pct = function(v) { return clamp((v - g.min) / span * 100, 0, 100); };
@@ -171,7 +182,7 @@ return baseclass.extend({
 		var number = function(n) { return String(+n.toFixed(3)); };
 
 		/* Round steps; scales are chosen so that the step divides them. */
-		var step = [ 0.2, 1, 2, 5, 10, 20, 25 ].filter(function(s) { return span / s <= 6; })[0];
+		var step = g.step || [ 0.2, 1, 2, 5, 10, 20, 25 ].filter(function(s) { return span / s <= 6; })[0];
 		for (i = 0; i <= Math.round(span / step); i++)
 			ticks.push(E('span', { 'style': 'left:%.2f%%'.format(i * step / span * 100) }, String(+(g.min + i * step).toFixed(1))));
 
