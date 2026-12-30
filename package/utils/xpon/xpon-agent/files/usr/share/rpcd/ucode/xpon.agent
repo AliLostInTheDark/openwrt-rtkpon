@@ -6,7 +6,7 @@
  * omci.agent.
  */
 
-import { readfile, writefile, unlink, lsdir } from 'fs';
+import { readfile, writefile, unlink, lsdir, stat } from 'fs';
 import { cursor } from 'uci';
 import { interval } from 'uloop';
 
@@ -96,6 +96,41 @@ function uptime() {
 	return clock(true)[0];
 }
 
+/* The settings that decide which VLAN reaches the LAN, in one line for the record. */
+function vlan_settings() {
+	let uci = cursor(), ports = [], lan = uci.get('network', 'lan', 'device');
+	let mode = uci.get('omci', 'vlan', 'mode') ?? 'automatic', vid = uci.get('omci', 'vlan', 'vid');
+
+	uci.foreach('network', 'device', (s) => {
+		if (s.name == 'br-lan')
+			ports = type(s.ports) == 'array' ? s.ports : [ s.ports ];
+	});
+
+	if (mode == 'tagged')
+		mode += ` ${vid}`;
+
+	return `mode ${mode}, br-lan: ${join(' ', ports)}, address on ${lan}`;
+}
+
+/*
+ * No event of ubus tells about a change that was made with an editor or with uci on
+ * the command line, so look at the files. This runs every two seconds, and stat() is
+ * much cheaper than parsing them.
+ */
+let config_state;
+
+function check_settings() {
+	let state = join(' ', map([ 'omci', 'network' ], (name) => {
+		let file = stat(`/etc/config/${name}`);
+
+		return `${file?.mtime}:${file?.size}:${file?.inode}`;
+	}));
+
+	if (state != config_state)
+		history.setting(uptime(), vlan_settings());
+	config_state = state;
+}
+
 const methods = {
 	history: {
 		call: function() {
@@ -176,7 +211,11 @@ const methods = {
 
 history.link(uptime());
 history.sample(uptime());
-const link_poll = interval(2000, () => history.link(uptime()));
+check_settings();
+const link_poll = interval(2000, () => {
+	history.link(uptime());
+	check_settings();
+});
 const sample_poll = interval(60000, () => history.sample(uptime()));
 
 return { 'xpon.agent': methods };

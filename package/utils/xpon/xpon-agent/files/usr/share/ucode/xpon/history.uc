@@ -5,6 +5,10 @@
  * and the bit errors in steps of five minutes, and each change of the link of the
  * PON and the LAN ports.
  *
+ * It also has each change of the VLAN settings with the counters of the PON at that
+ * time. The difference to the next entry is the traffic with these settings, which
+ * tells the ones that work from the ones that do not.
+ *
  * The record is in memory only, with a copy on the tmpfs, as rpcd starts anew
  * when a package is installed. Times are those of the monotonic clock, since the
  * real one may be set at any moment. A restart of the device clears both.
@@ -86,6 +90,25 @@ function open(net, file, optics, light, errors) {
 			save();
 	};
 
+	/* @text: the settings that apply from @now on. */
+	let setting = (now, text) => {
+		let list = log.settings ??= [];
+
+		if (list[-1]?.text == text)
+			return;
+
+		push(list, {
+			time: now, text,
+			rx_packets: read('pon0', 'statistics/rx_packets'),
+			rx_bytes: read('pon0', 'statistics/rx_bytes'),
+			tx_packets: read('pon0', 'statistics/tx_packets'),
+			tx_bytes: read('pon0', 'statistics/tx_bytes')
+		});
+		if (length(list) > MAX_CHANGES)
+			shift(list);
+		save();
+	};
+
 	let sample = (now) => {
 		let ddm = optics();
 		let totals = [
@@ -128,11 +151,12 @@ function open(net, file, optics, light, errors) {
 			now: boot + now,
 			step: STEP,
 			samples: map(log.samples, (s) => [ boot + s[0], ...slice(s, 1) ]),
-			changes
+			changes,
+			settings: map(log.settings ?? [], (s) => ({ ...s, time: boot + s.time }))
 		};
 	};
 
-	return { link, sample, report };
+	return { link, setting, sample, report };
 }
 
 return { open };

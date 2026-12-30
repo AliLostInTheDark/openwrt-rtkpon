@@ -85,8 +85,17 @@ ddm = { rx_nw: '0', temp_mc: '49000', tx_nw: '1300000', bias_ua: '13000' };
 log.sample(720);
 check('one step', log.report(1000, 5000), {
 	now: 6000, step: 300, samples: [ [ 5600, 2000, 51000, 1300000, 13000, null, 1000, 50, 4, 2, 0 ] ],
-	changes: log.report(1000, 5000).changes
+	changes: log.report(1000, 5000).changes, settings: []
 });
+
+log.setting(730, 'mode tagged 100');
+log.setting(740, 'mode tagged 100');
+traffic(900, 150);
+log.setting(750, 'mode tagged 1760');
+check('settings', map(log.report(0, 0).settings, (s) => [ s.time, s.text, s.rx_bytes ]),
+      [ [ 730, 'mode tagged 100', 300 ], [ 750, 'mode tagged 1760', 900 ] ]);
+traffic(300, 150);
+
 ddm = {};
 log.sample(900);
 check('no light', log.report(0, 0).samples[1], [ 900, null, null, null, null, null, 0, 0, 0, 0, 0 ]);
