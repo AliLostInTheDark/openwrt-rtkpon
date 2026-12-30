@@ -230,7 +230,7 @@ function decode_response(p, req) {
 		r.unsupported = (b[at + 1] << 8) | b[at + 2];
 		r.failed = (b[at + 3] << 8) | b[at + 4];
 		break;
-	case 9: case 28: case 26: {
+	case 9: case 28: {
 		let mask = (b[at + 1] << 8) | b[at + 2];
 
 		let masks = at + (p.extended ? 3 : 28);
@@ -241,6 +241,13 @@ function decode_response(p, req) {
 		r.failed = (b[masks + 2] << 8) | b[masks + 3];
 		break;
 	}
+	/*
+	 * Get Next: a part of a table fills the rest of the message, without the
+	 * attribute masks that end a Get response. The part can start inside a row,
+	 * so it is not decoded.
+	 */
+	case 26:
+		break;
 	case 13:
 		r = { result: 0, count: (b[at] << 8) | b[at + 1] };
 		break;
