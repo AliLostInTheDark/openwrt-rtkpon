@@ -4,7 +4,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=xpon-agent
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=37
+PKG_RELEASE:=38
 PKG_MAINTAINER:=Ifran Ali <khanu.i.i.k.2000@gmail.com>
 PKG_LICENSE:=GPL-2.0-only
 PKG_FLAGS:=nonshared
@@ -55,6 +55,10 @@ ifdef CONFIG_TARGET_realtek_rtl9601
 		-Wall -Wextra -Werror \
 		-o $(PKG_BUILD_DIR)/cable-test \
 		$(PKG_BUILD_DIR)/cable-test.c
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) \
+		-Wall -Wextra -Werror \
+		-o $(PKG_BUILD_DIR)/xpon-frames \
+		$(PKG_BUILD_DIR)/xpon-frames.c
   endef
 
   define Package/xpon-agent/install/xpon
@@ -67,6 +71,9 @@ ifdef CONFIG_TARGET_realtek_rtl9601
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/xpon-diag $(1)/usr/sbin/xpon-diag
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/cable-test $(1)/usr/sbin/cable-test
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/xpon-frames $(1)/usr/sbin/xpon-frames
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./files/etc/init.d/xpon-frames $(1)/etc/init.d/xpon-frames
   endef
 else
   # Their xPON core does not protect the management access. Voice and multicast
