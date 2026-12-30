@@ -52,7 +52,9 @@
 	};
 
 	keys {
-		compatible = "gpio-keys";
+		/* A press changes the level of the pin, but raises no interrupt */
+		compatible = "gpio-keys-polled";
+		poll-interval = <20>;
 
 		reset {
 			label = "reset";
