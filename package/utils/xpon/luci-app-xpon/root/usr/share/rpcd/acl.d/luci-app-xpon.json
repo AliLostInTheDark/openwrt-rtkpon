@@ -62,6 +62,9 @@
 				"/etc/xpon-rogue": [
 					"read"
 				],
+				"/usr/sbin/xpon-report -j": [
+					"exec"
+				],
 				"/usr/sbin/xpon-diag rejects --json": [
 					"exec"
 				],

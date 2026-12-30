@@ -1,0 +1,481 @@
+#!/usr/bin/ucode
+'use strict';
+
+/*
+ * Find the problems in a report of xpon-report, and tell how to repair each one.
+ *
+ *   xpon-check [-j] FILE
+ *
+ * It reads the report and not the device, so that the report of another device can
+ * be checked as well, also an old one. A check whose data is not in the report is
+ * left out.
+ */
+
+import { readfile } from 'fs';
+
+const as_json = ARGV[0] == '-j';
+const report = readfile(ARGV[as_json ? 1 : 0]);
+
+if (report == null) {
+	warn('usage: xpon-check [-j] FILE\n');
+	exit(1);
+}
+
+/*
+ * A router needs some time to connect again after a change, so missing traffic is
+ * only a warning until then. Broadcasts older than RECENT_SEC can be from the time
+ * before the user has changed the VLAN of the router.
+ */
+const SETTLE_SEC = 120;
+const RECENT_SEC = 300;
+/*
+ * The counters of a PON without a working service still increase, because of ARP and
+ * of the requests that the router repeats. These frames are small, so the average
+ * size in bytes tells them from real traffic.
+ */
+const SMALL_FRAME = 110, SMALL_REQUEST = 300;
+
+const findings = [], passed = [];
+
+function problem(level, what, evidence, fix) {
+	push(findings, { level, what, evidence, fix });
+}
+
+/* The output of each command in the report, by its command line. */
+const outputs = {};
+{
+	let name = null, lines = [];
+
+	for (let line in [ ...split(report, '\n'), '--- ' ]) {
+		let head = match(line, /^--- (.*)$/), section = match(line, /^===== (.*) =====$/);
+
+		if (!head && !section) {
+			push(lines, line);
+			continue;
+		}
+		if (name != null)
+			outputs[name] = join('\n', lines);
+		name = head ? head[1] : section[1];
+		lines = [];
+	}
+}
+
+function output(prefix) {
+	return outputs[filter(keys(outputs), (name) => index(name, prefix) == 0)[0]] ?? '';
+}
+
+function parse(text) {
+	try { return json(text); } catch (e) { return null; }
+}
+
+/* The records "name key=value key=value" of xpon-diag state. */
+const state = {};
+for (let line in split(output('xpon-diag state'), '\n')) {
+	let words = split(line, /\s+/), record = {};
+
+	for (let word in slice(words, 1)) {
+		let i = index(word, '=');
+
+		if (i > 0)
+			record[substr(word, 0, i)] = substr(word, i + 1);
+	}
+	push(state[words[0]] ??= [], record);
+}
+
+const settings = {};
+for (let line in split(`${output('uci show omci')}\n${output('uci show network')}`, '\n')) {
+	let option = match(line, /^([^=]+)=(.*)$/);
+
+	if (option)
+		settings[option[1]] = map(match(option[2], /'[^']*'|[^' ]+/g) ?? [], (v) => replace(v[0], /'/g, ''));
+}
+
+function setting(name) {
+	return settings[name]?.[0];
+}
+
+/* "up 3 min", "up 1:02" or "up 1 day, 2:04" */
+function parse_uptime(text) {
+	let days = match(text, /up +([0-9]+) day/), clock = match(text, /up .*?([0-9]+):([0-9]+),/);
+	let minutes = match(text, /([0-9]+) min,/);
+
+	return (days ? +days[1] : 0) * 86400 +
+	       (clock ? +clock[1] * 3600 + +clock[2] * 60 : minutes ? +minutes[1] * 60 : 0);
+}
+
+const uptime = +(match(output('/proc/uptime'), /^[0-9]+/)?.[0] ?? parse_uptime(output('uptime')));
+const kernel_log = outputs['Kernel log'] ?? '';
+const activations = map(match(output('Kernel log (PON)'), /\[ *([0-9]+)\.[0-9]+\][^\n]*O5 operational/g) ?? [],
+			(m) => +m[1]);
+const link_age = length(activations) ? uptime - activations[-1] : null;
+
+/* /proc/net/dev */
+const ports = {};
+for (let line in split(output('/proc/net/dev'), '\n')) {
+	let m = match(line, /^ *([^ :]+): *(.*)$/);
+
+	if (m) {
+		let n = map(split(trim(m[2]), /\s+/), (v) => +v);
+
+		ports[m[1]] = { rx_bytes: n[0], rx_packets: n[1], rx_dropped: n[3],
+				tx_bytes: n[8], tx_packets: n[9] };
+	}
+}
+
+const history = parse(output('ubus -S call xpon.agent history'));
+const frames = parse(output('/var/run/xpon-frames.json'));
+
+/* The VLANs that the OLT has set up */
+
+const services = [];
+for (let r in state.rules ?? []) {
+	if (r.act_drop == 'true')
+		continue;
+
+	let from = r.match_tag_count == '0' ? 'untagged' : r.match_outer_vid == '65535' ? 'any' : r.match_outer_vid;
+	let to = r.act_push_outer == 'true' ? r.act_outer_vid : from;
+
+	if (!length(filter(services, (s) => s.from == from && s.to == to && s.gem == r.wire_id)))
+		push(services, { from, to, gem: r.wire_id });
+}
+
+function service_text(s) {
+	return s.from == s.to ? `${s.from} (GEM ${s.gem})` : `${s.from} changed to ${s.to} (GEM ${s.gem})`;
+}
+
+/*
+ * With a translation, the tag of a downstream frame depends on the settings of the
+ * LAN ports. Advise a VLAN that the OLT does not translate, if there is one.
+ */
+const unchanged = uniq(map(filter(services, (s) => s.from == s.to), (s) => s.from));
+const changed = filter(services, (s) => s.from != s.to);
+const services_text = join(', ', map(services, service_text));
+/* The first GEM port usually has the Internet service. */
+const advised = unchanged[0] ?? services[0]?.from;
+const vlan_advice = length(unchanged) > 1 ?
+	`one of the VLANs ${join(', ', unchanged)} (the Internet service is usually on the first GEM port: ${advised})` :
+	`VLAN ${advised}`;
+
+let mode = setting('omci.vlan.mode') ?? 'automatic';
+const vid = setting('omci.vlan.vid');
+const lan_ports = settings[filter(keys(settings), (k) => match(k, /^network\..*\.ports$/) &&
+	setting(replace(k, /ports$/, 'name')) == 'br-lan')[0]] ?? [];
+const pon_port = filter(lan_ports, (p) => match(p, /^pon0(\.|$)/))[0];
+const own_table = length(filter(keys(settings), (k) => setting(k) == 'bridge-vlan' && k != 'network.omci_vlan')) > 0;
+if (own_table)
+	mode = 'VLAN table';
+else if (pon_port && pon_port != 'pon0' && setting('network.omci_vlan.name') != pon_port)
+	mode = `network configuration (${pon_port})`;
+const mode_text = mode == 'tagged' ? `Tagged ${vid}` : mode;
+
+/* Fibre and activation */
+
+const line = state.state?.[0], ploam = state.ploam?.[0], optics = state.telemetry?.[0], mac = state.hw_status?.[0];
+const operational = line?.registration == 'operational';
+const states = {
+	'1': [ 'The ONU does not find the signal of the OLT',
+	       'Check that the fibre is the one of the provider and that it carries GPON. Clean the connector.' ],
+	'2': [ 'The ONU waits for the OLT to start the activation',
+	       'Wait one minute. If it stays, check the serial number and the fibre.' ],
+	'3': [ 'The OLT does not answer the serial number of this ONU',
+	       'Set the serial number of the ONU of the provider on the OMCI configuration page. If it is correct, ask the provider to register it.' ],
+	'4': [ 'The OLT does not complete the ranging',
+	       'Check that no second ONU uses the same serial number, then clean the connector.' ],
+	'6': [ 'The signal was lost for a moment', 'Check the fibre and the connector.' ],
+	'7': [ 'The OLT has disabled this ONU', 'Restart the ONU. If it is disabled again, the serial number is blocked: ask the provider.' ]
+};
+
+if (line) {
+	if (line.los == 'true' || line.signal_detect == 'false')
+		problem('problem', 'No light on the fibre', `loss of signal: ${line.los}`,
+			'Check that the fibre is connected, clean and not bent. Then ask the provider to check the line.');
+	else if (!operational)
+		problem('problem', states[ploam?.state]?.[0] ?? 'The ONU is not registered',
+			`PLOAM state O${ploam?.state}, received power ${optics?.rx_dbm} dBm`, states[ploam?.state]?.[1] ?? 'Restart the ONU.');
+	else
+		push(passed, `registered at the OLT (state O5)`);
+}
+
+if (optics?.rx_dbm != null && line?.signal_detect != 'false') {
+	/* The limits of the status page: class B+, to which the FEC adds 3 dB */
+	let limit = mac?.fec_ds == 'true' ? -30 : -27, rx = +optics.rx_dbm;
+
+	if (rx < limit)
+		problem('problem', 'The received signal is too weak', `${rx} dBm, the limit is ${limit} dBm`,
+			'Clean the connector and remove sharp bends. If that does not help, the provider must repair the line.');
+	else if (rx < limit + 2)
+		problem('warning', 'The received signal is weak', `${rx} dBm, the limit is ${limit} dBm`,
+			'It works now. Clean the connector to get a reserve.');
+	else if (rx > -8)
+		problem('problem', 'The received signal is too strong', `${rx} dBm, the limit is -8 dBm`,
+			'Use an optical attenuator, otherwise the receiver can be damaged.');
+	else
+		push(passed, `received power ${rx} dBm`);
+
+	if (optics.tx_fault == 'true' || optics.rogue_onu == 'true')
+		problem('problem', 'The transmitter reports a fault',
+			`tx_fault ${optics.tx_fault}, rogue ${optics.rogue_onu}`, 'Restart the ONU. If the fault stays, the optical module is defective.');
+	else if (operational && (+optics.tx_dbm < 0 || +optics.tx_dbm > 6))
+		problem('warning', 'The transmitted power is out of range', `${optics.tx_dbm} dBm, normal is 0.5 to 5 dBm`,
+			'Check the calibration data of the ONU (factory partition).');
+	else if (operational)
+		push(passed, `transmitted power ${optics.tx_dbm} dBm`);
+
+	if (+optics.temp_c > 85)
+		problem('warning', 'The ONU is too hot', `${optics.temp_c} °C`, 'Give it more air.');
+}
+if (setting('omci.main.transmit') == '0')
+	problem('problem', 'The optical transmitter is switched off', "omci.main.transmit='0'",
+		'Switch it on, on the OMCI configuration page.');
+
+/* A change of the VLAN settings starts the link again, which is not a fault. */
+const restarts = length(activations) - max(length(history?.settings ?? []), 1);
+if (restarts > 2)
+	problem('warning', 'The PON link was started again and again', `${restarts} times since start-up, last ${link_age} s ago`,
+		'If you have changed the VLAN settings as often, this is normal. If not, check the fibre and the connector.');
+
+/*
+ * The first entry is the state at start-up, when the receiver is not on yet. It has no
+ * count of drops, because it is not a change.
+ */
+const lost_light = length(filter(history?.changes?.pon0 ?? [], (c) => c.light === false && c.drops));
+if (lost_light)
+	problem('warning', 'The light on the fibre was lost', `${lost_light} times in 24 hours`,
+		'Check the connector and the fibre. If other devices on the line had the same, it was the provider.');
+
+/*
+ * Older drivers count the errors from before the receiver has locked, which gives one
+ * second with errors for each activation. The images with these drivers have no record
+ * of the settings either.
+ */
+const real_fec_seconds = max(+(mac?.fec_seconds ?? 0) - (history?.settings ? 0 : length(activations)), 0);
+if (real_fec_seconds)
+	problem('warning', 'The fibre has errors that could not be corrected',
+		`${mac.fec_uncorr_cw} code words in ${real_fec_seconds} s, ${mac.bip_errors} BIP errors`,
+		'Clean the connector. If the number grows, ask the provider to check the line.');
+else if (mac)
+	push(passed, 'no uncorrected fibre errors');
+
+/* OMCI and services */
+
+const omcc = state.omci_status?.[0];
+const rejects = output('xpon-diag rejects');
+
+if (operational) {
+	let gems = filter(state.gems ?? [], (g) => g.type == '0' && g.me_id != '0' && g.alloc_id != '0');
+
+	if (omcc?.operational != 'true')
+		problem('problem', 'The OMCI channel does not work', `channel up: ${omcc?.channel_up}, operational: ${omcc?.operational}`,
+			'Check that OMCI is enabled, then restart the ONU.');
+	else if (!length(gems))
+		problem('problem', 'The OLT has not set up a service', 'no GEM port for data',
+			'The serial number is known, but no service belongs to it. Check the equipment ID, versions and LOID against the ONU of the provider, or ask the provider.');
+	else if (!length(services))
+		problem('problem', 'The OLT has set up GEM ports, but no VLAN', `GEM ports ${join(', ', map(gems, (g) => g.gem_port_id))}`,
+			'Look at "Refused by the OLT or the ONU" and at the VLAN MEs 84 and 171 in this report.');
+	else
+		push(passed, 'OMCI works and the services are set up');
+
+	for (let g in filter(gems, (g) => g.hw_active != 'true'))
+		problem('problem', `GEM port ${g.gem_port_id} is not active in the switch`, 'hw_active=false', 'Restart the ONU and send this report.');
+
+	let soft = length(filter(state.rules ?? [], (r) => r.offloaded == 'false'));
+	if (soft)
+		problem('problem', 'The switch did not take all VLAN rules of the OLT', `${soft} rules`, 'Send this report: this is a fault of the driver.');
+}
+
+if (rejects && !match(rejects, /Nothing was refused/)) {
+	let entries = map(match(rejects, /(^|\n)(OLT|ONU): [^\n]*/g), (m) => trim(m[0]));
+	let hints = uniq(map(match(rejects, /hint: [^\n]*/g) ?? [], (m) => substr(m[0], 6)));
+
+	/*
+	 * The checksum of a message of zeros is valid, and the message is for this ONU
+	 * if its ID is 0. The driver ignores it.
+	 */
+	if (length(entries) == 1 && match(rejects, /message: *(00 ?){10}/))
+		problem('note', 'Empty PLOAM messages were ignored', entries[0], 'Nothing to do. They have no effect.');
+	else
+		problem('warning', 'The OLT or the ONU has refused something', join('; ', slice(entries, 0, 4)),
+			join(' ', hints) || 'Send this report.');
+} else if (rejects)
+	push(passed, 'nothing was refused');
+
+/* VLAN and traffic */
+
+const pon = ports.pon0;
+const last_setting = history?.settings?.[-1];
+const settled = min(link_age ?? 0, last_setting ? history.now - last_setting.time : uptime);
+const tests = map(history?.settings ?? [], (s, i, list) => {
+	let end = list[i + 1] ?? { time: history.now, ...(pon ?? s) };
+
+	return { text: s.text, seconds: end.time - s.time,
+		 sent: end.tx_packets - s.tx_packets, sent_bytes: end.tx_bytes - s.tx_bytes,
+		 received: end.rx_packets - s.rx_packets, received_bytes: end.rx_bytes - s.rx_bytes };
+});
+const now_used = tests[-1] ?? { sent: pon?.tx_packets ?? 0, sent_bytes: pon?.tx_bytes ?? 0,
+				received: pon?.rx_packets ?? 0, received_bytes: pon?.rx_bytes ?? 0 };
+
+function average(bytes, count) {
+	return count > 0 ? int(bytes / count) : 0;
+}
+
+/*
+ * Check both directions: during an upload, only small acknowledgements are received,
+ * but the transmitted frames are large.
+ */
+function without_traffic(t) {
+	return average(t.received_bytes, t.received) < SMALL_FRAME && average(t.sent_bytes, t.sent) < SMALL_REQUEST;
+}
+
+const no_traffic = now_used.sent > 20 && without_traffic(now_used);
+const worked = filter(slice(tests, 0, -1), (t) => t.received > 100 && !without_traffic(t) && t.text != tests[-1].text)[-1];
+const traffic_text = `${now_used.sent} frames sent to the OLT, ${now_used.received} received` +
+	(now_used.received ? ` with ${average(now_used.received_bytes, now_used.received)} bytes on average` : '');
+
+/* A router starts a connection with one of these, on the VLAN that it uses. */
+const router_frames = filter(frames?.frames ?? [], (f) => match(f.port, /^lan/) && f.broadcast &&
+	f.last > frames.now - RECENT_SEC && match(f.kind, /^(PPPoE PADI|ARP request|DHCP request)$/));
+const router_vlans = uniq(map(router_frames, (f) => f.vid < 0 ? 'untagged' : `${f.vid}`));
+const seen_text = length(router_frames) ? `seen from the LAN: ${join(', ', map(router_frames,
+	(f) => `${f.count} ${f.kind} ${f.vid < 0 ? 'untagged' : `on VLAN ${f.vid}`} (${f.port})`))}` : null;
+const connection_fix = 'Check the connection type in the router (PPPoE, DHCP or static IP, with the gateway and the MAC address that the provider expects).';
+
+/* Returns the fault that stops the traffic, a list with the evidence, and the repair. */
+function find_traffic_fault() {
+	let mode_evidence = `ONU: ${mode_text}`, accepted = `the OLT accepts: ${services_text}`;
+
+	if (worked)
+		return [ 'No Internet since the last change of the VLAN settings', [ traffic_text, `traffic before with: ${worked.text}` ],
+			 `Go back to the settings that worked: ${worked.text}.` ];
+
+	if (mode == 'tagged') {
+		let tagged = filter(router_vlans, (v) => v != 'untagged' && v != vid);
+
+		if (length(tagged))
+			return [ 'The router adds a VLAN, and the ONU does as well', [ mode_evidence, seen_text ],
+				 'Remove the VLAN from the WAN interface of the router.' ];
+		return [ 'No Internet: the VLAN is correct, but there is no real traffic', [ `${mode_evidence}, accepted by the OLT`, traffic_text, seen_text ],
+			 `1. Make sure that the router uses no VLAN. 2. ${connection_fix} 3. As a test, set the ONU to Transparent and the router to VLAN ${vid}. If that works, the Tagged mode of the ONU is at fault: send this report.` ];
+	}
+
+	if (mode == 'transparent') {
+		let changes = filter(router_vlans, (v) => length(filter(changed, (s) => s.from == v)));
+
+		if (length(filter(router_vlans, (v) => v in unchanged)))
+			return [ 'No Internet: the VLAN is correct, but there is no real traffic', [ traffic_text, seen_text ], connection_fix ];
+		if (length(changes))
+			return [ `The router uses VLAN ${changes[0]}, which the OLT changes`, [ accepted, seen_text ], `Set the router to ${vlan_advice}.` ];
+		return [ 'The router does not use a VLAN that the OLT accepts',
+			 [ accepted, traffic_text, seen_text ?? 'the VLAN of the router is not known' ],
+			 `Set the WAN interface of the router to ${vlan_advice}. Or set the ONU to Tagged with that VLAN, and use no VLAN in the router.` ];
+	}
+
+	return [ 'No Internet: there is no real traffic', [ mode_evidence, accepted, traffic_text, seen_text ],
+		 `Set the ONU to Tagged with ${vlan_advice}, and use no VLAN in the router.` ];
+}
+
+if (operational && length(services) && pon) {
+	let entry = filter(services, (s) => s.from == vid)[0];
+
+	if (mode == 'tagged' && !entry)
+		problem('problem', `The OLT does not accept VLAN ${vid}`, `the OLT accepts: ${services_text}`,
+			`Set the ONU to Tagged with ${vlan_advice}, and use no VLAN in the router.`);
+	else if (mode == 'tagged' && entry.from != entry.to && no_traffic)
+		problem('problem', `VLAN ${vid} is the wrong side of a VLAN change`, `the OLT changes ${entry.from} to ${entry.to}; ${traffic_text}`,
+			`Set the ONU to Tagged ${entry.to}, and use no VLAN in the router.`);
+	else if (no_traffic) {
+		let fault = find_traffic_fault(), early = settled < SETTLE_SEC;
+
+		if (early)
+			push(fault[1], `the link or the settings are only ${settled} s old, so this can still change`);
+		/* Most reports are about this, so it goes before the others of its level */
+		unshift(findings, { level: early ? 'warning' : 'problem', what: fault[0],
+				    evidence: join('; ', filter(fault[1], (e) => e != null)), fix: fault[2] });
+	} else if (now_used.sent > 20)
+		push(passed, `traffic in both directions on ${mode_text}`);
+	else
+		problem('warning', 'The LAN sends almost nothing to the OLT', traffic_text, 'Check that the router is on, and that its WAN port is connected to the ONU.');
+}
+
+if (mode != 'routed' && length(lan_ports) && !pon_port)
+	problem('problem', 'The PON is not connected to the LAN', `br-lan has only ${join(', ', lan_ports)}`,
+		'Add pon0 to br-lan, or select a mode on the LAN VLANs page.');
+
+/* LAN ports */
+
+const lan_up = filter([ 'lan1', 'lan2' ], (p) => match(output('bridge link show'), regexp(`${p}[@:][^\\n]*LOWER_UP`)));
+if (output('bridge link show') && !length(lan_up))
+	problem('problem', 'Nothing is connected to the LAN ports', 'LAN1 and LAN2 have no link', 'Check the cable and that the router is on.');
+else if (length(lan_up))
+	push(passed, `link on ${join(' and ', lan_up)}`);
+
+for (let port in [ 'lan1', 'lan2' ]) {
+	let changes = history?.changes?.[port] ?? [], drops = length(filter(changes, (c) => !c.up));
+	let speed = changes[-1]?.up ? changes[-1].speed : null, stats = {};
+
+	for (let line in split(output(`port statistics ${port}`), '\n')) {
+		let m = match(line, /^([a-z_]+) ([0-9]+)$/);
+
+		if (m)
+			stats[m[1]] = +m[2];
+	}
+	if (stats.rx_crc_errors || stats.rx_frame_errors)
+		problem('warning', `The cable on ${uc(port)} causes errors`, `${stats.rx_crc_errors} checksum and ${stats.rx_frame_errors} alignment errors`,
+			'Replace the cable. The cable test on the Diagnostics page can test LAN1.');
+	if (speed && speed < 1000)
+		problem('warning', `${uc(port)} runs at only ${speed} Mbit/s`, 'the last link change', 'Replace the cable: one of its pairs may be broken.');
+	if (drops > 6)
+		problem('warning', `The link of ${uc(port)} drops often`, `${drops} times in 24 hours`, 'Replace the cable, and check the device at its other end.');
+}
+
+/*
+ * The kernel counts a frame as dropped if it has no handler for its type. Explain it,
+ * because the counter looks like a loss of traffic.
+ */
+const bridge = ports['br-lan'];
+if (bridge?.rx_dropped > 1000) {
+	let unknown = filter(frames?.frames ?? [], (f) => match(f.kind, /^type /));
+
+	problem('note', 'The ONU ignores broadcasts that it has no use for', join(', ', [ `${bridge.rx_dropped} frames`, ...map(unknown, (f) => `${f.count} of ${f.kind} from ${f.port}`) ]),
+		'Nothing to do. This is not the traffic of the Internet.');
+}
+
+/* System */
+
+const available = match(output('/proc/meminfo'), /MemAvailable: *([0-9]+)/)?.[1];
+if (available && +available < 3000)
+	problem('warning', 'The memory is almost full', `${available} kB available`, 'Restart the ONU. If it comes back, send this report.');
+else if (available)
+	push(passed, `${int(available / 1024)} MB of memory available`);
+
+const crash = match(kernel_log, /[^\n]*(Oops|Kernel bug|BUG:|Call Trace|Out of memory|oom-kill|Unable to handle kernel|do_page_fault)[^\n]*/);
+if (crash)
+	problem('problem', 'The kernel reported a fault', substr(trim(crash[0]), 0, 160), 'Send this report.');
+else if (length(kernel_log))
+	push(passed, 'no fault in the kernel log');
+
+const full = match(output('df -k'), /[^\n]* ([0-9]+)% \/overlay/);
+if (full && +full[1] > 95)
+	problem('warning', 'The storage for the settings is full', `${full[1]}% used`, 'Remove packages that were installed later.');
+
+/* Result */
+
+const sorted = [ ...filter(findings, (f) => f.level == 'problem'), ...filter(findings, (f) => f.level == 'warning'),
+		 ...filter(findings, (f) => f.level == 'note') ];
+const count = (level) => length(filter(findings, (f) => f.level == level));
+
+if (as_json) {
+	printf('%J\n', { findings: sorted, passed, mode: mode_text, services: map(services, service_text), tests });
+	exit(0);
+}
+
+printf('%d problem(s), %d warning(s), %d note(s)\n', count('problem'), count('warning'), count('note'));
+for (let i, f in sorted)
+	printf('\n%d. %s: %s\n   Evidence: %s\n   Fix: %s\n', i + 1, uc(f.level), f.what, f.evidence, f.fix);
+printf('\nChecked, no fault: %s\n', join('; ', passed) || 'nothing');
+printf('\nVLAN mode of the ONU: %s\nVLANs of the OLT: %s\n', mode_text, services_text || 'none');
+if (length(tests)) {
+	print('\nSettings since start-up, and the PON traffic with each:\n');
+	for (let t in tests)
+		printf('  %d s: %s\n      sent %d, received %d frames (%d bytes)\n', t.seconds, t.text, t.sent, t.received, t.received_bytes);
+}

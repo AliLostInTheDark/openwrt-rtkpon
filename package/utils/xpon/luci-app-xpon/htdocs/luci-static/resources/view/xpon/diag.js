@@ -27,6 +27,12 @@ var counters = [
 ];
 var ports = [ 'lan1', 'lan2', 'pon0' ];
 
+var levels = {
+	problem: [ _('Problem'), 'xpon-bad' ],
+	warning: [ _('Warning'), 'xpon-warn' ],
+	note: [ _('Note'), '' ]
+};
+
 var deviceStatus = rpc.declare({
 	object: 'network.device', method: 'status', params: [ 'name' ], expect: { statistics: {} }
 });
@@ -119,6 +125,17 @@ function cableRow(r) {
 	];
 }
 
+function findingRow(f) {
+	var level = levels[f.level] || levels.note;
+
+	return [
+		E('span', { 'class': 'xpon-pill ' + level[1] }, [ level[0] ]),
+		E('div', {}, [ f.what ]),
+		E('div', {}, [ f.evidence ]),
+		E('div', {}, [ f.fix ])
+	];
+}
+
 /* For file names. */
 function stamp() {
 	return new Date().toISOString().replace(/[:.]/g, '-');
@@ -168,6 +185,15 @@ return view.extend({
 				E('th', { 'class': 'th', 'width': '14%' }, [ _('Last occurrence') ])
 			])
 		]);
+		var findings = E('table', { 'class': 'table xpon-findings' }, [
+			E('tr', { 'class': 'tr table-titles' }, [
+				E('th', { 'class': 'th', 'width': '12%' }, [ _('Severity') ]),
+				E('th', { 'class': 'th', 'width': '24%' }, [ _('Problem') ]),
+				E('th', { 'class': 'th', 'width': '30%' }, [ _('Evidence') ]),
+				E('th', { 'class': 'th', 'width': '34%' }, [ _('What to do') ])
+			])
+		]);
+		var passed = E('p', { 'class': 'xpon-note', 'role': 'status' });
 		var cable = E('table', { 'class': 'table' }, [
 			E('tr', { 'class': 'tr table-titles' }, [
 				E('th', { 'class': 'th' }, [ _('Contacts') ]),
@@ -287,6 +313,22 @@ return view.extend({
 			}
 		}, [ _('Download as text') ]);
 
+		/* The check takes about seven seconds of the CPU, too much for each refresh. */
+		var check = function() {
+			dom.content(passed, [ _('Checking…') ]);
+			return fs.exec('/usr/sbin/xpon-report', [ '-j' ]).then(function(res) {
+				if (res.code)
+					throw new Error((res.stderr || '').trim() || _('exit code %d').format(res.code));
+
+				var result = JSON.parse(res.stdout);
+
+				cbi_update_table(findings, result.findings.map(findingRow), E('em', {}, [ _('No problems found.') ]));
+				dom.content(passed, [ _('Checked, no fault: %s').format(result.passed.join('; ')) ]);
+			}).catch(function(e) {
+				dom.content(passed, [ _('Cannot check the device: %s').format(e.message || e) ]);
+			});
+		};
+
 		var testCable = function() {
 			return fs.exec('/usr/sbin/cable-test', [ 'lan1' ]).then(function(res) {
 				if (res.code)
@@ -298,9 +340,22 @@ return view.extend({
 		update(data[0]);
 		cbi_update_table(cable, [], E('em', {}, [ _('Not tested.') ]));
 		poll.add(refresh, 10);
+		check();
 
 		return widgets.page([
 			E('h2', {}, [ _('PON diagnostics') ]),
+			widgets.section(_('Problems'), [
+				E('p', {}, [ _('Checks the fibre, the services of the OLT, the VLANs, the traffic, the LAN ports and the system.') ]),
+				E('div', { 'class': 'xpon-scroll' }, findings),
+				passed,
+				E('div', { 'class': 'xpon-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-action',
+						'type': 'button',
+						'click': ui.createHandlerFn(this, check)
+					}, [ _('Check again') ])
+				])
+			]),
 			widgets.section(_('Rejected messages'), [
 				E('p', {}, [ _('Messages and attributes rejected by the OLT or by this ONU since start-up, most recent first.') ]),
 				E('div', { 'class': 'xpon-scroll' }, table),

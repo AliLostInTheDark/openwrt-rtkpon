@@ -300,7 +300,7 @@ return baseclass.extend({
 		var downloadFile = this.download;
 
 		return this.section(_('Diagnostic report'), [
-			E('p', {}, _('Collects the PON state, the settings and the kernel log in a text file for a fault report. Serial numbers, passwords and LOIDs are masked.')),
+			E('p', {}, _('Collects the PON state, the settings, the record since start-up and the logs in a text file for a fault report. It starts with the problems found and how to repair them. Serial numbers, passwords and LOIDs are masked.')),
 			E('div', { 'class': 'xpon-actions' }, E('button', {
 				'class': 'cbi-button cbi-button-action',
 				'type': 'button',

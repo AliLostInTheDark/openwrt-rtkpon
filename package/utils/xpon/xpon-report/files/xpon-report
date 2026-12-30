@@ -7,11 +7,12 @@
 
 usage() {
 	cat <<-EOT
-	usage: xpon-report [-o FILE|-] [-f] [-O] [-u]
+	usage: xpon-report [-o FILE|-] [-f] [-O] [-u] [-j]
 	  -o FILE  write here (default /tmp/xpon-report-DATE.txt; - for stdout)
 	  -f       also read full driver and packet engine snapshots
 	  -O       compact OLT onboarding report (OLT-G, quirks, non-zero OMCI replies, MIB)
 	  -u       do not mask serial numbers, passwords, LOIDs and OMCI contents
+	  -j       print only the problems found, as JSON
 	No extra diagnostics module is needed. The full GPON dump (-f) reads
 	hardware PM counters, which may clear on read.
 	EOT
@@ -22,12 +23,14 @@ out="/tmp/xpon-report-$(date +%Y%m%d-%H%M%S).txt"
 full=0
 olt_only=0
 unmasked=0
-while getopts "o:fOuh" opt; do
+findings_only=0
+while getopts "o:fOujh" opt; do
 	case "$opt" in
 	o) out="$OPTARG" ;;
 	f) full=1 ;;
 	O) olt_only=1 ;;
 	u) unmasked=1 ;;
+	j) findings_only=1 ;;
 	*) usage ;;
 	esac
 done
@@ -67,7 +70,7 @@ run() {		# run CMD...: print the command and its output
 
 links() {	# the ip tool of BusyBox prints its usage for -s and -d
 	if ip -s -d link show >/dev/null 2>&1; then
-		links
+		run ip -s -d link show
 	else
 		run ip link show
 	fi
@@ -206,10 +209,60 @@ collect_taurus() {
 	dmesg
 }
 
+# Only what xpon-check reads, for the page in LuCI. The whole report takes about
+# three times as long, because of the trace and the logs of the services.
+collect_findings() {
+	section "Refused by the OLT or the ONU"
+	run xpon-diag rejects
+	section "PON state"
+	run xpon-diag state
+	collect_device
+	collect_kernel_log
+}
+
+collect_device() {
+	local port attr
+
+	section "System state"
+	run uptime
+	show /proc/uptime /proc/meminfo /proc/interrupts
+	run df -k
+
+	section "Record since start-up"
+	run ubus -S call xpon.agent history
+	show /var/run/xpon-frames.json
+
+	section "Network"
+	run ip link show
+	run bridge link show
+	run bridge vlan show
+	show /proc/net/dev
+	for port in lan1 lan2 pon0; do
+		echo "--- port statistics $port"
+		for attr in /sys/class/net/$port/statistics/*; do
+			echo "${attr##*/} $(cat "$attr")"
+		done
+	done
+
+	section "Settings"
+	run uci show xpon
+	run uci show omci
+	run uci show network
+	run ubus call omci.vlan status
+}
+
+collect_kernel_log() {
+	section "Kernel log (PON)"
+	dmesg | grep -iE 'pon|omci|ploam|bosa' 2>&1
+
+	section "Kernel log"
+	dmesg
+}
+
 # What the OLT or the ONU has refused comes first: it is what most reports are
 # about. The rest is needed to find out why.
 collect_core() {
-	local u= brief=-b
+	local u= brief=-b port
 	[ "$unmasked" = 1 ] && u=--unmasked
 	[ "$full" = 1 ] && brief=
 
@@ -242,22 +295,25 @@ collect_core() {
 
 	[ "$olt_only" = 1 ] && return
 
-	section "Network"
-	links
-	run bridge link show
-	run bridge vlan show
-	show /proc/net/dev
+	collect_device
 
-	section "Settings"
-	run uci show xpon
-	run uci show omci
-	run uci show network
+	section "Addresses and LAN ports"
+	run ip addr show
+	run ip route show
+	if command -v ethtool >/dev/null; then
+		for port in lan1 lan2; do
+			run ethtool $port
+			run ethtool -S $port
+		done
+	fi
 
-	section "Kernel log (PON)"
-	dmesg | grep -iE 'pon|omci|ploam|bosa' 2>&1
+	section "Processes"
+	run ps w
 
-	section "Kernel log"
-	dmesg
+	section "System log"
+	run logread -l 200
+
+	collect_kernel_log
 }
 
 collect() {
@@ -346,19 +402,38 @@ collect_olt() {
 
 umask 077
 mask=$(mktemp /tmp/.xpon-report-mask.XXXXXX) || exit 1
-trap 'rm -f "$mask"' EXIT
+collected=/tmp/.xpon-report.$$
+trap 'rm -f "$mask" "$collected"' EXIT
 trap 'exit 1' HUP INT TERM
 [ "$unmasked" = 1 ] || build_mask "$mask"
 
+# The reader wants the problems first, but xpon-check needs the whole report to find
+# them. Keep it in a file on the tmpfs until then. It is masked before it is written.
+report_core() {
+	collect_core | sed -f "$mask" > "$collected"
+	if [ "$olt_only" = 0 ]; then
+		section "Problems and how to repair them"
+		xpon-check "$collected" 2>&1
+	fi
+	cat "$collected"
+}
+
 run_collect() {
 	if [ -n "$core" ]; then
-		collect_core
+		report_core
 	elif [ "$olt_only" = 1 ]; then
 		collect_olt
 	else
 		collect
 	fi
 }
+
+if [ "$findings_only" = 1 ]; then
+	[ -n "$core" ] || { echo "xpon-report: -j needs the common xPON core" >&2; exit 1; }
+	collect_findings | sed -f "$mask" > "$collected"
+	xpon-check -j "$collected"
+	exit
+fi
 
 if [ "$out" = "-" ]; then
 	run_collect | sed -f "$mask"

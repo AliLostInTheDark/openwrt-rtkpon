@@ -317,6 +317,7 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 .xpon-page .xpon-panel > pre:last-child { margin-bottom: 0; }
 .xpon-page pre.xpon-output { max-height: 32em; overflow: auto; white-space: pre; }
 .xpon-scroll { max-width: 100%; overflow-x: auto; }
+.xpon-scroll + .xpon-note { margin-top: 12px; }
 
 /* Sections and objects that fold */
 .xpon-page summary { cursor: pointer; }
@@ -445,6 +446,9 @@ body[data-page^="admin-pon"] #maincontent :is(a[href], button, select, summary, 
 	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .xpon-counts) .td { display: flow-root; width: auto; padding: 3px 0; border: 0; text-align: right; }
 	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .xpon-counts) .td:empty { display: none; }
 	.xpon-page .table:has(.table-titles):not(.cbi-section-table, .xpon-counts) .td[data-title]::before { content: attr(data-title); display: block; float: left; margin-right: 16px; font-weight: 400; color: var(--xpon-muted); }
+	/* Several lines of text are hard to read with the right-hand alignment of the values. */
+	.xpon-page .xpon-findings:has(.table-titles):not(.cbi-section-table) .td { text-align: left; }
+	.xpon-page .xpon-findings:has(.table-titles):not(.cbi-section-table) .td[data-title]::before { float: none; margin: 0; }
 	.xpon-page .table .tr.placeholder .td { position: static; float: none; text-align: center; }
 	.xpon-page .omci-mib-rules { min-width: 0; }
 	/* A row with full numbers has its name above them. */
