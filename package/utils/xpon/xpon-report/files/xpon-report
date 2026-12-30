@@ -65,6 +65,14 @@ run() {		# run CMD...: print the command and its output
 	"$@" 2>&1
 }
 
+links() {	# the ip tool of BusyBox prints its usage for -s and -d
+	if ip -s -d link show >/dev/null 2>&1; then
+		links
+	else
+		run ip link show
+	fi
+}
+
 hex() {		# hex STRING: lower-case hex of each byte, without external tools
 	local s=$1 c
 	while [ -n "$s" ]; do
@@ -179,7 +187,7 @@ collect_taurus() {
 	run nft list chain inet fw4 input_wan
 
 	section "Network"
-	run ip -s -d link show
+	links
 	run ip addr show
 	run ip route show
 	run ip -6 route show
@@ -235,7 +243,7 @@ collect_core() {
 	[ "$olt_only" = 1 ] && return
 
 	section "Network"
-	run ip -s -d link show
+	links
 	run bridge link show
 	run bridge vlan show
 	show /proc/net/dev
@@ -299,7 +307,7 @@ collect() {
 	fi
 
 	section "Network"
-	run ip -s -d link show
+	links
 	run ip addr show
 	run bridge link show
 	show /proc/net/dev
