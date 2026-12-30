@@ -76,6 +76,10 @@
 	--xpon-border: var(--border-color-high);
 	--xpon-muted: var(--text-color-medium);
 	--xpon-accent: var(--accent);
+	--xpon-info: var(--accent);
+	--xpon-ok: var(--ok);
+	--xpon-warn: var(--warn);
+	--xpon-bad: var(--bad);
 }
 
 /* Page: the side menu, the bar and the content */
@@ -174,6 +178,8 @@ body :is(.tabs > .active, .cbi-tabmenu > .cbi-tab) > a { box-shadow: inset 0 -2p
 
 /* A section is a title and a box */
 .cbi-section { margin: 0 0 24px; }
+/* A closed tab has no height, so its margin would push the open one down. */
+[data-tab-title]:not([data-tab-active="true"]) { margin-block: 0 !important; }
 .cbi-section > :is(.cbi-section-node, .table, table):not(.xpon-page *),
 .cbi-map > .table, #view > .table {
 	border: 1px solid var(--border-color-high);
@@ -229,6 +235,7 @@ input[type="checkbox"]::before, input[type="radio"]::before { background: var(--
 :is(input[type="checkbox"], input[type="radio"]):checked { --fg-color: var(--accent); --bd-color: var(--accent); }
 :is(.btn, .cbi-button) { padding: 4px 12px; border-radius: var(--radius); background: var(--background-color-high); box-shadow: none; line-height: 20px; }
 :is(.btn, .cbi-button):is(:hover, .active) { background: var(--shade); box-shadow: none; }
+.cbi-dynlist > .add-item > .btn { flex: none; width: 32px; padding: 4px 0; line-height: 20px; text-align: center; }
 :is(.btn, .cbi-button).cbi-dropdown > .open { line-height: 28px; }
 .btn.primary, .cbi-button-action.important, .cbi-page-actions .cbi-button-apply, .cbi-section-actions .cbi-button-edit { background: var(--primary-color-medium); }
 .cbi-button-positive.important { background: var(--success-color-medium); }
@@ -243,6 +250,9 @@ input[type="checkbox"]::before, input[type="radio"]::before { background: var(--
 
 .actions, .cbi-page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0; padding: 0; border: 0; background: none; }
 .cbi-page-actions::after { content: none; }
+.cbi-page-actions > .btn, .cbi-page-actions > .cbi-button { min-width: max-content; }
+/* The mobile style of Bootstrap means the fields of a form, not a button with a list. */
+:is(.btn, .cbi-button).cbi-dropdown > ul > li { font-size: inherit !important; }
 .cbi-page-actions > :not([method="post"], .cbi-button-apply, .cbi-button-negative, .cbi-button-save, .cbi-button-reset) { float: none; margin: 0; }
 
 .cbi-value-field br + .control-group { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -268,6 +278,9 @@ input[type="checkbox"]::before, input[type="radio"]::before { background: var(--
 .alert-message:is(.danger, .error) { --tone: var(--bad); }
 .alert-message.success { --tone: var(--ok); }
 .alert-message:is(.info, .notice) { --tone: var(--accent); }
+.alert-message, .alert-message pre { overflow-wrap: anywhere; }
+.alert-message pre { white-space: pre-wrap; }
+.alert-message > div:first-child { min-width: 0; }
 .alert-message > :first-child { margin-top: 0; }
 .alert-message > :last-child { margin-bottom: 0; }
 .cbi-progressbar { height: 8px; margin: 24px 0 4px; border: 0; border-radius: 0; background: var(--line); }
@@ -275,6 +288,8 @@ input[type="checkbox"]::before, input[type="radio"]::before { background: var(--
 .cbi-progressbar::before { top: -24px; line-height: 20px; }
 .ifacebox, .ifacebadge { border-color: var(--border-color-high); border-radius: var(--radius); background: var(--background-color-high); box-shadow: none; }
 .ifacebox .ifacebox-head { border-color: var(--line); background: var(--shade); }
+.ifacebox .ifacebox-head[style] { background: color-mix(in srgb, rgb(var(--zone-color-rgb)) 18%, var(--background-color-high)) !important; text-shadow: none; }
+.ifacebox-body img { margin: 0 2px; }
 
 /* Dialogs and the login */
 #modal_overlay { background: rgba(0, 0, 0, .5); }
@@ -329,6 +344,9 @@ body[data-page="admin-status-overview"] .cbi-title .label { height: 24px; margin
 	[data-page="admin-status-overview"] .cbi-section:has(.cbi-progressbar):not(:has(.network-status-table)) > .cbi-title + div { flex: 1; }
 }
 
+@media (max-width: 1000px) {
+	.table .td.cbi-section-actions > * { flex-wrap: wrap; gap: 4px; }
+}
 @media (max-width: 900px) {
 	body { grid-template: "bar" 48px "main" 1fr / minmax(0, 1fr); }
 	.side { position: fixed; z-index: 890; left: 0; width: 256px; visibility: hidden; transform: translateX(-100%); transition: transform .15s, visibility .15s; }
@@ -341,18 +359,41 @@ body[data-page="admin-status-overview"] .cbi-title .label { height: 24px; margin
 	#maincontent { padding: 16px 12px 24px; }
 }
 @media (max-width: 600px) {
-	#indicators [data-indicator="poll-status"] { width: 30px; padding: 0; justify-content: center; font-size: 0; }
+	body :is(.tabs, .cbi-tabmenu) { gap: 0; }
+	body :is(.tabs, .cbi-tabmenu) > li { max-width: none; }
+	body :is(.tabs, .cbi-tabmenu) > li > a { padding: 9px 10px; }
+	#indicators [data-indicator="poll-status"] { width: 30px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
 	/* Here the row draws the line, as its cells wrap. */
-	.table .tr.tr { padding: 0; border-top-color: var(--line); }
+	.table .tr.tr { margin: 0; padding: 0; border-top-color: var(--line); }
 	.table .tr.tr > :is(.td, .th) { border: 0; }
 	.table .tr.tr:first-child { border-top: 0; }
 	.cbi-section-table-row { margin: 0; }
-	.td.cbi-section-actions { flex-basis: 100%; }
+	.table .td:is(.cbi-section-actions, :has(.ifacebox)) { flex-basis: 100%; }
+	/* LuCI stores the first width of this cell, which is too wide after the phone turns. */
+	.td.cbi-section-actions { min-width: 0 !important; }
 	.td.cbi-section-actions > * { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
-	.td.cbi-section-actions > :not(.cbi-dropdown) > * { margin: 0; }
+	#view .td.cbi-section-actions > :not(.cbi-dropdown) > * { min-width: max-content; margin: 0 !important; padding-inline: 6px; }
+	#view .cbi-page-actions > * { margin: 0 !important; }
+	/* The network tests: the button beside its field, one test in each row. */
+	.td:has(> .diag-action) { display: flex; flex-basis: 100%; align-items: center; gap: 8px; }
+	.td:has(> .diag-action) > input { flex: 1; min-width: 0; }
+	.diag-action > .cbi-button { width: 104px; margin: 0; }
 	.cbi-value label.cbi-value-title { flex-basis: 100%; padding: 0 0 4px; }
 	.cbi-value-field { flex-basis: 100%; margin: 0; }
 	.modal { width: calc(100% - 24px); margin-top: 24px; }
+	/* The filters of the log: each field below its name, over the full width. */
+	#content_syslog > div:has(> label) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+	#content_syslog > div > :is(label, input, select) { margin: 0 !important; }
+	#content_syslog > div > :is(select, input:not([type="checkbox"])) { flex: 0 0 100%; }
+	#syslog { white-space: pre-wrap; overflow-wrap: anywhere; }
+}
+/* Bootstrap folds tables by the size of the device, not of the window. */
+@media (max-width: 700px) and (min-device-width: 601px) {
+	div:has(> .table) { overflow-x: auto; }
+}
+@media (pointer: coarse) {
+	input:is([type="checkbox"], [type="radio"]), input:is([type="checkbox"], [type="radio"])::before { width: 20px; height: 20px; }
+	input:is([type="checkbox"], [type="radio"])::after { top: 3px; left: 3px; width: 14px; height: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
 	.side { transition: none; }
