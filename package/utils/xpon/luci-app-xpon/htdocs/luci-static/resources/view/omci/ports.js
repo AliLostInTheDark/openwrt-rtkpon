@@ -75,6 +75,8 @@ function currentState(status, objects, ports) {
 				plain.length ? _('%s untagged').format(vlanList(plain)) : ''
 			].filter(function(t) { return t; }).join('; ') || _('No VLAN'));
 		})));
+	} else if (status.mode == 'manual') {
+		text = _('The network configuration has %s as a port of br-lan, which takes precedence over the mode below. To use the mode, replace this port with pon0.').format(status.port);
 	} else {
 		out.push(tagPath(mode[3]));
 		if (status.error) {
@@ -101,7 +103,7 @@ function currentState(status, objects, ports) {
 
 	return E([], [
 		E('p', { 'class': 'xpon-now' }, [
-			E('strong', { 'class': 'xpon-tone ' + (wrong ? 'xpon-warn' : 'xpon-ok') }, status.mode == 'bridge' ? _('VLAN table') : mode[1]),
+			E('strong', { 'class': 'xpon-tone ' + (wrong ? 'xpon-warn' : 'xpon-ok') }, { bridge: _('VLAN table'), manual: _('Network configuration') }[status.mode] || mode[1]),
 			' ', E('span', {}, [ text ])
 		])
 	].concat(out));

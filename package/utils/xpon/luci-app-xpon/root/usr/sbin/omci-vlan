@@ -17,6 +17,10 @@
  * Configured in omci.vlan, applied to the network config and reported on
  * ubus as omci.vlan.
  *
+ * The user can also put a pon0.<vid> in br-lan in the network config. Putting pon0
+ * back in its place would stop the traffic, so such a port stays and the mode is
+ * reported as "manual".
+ *
  * With vlan_filtering set on br-lan, its bridge-vlan sections say how each port
  * carries a VLAN, and pon0 is a plain port of it. This needs a PON port that
  * belongs to the switch.
@@ -171,6 +175,24 @@ function is_pon_port(port) {
 	return match(port, regexp(`^${PON}(\\.[0-9]+)?$`)) != null;
 }
 
+function pon_ports(uci, bridge) {
+	let ports = uci.get('network', bridge, 'ports') ?? [];
+
+	return type(ports) == 'array' ? ports : [ ports ];
+}
+
+/*
+ * The VLAN device of the PON that the user has put in br-lan, if there is one. The
+ * device that apply() makes has its name in SECTION, which tells the two apart.
+ */
+function manual_port(uci, bridge) {
+	if (!bridge)
+		return null;
+
+	return filter(pon_ports(uci, bridge), (p) => is_pon_port(p) && p != PON &&
+		      p != uci.get('network', SECTION, 'name'))[0];
+}
+
 /* The UNIs whose upstream priority the PON driver can set */
 function priority_unis() {
 	return filter(xpon?.unis() ?? [], (uni) => uni.pcp != null);
@@ -194,6 +216,11 @@ function resolve() {
 	    net.get('network', SECTION) != 'bridge-vlan' && pon_is_switch_port())
 		return { mode: 'bridge', source: 'network', port: PON };
 	let config = read_config();
+	let manual = manual_port(net, bridge);
+
+	if (manual && config.mode != 'routed')
+		return { mode: 'manual', source: 'network', port: manual,
+			 vid: number(split(manual, '.')[1]) };
 
 	if (config.mode == 'routed' || (!config.mode && pon_routed(net)))
 		return { mode: 'routed', source: config.mode ? 'config' : 'network' };
@@ -231,12 +258,6 @@ function set_option(uci, section, option, value) {
 	else
 		uci.set('network', section, option, value);
 	return true;
-}
-
-function pon_ports(uci, bridge) {
-	let ports = uci.get('network', bridge, 'ports') ?? [];
-
-	return type(ports) == 'array' ? ports : [ ports ];
 }
 
 function current_port() {
@@ -385,6 +406,8 @@ function update() {
 		/* The simple modes may have left pon0.<vid> in the bridge */
 		next.port = apply(null, null);
 		sync_port_priority(table_priority);
+	} else if (next.mode == 'manual') {
+		sync_port_priority(() => null);
 	} else if (next.mode == 'routed') {
 		unbridge();
 	} else if (next.error || next.source == 'pending') {

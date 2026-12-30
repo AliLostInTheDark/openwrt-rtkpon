@@ -97,7 +97,7 @@ function vlanText(vlan) {
 	if (vlan.mode == 'bridge')
 		return _('Configured for each port in the VLAN table');
 
-	var mode = { routed: _('Routed'), transparent: _('Transparent'), tagged: _('Tagged'), olt: _('OLT managed') }[vlan.mode] || vlan.mode;
+	var mode = { routed: _('Routed'), transparent: _('Transparent'), tagged: _('Tagged'), olt: _('OLT managed'), manual: _('Network configuration') }[vlan.mode] || vlan.mode;
 	var detail;
 
 	if (vlan.error)
